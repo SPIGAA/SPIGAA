@@ -1,0 +1,618 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Portuguese (`pt`).
+class AppLocalizationsPt extends AppLocalizations {
+  AppLocalizationsPt([String locale = 'pt']) : super(locale);
+
+  @override
+  String get appTitle => 'Portal do Estudante';
+
+  @override
+  String get loginTagline => 'A revolução começa aqui';
+
+  @override
+  String get loginSubtitle => 'Use seu usuário e senha do SIGAA';
+
+  @override
+  String get loginUsernameLabel => 'Usuário';
+
+  @override
+  String get loginUsernameRequired => 'Digite seu usuário';
+
+  @override
+  String get loginPasswordLabel => 'Senha';
+
+  @override
+  String get loginPasswordRequired => 'Digite sua senha';
+
+  @override
+  String get loginShowPassword => 'Mostrar senha';
+
+  @override
+  String get loginHidePassword => 'Ocultar senha';
+
+  @override
+  String get loginButton => 'Entrar';
+
+  @override
+  String get loginConnecting => 'Entrando na sua conta...';
+
+  @override
+  String get restoreLoading => 'Restaurando sua sessão...';
+
+  @override
+  String get restoreFailureTitle => 'Não foi possível restaurar sua sessão';
+
+  @override
+  String get restoreFailureMessage =>
+      'Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.';
+
+  @override
+  String get restoreSignInButton => 'Ir para o login';
+
+  @override
+  String get loginFailedTitle => 'Não foi possível entrar';
+
+  @override
+  String loginSuccess(String name) {
+    return 'Bem-vindo, $name!';
+  }
+
+  @override
+  String get detailsShow => 'Mais detalhes';
+
+  @override
+  String get detailsHide => 'Ocultar detalhes';
+
+  @override
+  String get detailsLogcat =>
+      'Se precisar relatar um problema, envie esta mensagem.';
+
+  @override
+  String get authNetwork =>
+      'Sem conexão com a internet. Verifique sua rede e tente novamente.';
+
+  @override
+  String get authUnreachable =>
+      'Não foi possível conectar ao servidor. Verifique sua rede e tente novamente.';
+
+  @override
+  String get authTimeout =>
+      'O servidor demorou para responder. Tente novamente em instantes.';
+
+  @override
+  String get authTls =>
+      'Não foi possível abrir uma conexão segura. Tente novamente.';
+
+  @override
+  String get authBadCredentials =>
+      'Usuário ou senha incorretos. Confira e tente novamente.';
+
+  @override
+  String get authSession =>
+      'Não conseguimos iniciar sua sessão. Tente novamente.';
+
+  @override
+  String get authOauth => 'O acesso não foi autorizado. Tente novamente.';
+
+  @override
+  String get authServer =>
+      'O servidor teve um problema. Tente novamente mais tarde.';
+
+  @override
+  String get authApi =>
+      'O serviço de dados teve um problema. Tente novamente mais tarde.';
+
+  @override
+  String get authSessionExpired => 'Sua sessão terminou. Entre novamente.';
+
+  @override
+  String get authUnknown => 'Algo deu errado. Tente novamente.';
+
+  @override
+  String get navHome => 'Início';
+
+  @override
+  String get navSchedule => 'Horários';
+
+  @override
+  String get navGrades => 'Notas';
+
+  @override
+  String get overviewTitle => 'Início';
+
+  @override
+  String overviewGreeting(String firstName) {
+    return 'Olá, $firstName';
+  }
+
+  @override
+  String get academicSummaryTitle => 'Resumo acadêmico';
+
+  @override
+  String get academicIndicesTitle => 'Índices Acadêmicos';
+
+  @override
+  String get integralizationsTitle => 'Integralizações';
+
+  @override
+  String integralizationComplete(String percent) {
+    return '$percent% integralizado';
+  }
+
+  @override
+  String get integralizationPendingRequired => 'CH obrigatória pendente';
+
+  @override
+  String get integralizationPendingElective => 'CH optativa pendente';
+
+  @override
+  String get integralizationTotalHours => 'CH total do currículo';
+
+  @override
+  String get profileTooltip => 'Perfil';
+
+  @override
+  String get todayClasses => 'Aulas de hoje';
+
+  @override
+  String get overviewEmptyToday => 'Nenhuma aula hoje.';
+
+  @override
+  String get labelEnrollment => 'Matrícula';
+
+  @override
+  String get labelCourse => 'Curso';
+
+  @override
+  String get labelPeriod => 'Período';
+
+  @override
+  String get labelUser => 'Usuário';
+
+  @override
+  String get scheduleTitle => 'Horários';
+
+  @override
+  String get scheduleEmpty => 'Nenhuma aula neste dia.';
+
+  @override
+  String get gradesTitle => 'Notas';
+
+  @override
+  String get gradesEmpty => 'Nenhuma nota disponível.';
+
+  @override
+  String get gradesUnlinked =>
+      'Vincule o SIGAA clássico para carregar suas notas.';
+
+  @override
+  String get periodAverageTitle => 'Média do período';
+
+  @override
+  String get periodNoGrades => 'Nenhuma nota lançada até o momento.';
+
+  @override
+  String periodAverageOf(int graded, int total) {
+    return 'Média de $graded de $total disciplinas com nota';
+  }
+
+  @override
+  String gradesComputedSubjects(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count disciplinas calculadas',
+      one: '1 disciplina calculada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get periodSimpleMeanNote =>
+      'SIGAA não informa carga horária por disciplina, então a média é simples (disciplinas com peso igual).';
+
+  @override
+  String get subjectNoGrades => 'Sem notas lançadas.';
+
+  @override
+  String unitGradeLabel(int index, String grade) {
+    return 'Unidade $index — $grade';
+  }
+
+  @override
+  String gradesEvalWeight(String abbr, String weight) {
+    return '$abbr • peso $weight';
+  }
+
+  @override
+  String computedUnitGrade(String value) {
+    return 'Média calculada: $value (Σ nota×peso ÷ Σ peso)';
+  }
+
+  @override
+  String gradesBadgePartial(int graded, int total) {
+    return 'parcial ($graded/$total)';
+  }
+
+  @override
+  String get gradesBadgeComputed => 'calculada';
+
+  @override
+  String get gradesOutOfTen => '/10';
+
+  @override
+  String get profileTitle => 'Perfil';
+
+  @override
+  String get licensesButton => 'Licenças de código aberto';
+
+  @override
+  String get appearanceTitle => 'Aparência';
+
+  @override
+  String get languageTitle => 'Idioma';
+
+  @override
+  String get languageSystem => 'Sistema';
+
+  @override
+  String get languagePortuguese => 'Português';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String get themeSystem => 'Sistema';
+
+  @override
+  String get themeLight => 'Claro';
+
+  @override
+  String get themeDark => 'Escuro';
+
+  @override
+  String get logoutButton => 'Sair';
+
+  @override
+  String get logoutDialogTitle => 'Sair da conta?';
+
+  @override
+  String get logoutDialogMessage => 'Você precisará entrar novamente.';
+
+  @override
+  String get dialogCancel => 'Cancelar';
+
+  @override
+  String get classicCardTitle => 'Site clássico';
+
+  @override
+  String get classicCardDescription =>
+      'Vincula o app ao SIGAA clássico com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.';
+
+  @override
+  String get classicLinkButton => 'Vincular';
+
+  @override
+  String get classicLinkedBadge => 'Vinculado';
+
+  @override
+  String get classicScreenTitle => 'Site clássico';
+
+  @override
+  String get classicStatusOpening => 'Abrindo o SIGAA...';
+
+  @override
+  String get classicStatusWaiting => 'Aguardando a verificação de segurança...';
+
+  @override
+  String get classicRelinkProgress => 'Reconectando ao SIGAA clássico...';
+
+  @override
+  String get classicRelinkFailed =>
+      'Não foi possível reconectar automaticamente. Você pode tentar novamente manualmente.';
+
+  @override
+  String get classicManualHint =>
+      'Se pedir uma ação, toque no botão Entrar na página para continuar.';
+
+  @override
+  String get classicMissingCredentials =>
+      'Suas credenciais não estão salvas. Saia da conta e entre novamente para vincular.';
+
+  @override
+  String get classicError => 'Não foi possível abrir o site. Tente novamente.';
+
+  @override
+  String get classicRelinkNeeded =>
+      'A sessão do site clássico expirou. Vincule novamente.';
+
+  @override
+  String get classicFetchError =>
+      'Não foi possível carregar do site clássico. Tente novamente.';
+
+  @override
+  String get retryButton => 'Tentar novamente';
+
+  @override
+  String get loadingGeneric => 'Carregando...';
+
+  @override
+  String get navCourses => 'Turmas';
+
+  @override
+  String get coursesTitle => 'Turmas';
+
+  @override
+  String get coursesEmpty => 'Nenhuma turma encontrada.';
+
+  @override
+  String get coursesUnlinked => 'Vincule o site clássico para ver suas turmas.';
+
+  @override
+  String get classTabLessons => 'Principal';
+
+  @override
+  String get classTabParticipants => 'Participantes';
+
+  @override
+  String get classTabNews => 'Notícias';
+
+  @override
+  String get classTabFrequency => 'Frequência';
+
+  @override
+  String get classTabTasks => 'Tarefas';
+
+  @override
+  String get classTabQuizzes => 'Questionários';
+
+  @override
+  String get participantsTeachers => 'Docentes';
+
+  @override
+  String get participantsStudents => 'Discentes';
+
+  @override
+  String get participantsEmpty => 'Nenhum participante encontrado.';
+
+  @override
+  String get principalEmpty => 'Nenhuma aula registrada neste plano.';
+
+  @override
+  String get lessonAttachments => 'Anexos';
+
+  @override
+  String get attachmentOpenError => 'Não foi possível abrir o arquivo baixado.';
+
+  @override
+  String attachmentDownloaded(String name) {
+    return 'Download concluído: $name.';
+  }
+
+  @override
+  String get openButton => 'Abrir';
+
+  @override
+  String attachmentSavedWithoutReader(String ext) {
+    return 'Arquivo salvo na pasta Downloads, mas nenhum app do aparelho pode abrir $ext. Instale um leitor e tente novamente.';
+  }
+
+  @override
+  String attachmentSavedInDocuments(String ext) {
+    return 'Arquivo salvo nos Documentos do Student Portal (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir $ext. Instale um leitor e tente novamente.';
+  }
+
+  @override
+  String attachmentWithoutReader(String ext) {
+    return 'Nenhum app do aparelho pode abrir $ext. Instale um leitor e tente novamente.';
+  }
+
+  @override
+  String get attachmentFileType => 'este arquivo';
+
+  @override
+  String get classNewsEmpty => 'Nenhuma notícia nesta turma.';
+
+  @override
+  String get frequencyTotalAbsences => 'Faltas registradas';
+
+  @override
+  String get frequencyMaxAbsences => 'Máximo permitido';
+
+  @override
+  String frequencyRemainingAbsences(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restam $count faltas',
+      one: 'Resta 1 falta',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get frequencyLimitReached => 'Limite de faltas atingido';
+
+  @override
+  String get frequencyPresent => 'Presente';
+
+  @override
+  String frequencyAbsenceCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count faltas',
+      one: '1 falta',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get frequencyUnavailable =>
+      'A frequência não está disponível nesta turma.';
+
+  @override
+  String get frequencyEmpty => 'Nenhuma falta registrada.';
+
+  @override
+  String get activitiesCardTitle => 'Minhas atividades';
+
+  @override
+  String get activitiesEmpty => 'Nenhuma atividade registrada.';
+
+  @override
+  String get activitiesUnlinked =>
+      'Vincule o site clássico para ver suas atividades.';
+
+  @override
+  String get tasksEmpty => 'Nenhuma tarefa nesta turma.';
+
+  @override
+  String get taskYourSubmission => 'Sua entrega';
+
+  @override
+  String get taskNoSubmissionContent =>
+      'O SIGAA não forneceu detalhes da entrega.';
+
+  @override
+  String get taskSubmissionComments => 'Seus comentários';
+
+  @override
+  String get taskCorrection => 'Correção';
+
+  @override
+  String get taskNoCorrection => 'Esta entrega ainda não foi corrigida.';
+
+  @override
+  String taskGrade(String grade) {
+    return 'Nota: $grade';
+  }
+
+  @override
+  String get taskTeacherComments => 'Comentários do professor';
+
+  @override
+  String get taskDownloadFile => 'Baixar arquivo';
+
+  @override
+  String get taskDeliveryTitle => 'Preparar entrega da tarefa';
+
+  @override
+  String get taskChooseFile => 'Anexo';
+
+  @override
+  String get taskSelectAttachment => 'Anexar foto ou arquivo';
+
+  @override
+  String get taskReplaceAttachment => 'Alterar anexo';
+
+  @override
+  String get taskCommentsVisibleToTeacher =>
+      'Comentários que podem ser visualizados pelo professor:';
+
+  @override
+  String get taskLocalOnlyNotice => 'Escolha uma foto ou arquivo de até 10 MB.';
+
+  @override
+  String get taskSelectFile => 'Escolher arquivo';
+
+  @override
+  String get taskSelectPhoto => 'Escolher foto ou vídeo';
+
+  @override
+  String get taskReplacePhoto => 'Escolher outra foto';
+
+  @override
+  String get taskOpeningPicker => 'Abrindo seletor de arquivos…';
+
+  @override
+  String get taskRemoveFile => 'Remover arquivo selecionado';
+
+  @override
+  String get taskReplaceFile => 'Escolher outro arquivo';
+
+  @override
+  String get taskSubmit => 'Enviar tarefa';
+
+  @override
+  String get taskSubmitting => 'Enviando…';
+
+  @override
+  String get taskSubmitReadyNotice =>
+      'O arquivo e os comentários selecionados serão enviados ao professor.';
+
+  @override
+  String get taskSubmitSuccess => 'Tarefa enviada com sucesso.';
+
+  @override
+  String get taskSubmitError =>
+      'Não foi possível confirmar o envio. Confira no SIGAA antes de tentar novamente.';
+
+  @override
+  String get taskFilePickerError =>
+      'Não foi possível abrir o seletor de arquivos. Tente novamente.';
+
+  @override
+  String get taskFileTooLarge =>
+      'Este arquivo ultrapassa o limite de 10 MB. Escolha um arquivo menor.';
+
+  @override
+  String get quizzesEmpty => 'Nenhum questionário nesta turma.';
+
+  @override
+  String get statusDelivered => 'Entregue';
+
+  @override
+  String get statusPending => 'Pendente';
+
+  @override
+  String get statusAnswered => 'Respondido';
+
+  @override
+  String get statusAvailable => 'Disponível';
+
+  @override
+  String get statusScheduled => 'Agendado';
+
+  @override
+  String get statusUnavailable => 'Indisponível';
+
+  @override
+  String get newsCardTitle => 'Notícias';
+
+  @override
+  String get newsSeeAll => 'Ver todas';
+
+  @override
+  String get newsUnlinked => 'Vincule o site clássico para ver as notícias.';
+
+  @override
+  String get newsEmpty => 'Nenhuma notícia disponível.';
+
+  @override
+  String get newsCoordination => 'Coordenação';
+
+  @override
+  String get newsOpenLink => 'Abrir link';
+
+  @override
+  String get newsLinkError => 'Não foi possível abrir o link.';
+
+  @override
+  String get widgetTitle => 'Aulas de hoje';
+
+  @override
+  String get widgetLoginPrompt => 'Faça login no app.';
+
+  @override
+  String get widgetEmptyToday => 'Nenhuma aula hoje.';
+
+  @override
+  String get widgetUpdatedPrefix => 'Atualizado';
+}

@@ -1,0 +1,41 @@
+name: student_portal
+description: "Student Portal — view your academic schedule and grades."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  file_picker: ^13.1.0
+  file_saver: ^0.7.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  flutter_secure_storage: ^11.2.0
+  home_widget: ^0.10.0
+  html: ^0.15.4
+  http: ^1.6.0
+  image_picker: ^1.2.4
+  intl: any
+  open_filex: ^4.7.0
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.6
+  # 2.5.0's JNI-based Android implementation fails under R8 in release builds.
+  shared_preferences_android: '>=2.4.28 <2.5.0'
+  url_launcher: ^6.3.1
+  webview_all: ^1.4.4
+  workmanager: ^0.10.10
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true

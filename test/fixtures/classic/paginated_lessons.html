@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"/><title>SIGAA - Principal (paginada)</title></head>
+<body>
+<div id="linkCodigoTurma">TEST101 - SYNTHETIC COURSE - 2026/2</div>
+<div class="menuTurma">
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:principal':'formMenuTurma:principal'},'');}return false">
+    <div class="itemMenu">Principal</div>
+  </div>
+</div>
+<form id="formMenuTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="hidden" name="formMenuTurma" value="formMenuTurma"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id7"/>
+</form>
+<form id="formAcoesTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="radio" id="formAcoesTurma:visualizarAulasEmLista" name="estilo"/>
+  <a id="formAcoesTurma:linkExibirEmLista" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formAcoesTurma'),{'formAcoesTurma:linkExibirEmLista':'formAcoesTurma:linkExibirEmLista'},'');}return false">lista</a>
+  <input type="hidden" name="javax.faces.ViewState" value="j_id8"/>
+</form>
+<div id="conteudo">
+  <div class="topico-aula">
+    <div class="titulo">Synthetic topic A (01/01/2099 - 02/01/2099)</div>
+    <div class="conteudotopico">
+      <p>Página paginada — só uma aula visível por vez.</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

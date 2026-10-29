@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Every *.ifsc.edu.br host (sigaaws, sigaa, www) moved to a chain signed by
+  GlobalSign Root R46 (intermediate "RNP ICPEdu GR46 OV TLS CA 2025"). Frozen
+  older trust stores — Android <= 13 factory builds, this Android 10 emulator —
+  don't ship that root, so every HTTPS connection (dart:io AND the classic-site
+  WebView) failed with CERTIFICATE_VERIFY_FAILED / "self signed certificate in
+  certificate chain".
+
+  The bundled root was extracted from the live IFSC chain and verified against
+  the public CA bundle at curl.se: SHA256 fingerprint
+  4F:A3:12:6D:8D:3A:11:D1:C4:85:5A:4F:80:7C:BA:D6:CF:91:9D:3A:5A:88:B0:3B:EA:2C:63:72:D9:3C:40:C9.
+
+  System anchors stay enabled; no cleartext is permitted anywhere — the whole
+  app talks HTTPS only.
+-->
+<network-security-config>
+    <base-config>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/globalsign_root_r46" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

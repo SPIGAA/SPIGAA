@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Student Portal</string>
+    <string name="today_widget_label">Aulas de hoje</string>
+    <string name="today_widget_description">Veja as próximas aulas da sua grade.</string>
+    <string name="today_widget_preview_title">Aulas de hoje</string>
+    <string name="today_widget_preview_day">QUA, 22 OUT</string>
+    <string name="today_widget_preview_class_one">Algoritmos e Programação</string>
+    <string name="today_widget_preview_location_one">Laboratório 2</string>
+    <string name="today_widget_preview_class_two">Matemática Discreta</string>
+    <string name="today_widget_preview_location_two">Sala 204</string>
+    <string name="next_class_widget_label">Próxima aula</string>
+    <string name="next_class_widget_description">Veja sua próxima aula sem abrir o app.</string>
+</resources>

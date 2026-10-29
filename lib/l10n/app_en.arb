@@ -1,0 +1,267 @@
+{
+  "@@locale": "en",
+  "appTitle": "Student Portal",
+
+  "loginTagline": "The revolution starts here",
+  "loginSubtitle": "Use your SIGAA username and password",
+  "loginUsernameLabel": "Username",
+  "loginUsernameRequired": "Type your username",
+  "loginPasswordLabel": "Password",
+  "loginPasswordRequired": "Type your password",
+  "loginShowPassword": "Show password",
+  "loginHidePassword": "Hide password",
+  "loginButton": "Sign in",
+  "loginConnecting": "Signing in...",
+  "restoreLoading": "Restoring your saved session...",
+  "restoreFailureTitle": "Couldn't restore your session",
+  "restoreFailureMessage": "Your saved session is still available, but we couldn't load your data. Check your connection and try again.",
+  "restoreSignInButton": "Go to sign in",
+  "loginFailedTitle": "Couldn't sign in",
+  "loginSuccess": "Welcome, {name}!",
+  "@loginSuccess": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+
+  "detailsShow": "More details",
+  "detailsHide": "Hide details",
+  "detailsLogcat": "If you need to report a problem, send this message.",
+
+  "authNetwork": "No internet connection. Check your network and try again.",
+  "authUnreachable": "Couldn't connect to the server. Check your network and try again.",
+  "authTimeout": "The server took too long to respond. Try again in a moment.",
+  "authTls": "Couldn't open a secure connection. Try again.",
+  "authBadCredentials": "Wrong username or password. Check and try again.",
+  "authSession": "We couldn't start your session. Try again.",
+  "authOauth": "Access wasn't authorized. Try again.",
+  "authServer": "The server had a problem. Try again later.",
+  "authApi": "The data service had a problem. Try again later.",
+  "authSessionExpired": "Your session ended. Please sign in again.",
+  "authUnknown": "Something went wrong. Try again.",
+
+  "navHome": "Home",
+  "navSchedule": "Schedule",
+  "navGrades": "Grades",
+
+  "overviewTitle": "Home",
+  "overviewGreeting": "Hello, {firstName}",
+  "@overviewGreeting": {
+    "placeholders": {
+      "firstName": { "type": "String" }
+    }
+  },
+  "academicSummaryTitle": "Academic summary",
+  "academicIndicesTitle": "Academic indices",
+  "integralizationsTitle": "Curriculum progress",
+  "integralizationComplete": "{percent}% complete",
+  "@integralizationComplete": {
+    "placeholders": {
+      "percent": { "type": "String" }
+    }
+  },
+  "integralizationPendingRequired": "Required hours pending",
+  "integralizationPendingElective": "Elective hours pending",
+  "integralizationTotalHours": "Total curriculum hours",
+  "profileTooltip": "Profile",
+  "todayClasses": "Today's classes",
+  "overviewEmptyToday": "No classes today.",
+
+  "labelEnrollment": "Enrollment",
+  "labelCourse": "Course",
+  "labelPeriod": "Term",
+  "labelUser": "Username",
+
+  "scheduleTitle": "Schedule",
+  "scheduleEmpty": "No classes on this day.",
+
+  "gradesTitle": "Grades",
+  "gradesEmpty": "No grades available.",
+  "gradesUnlinked": "Link the classic SIGAA site to load your grades.",
+  "periodAverageTitle": "Term average",
+  "periodNoGrades": "No grades entered yet.",
+  "periodAverageOf": "Average of {graded} out of {total} graded subjects",
+  "@periodAverageOf": {
+    "placeholders": {
+      "graded": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "gradesComputedSubjects": "{count, plural, =1{1 computed subject} other{{count} computed subjects}}",
+  "@gradesComputedSubjects": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "periodSimpleMeanNote": "SIGAA does not report credit hours per subject, so the average is a simple mean (subjects weighted equally).",
+  "subjectNoGrades": "No grades entered.",
+  "unitGradeLabel": "Unit {index} — {grade}",
+  "@unitGradeLabel": {
+    "placeholders": {
+      "index": { "type": "int" },
+      "grade": { "type": "String" }
+    }
+  },
+  "gradesEvalWeight": "{abbr} • weight {weight}",
+  "@gradesEvalWeight": {
+    "placeholders": {
+      "abbr": { "type": "String" },
+      "weight": { "type": "String" }
+    }
+  },
+  "computedUnitGrade": "Computed average: {value} (Σ grade×weight ÷ Σ weight)",
+  "@computedUnitGrade": {
+    "placeholders": {
+      "value": { "type": "String" }
+    }
+  },
+  "gradesBadgePartial": "partial ({graded}/{total})",
+  "@gradesBadgePartial": {
+    "placeholders": {
+      "graded": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "gradesBadgeComputed": "computed",
+  "gradesOutOfTen": "/10",
+
+  "profileTitle": "Profile",
+  "licensesButton": "Open Source Licenses",
+  "appearanceTitle": "Appearance",
+  "languageTitle": "Language",
+  "languageSystem": "System",
+  "languagePortuguese": "Português",
+  "languageEnglish": "English",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "logoutButton": "Sign out",
+  "logoutDialogTitle": "Sign out?",
+  "logoutDialogMessage": "You'll need to sign in again.",
+  "dialogCancel": "Cancel",
+
+  "classicCardTitle": "Classic site",
+  "classicCardDescription": "Links the app to classic SIGAA with your saved credentials. Grades and other features require this link.",
+  "classicLinkButton": "Link",
+  "classicLinkedBadge": "Linked",
+  "classicScreenTitle": "Classic site",
+  "classicStatusOpening": "Opening SIGAA...",
+  "classicStatusWaiting": "Waiting for the security check...",
+  "classicRelinkProgress": "Reconnecting to the classic SIGAA site...",
+  "classicRelinkFailed": "Could not reconnect automatically. You can try again manually.",
+  "classicManualHint": "If it asks for an action, tap the Enter button on the page to continue.",
+  "classicMissingCredentials": "Your credentials aren't saved. Sign out and sign in again to link.",
+  "classicError": "Couldn't open the website. Try again.",
+  "classicRelinkNeeded": "The classic site session expired. Link again.",
+  "classicFetchError": "Couldn't load from the classic site. Try again.",
+  "retryButton": "Try again",
+  "loadingGeneric": "Loading...",
+
+  "navCourses": "Classes",
+  "coursesTitle": "Classes",
+  "coursesEmpty": "No classes found.",
+  "coursesUnlinked": "Link the classic site to see your classes.",
+
+  "classTabLessons": "Overview",
+  "classTabParticipants": "Participants",
+  "classTabNews": "News",
+  "classTabFrequency": "Frequency",
+  "classTabTasks": "Tasks",
+  "classTabQuizzes": "Quizzes",
+  "participantsTeachers": "Teachers",
+  "participantsStudents": "Students",
+  "participantsEmpty": "No participants found.",
+  "principalEmpty": "No lessons recorded in this plan.",
+  "lessonAttachments": "Attachments",
+  "attachmentOpenError": "Couldn't open the downloaded file.",
+  "attachmentDownloaded": "Downloaded {name}.",
+  "@attachmentDownloaded": {
+    "placeholders": {"name": {"type": "String"}}
+  },
+  "openButton": "Open",
+  "attachmentSavedWithoutReader": "File saved to the Downloads folder, but no app on this device can open {ext}. Install a reader and try again.",
+  "@attachmentSavedWithoutReader": {
+    "description": "File is in Downloads, but no app can open this type",
+    "placeholders": {"ext": {"type": "String"}}
+  },
+  "attachmentSavedInDocuments": "File saved in Student Portal Documents (available in Files under On My iPhone), but no app can open {ext}. Install a reader and try again.",
+  "@attachmentSavedInDocuments": {
+    "description": "File is saved in the app Documents folder exposed to Files and file sharing",
+    "placeholders": {"ext": {"type": "String"}}
+  },
+  "attachmentWithoutReader": "No app on this device can open {ext}. Install a reader and try again.",
+  "@attachmentWithoutReader": {
+    "description": "No app on the device can open this file type",
+    "placeholders": {"ext": {"type": "String"}}
+  },
+  "attachmentFileType": "this file",
+  "classNewsEmpty": "No news in this class.",
+  "frequencyTotalAbsences": "Absences recorded",
+  "frequencyMaxAbsences": "Maximum allowed",
+  "frequencyRemainingAbsences": "{count, plural, =1{1 absence remains} other{{count} absences remain}}",
+  "@frequencyRemainingAbsences": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "frequencyLimitReached": "Absence limit reached",
+  "frequencyPresent": "Present",
+  "frequencyAbsenceCount": "{count, plural, =1{1 absence} other{{count} absences}}",
+  "@frequencyAbsenceCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "frequencyUnavailable": "Frequency is not available for this class.",
+  "frequencyEmpty": "No absences recorded.",
+
+  "activitiesCardTitle": "My activities",
+  "activitiesEmpty": "No activities registered.",
+  "activitiesUnlinked": "Link the classic site to see your activities.",
+
+  "tasksEmpty": "No tasks in this class.",
+  "taskYourSubmission": "Your submission",
+  "taskNoSubmissionContent": "No submission details were provided by SIGAA.",
+  "taskSubmissionComments": "Your comments",
+  "taskCorrection": "Correction",
+  "taskNoCorrection": "This submission has not been corrected yet.",
+  "taskGrade": "Grade: {grade}",
+  "@taskGrade": {"placeholders": {"grade": {"type": "String"}}},
+  "taskTeacherComments": "Teacher comments",
+  "taskDownloadFile": "Download file",
+  "taskDeliveryTitle": "Prepare task delivery",
+  "taskChooseFile": "Attachment",
+  "taskSelectAttachment": "Attach photo or file",
+  "taskReplaceAttachment": "Change attachment",
+  "taskCommentsVisibleToTeacher": "Comments visible to the instructor:",
+  "taskLocalOnlyNotice": "Choose a photo or file up to 10 MB.",
+  "taskSelectFile": "Choose file",
+  "taskSelectPhoto": "Choose photo or video",
+  "taskReplacePhoto": "Choose a different photo",
+  "taskOpeningPicker": "Opening file picker…",
+  "taskRemoveFile": "Remove selected file",
+  "taskReplaceFile": "Choose a different file",
+  "taskSubmit": "Submit task",
+  "taskSubmitting": "Submitting…",
+  "taskSubmitReadyNotice": "The selected file and comments will be sent to your teacher.",
+  "taskSubmitSuccess": "Task submitted successfully.",
+  "taskSubmitError": "Could not confirm task submission. Check SIGAA before trying again.",
+  "taskFilePickerError": "The file picker could not be opened. Try again.",
+  "taskFileTooLarge": "This file is larger than the 10 MB limit. Choose a smaller file.",
+  "quizzesEmpty": "No quizzes in this class.",
+  "statusDelivered": "Submitted",
+  "statusPending": "Pending",
+  "statusAnswered": "Answered",
+  "statusAvailable": "Available",
+  "statusScheduled": "Scheduled",
+  "statusUnavailable": "Unavailable",
+
+  "newsCardTitle": "News",
+  "newsSeeAll": "See all",
+  "newsUnlinked": "Link the classic site to see the news.",
+  "newsEmpty": "No news available.",
+  "newsCoordination": "Coordination",
+  "newsOpenLink": "Open link",
+  "newsLinkError": "Couldn't open the link.",
+
+  "widgetTitle": "Today's classes",
+  "widgetLoginPrompt": "Sign in on the app.",
+  "widgetEmptyToday": "No classes today.",
+  "widgetUpdatedPrefix": "Updated"
+}

@@ -7,6 +7,16 @@
 .buildlog/
 .history
 
+# Local editor/workspace state
+.idea/
+.vscode/
+*.iml
+
+# Local traffic diagnostics; never stage captured requests or responses
+organized_traffic.jsonl
+*.har
+*.pcap
+
 
 
 # Flutter repo-specific

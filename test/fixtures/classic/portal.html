@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"><title>Synthetic portal fixture</title></head>
+<body>
+  <section id="academic-summary">
+    <table>
+      <tbody>
+        <tr>
+          <td><acronym title="Synthetic completion index">MC:</acronym></td>
+          <td><div>7.25</div></td>
+          <td><acronym title="Synthetic progress index">IRA:</acronym></td>
+          <td><div>8.50</div></td>
+        </tr>
+        <tr><td>CH. obrigatória pendente:</td><td>12</td></tr>
+        <tr><td>CH. optativa pendente:</td><td>6</td></tr>
+        <tr><td>CH. total currículo:</td><td>120</td></tr>
+        <tr><td colspan="2">75% Integralizado</td></tr>
+      </tbody>
+    </table>
+    <form id="synthetic-index-form" action="/sigaa/portais/discente/discente.jsf">
+      <input type="hidden" name="javax.faces.ViewState" value="synthetic-view-state">
+      <a href="#" onclick="jsfcljs(document.getElementById('synthetic-index-form'),{'synthetic-index-form:details':'synthetic-index-form:details'},false)">Detalhar</a>
+    </form>
+  </section>
+
+  <section id="turmas-portal">
+    <table>
+      <thead><tr><th>Componente Curricular</th><th>Local</th><th>Horário</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="descricao">
+            <form id="form_acessarTurmaVirtual" action="/sigaa/portais/discente/discente.jsf">
+              <input type="hidden" name="idTurma" value="fixture-section-a">
+              <input type="hidden" name="javax.faces.ViewState" value="synthetic-view-state">
+              <a id="form_acessarTurmaVirtual:turmaVirtual" href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('form_acessarTurmaVirtual'),{'form_acessarTurmaVirtual:turmaVirtual':'form_acessarTurmaVirtual:turmaVirtual'},'');}return false">Synthetic Course</a>
+            </form>
+          </td>
+          <td class="info">Synthetic Room</td>
+          <td class="info">Synthetic Schedule</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <script>
+    var fcontent = [];
+    fcontent[0]="<p class=\"noticia destaque\"><a href=\"#\" id=\"noticia_fixture_1\">Synthetic portal notice</a></p><p class=\"descricao\">Synthetic notice description.</p>";
+  </script>
+
+  <form id="formAtividades" action="/sigaa/portais/discente/discente.jsf">
+    <div id="avaliacao-portal">
+      <table><thead><tr><th></th><th>Data</th><th>Atividade</th></tr></thead>
+        <tbody>
+          <tr class="odd">
+            <td></td><td>01/01/2099</td>
+            <td><small>Synthetic Course<br><strong>Assessment:</strong> Synthetic item</small></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </form>
+</body>
+</html>

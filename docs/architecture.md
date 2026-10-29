@@ -1,0 +1,34 @@
+# Architecture
+
+## Data flow
+
+- `AuthService` handles OAuth login and token refresh; `ApiClient` loads profile, enrollment, and
+  schedule data.
+- `AppState` owns the active session and data and feeds the Flutter screens.
+- `ClassicDataController` hosts a hidden WebView for classic SIGAA pages. `ClassicApi` and the
+  parsers turn those pages into models. `ClassicHtmlSource` lets tests use an in-memory fake instead
+  of a real WebView or network connection.
+- Pure logic lives in `lib/domain/`; reusable UI lives in `lib/widgets/`; feature screens and their
+  private components live under `lib/features/`.
+- UI strings are in `lib/l10n/*.arb` and generated with Flutter `gen-l10n`.
+
+## Navigation and features
+
+The main shell has Home, Schedule, Grades, and Courses destinations. Profile is opened from the
+toolbar. Course details use tabs for lessons, participants, news, attendance, tasks, and quizzes.
+Quiz answers are not submitted. Task delivery is available only through an explicit user action.
+
+Launcher widgets receive a local schedule snapshot. Android also refreshes it in the background;
+those widgets and Android App Functions are platform-specific.
+
+## Local persistence
+
+- OAuth access and refresh tokens use `shared_preferences` for session restoration.
+- Classic-site credentials use `flutter_secure_storage` so the app can relink the classic site.
+- Theme, locale, classic-link metadata, and a photo URL are stored locally. Widget snapshots also
+  contain schedule data, and may contain the user's name.
+- Logout removes session-related preferences and credentials, attempts to clear WebView cookies,
+  and replaces the widget snapshot with a logged-out state. See [PRIVACY.md](../PRIVACY.md).
+
+The app has no developer-operated backend. Service data is requested directly from IFSC; see
+[Authentication and API](authentication-and-api.md).

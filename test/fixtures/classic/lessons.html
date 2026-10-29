@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"/><title>SIGAA - Principal</title></head>
+<body>
+<div id="linkCodigoTurma">TEST101 - SYNTHETIC COURSE - 2026/2</div>
+<div class="menuTurma">
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:principal':'formMenuTurma:principal'},'');}return false">
+    <div class="itemMenu">Principal</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:noticias':'formMenuTurma:noticias'},'');}return false">
+    <div class="itemMenu">Notícias</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:participantes':'formMenuTurma:participantes'},'');}return false">
+    <div class="itemMenu">Participantes</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:tarefas':'formMenuTurma:tarefas'},'');}return false">
+    <div class="itemMenu">Tarefas</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:questionarios':'formMenuTurma:questionarios'},'');}return false">
+    <div class="itemMenu">Questionários</div>
+  </div>
+</div>
+<form id="formMenuTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="hidden" name="formMenuTurma" value="formMenuTurma"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id7"/>
+</form>
+<form id="formAcoesTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="radio" id="formAcoesTurma:visualizarPaginadas" name="estilo"/>
+  <a id="formAcoesTurma:linkExibirPaginados" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formAcoesTurma'),{'formAcoesTurma:linkExibirPaginados':'formAcoesTurma:linkExibirPaginados'},'');}return false">paginadas</a>
+  <input type="hidden" name="javax.faces.ViewState" value="j_id8"/>
+</form>
+<form id="formAva" action="/sigaa/ensino/turma/aula_virtual.jsf" method="post">
+  <input type="hidden" name="javax.faces.ViewState" value="synthetic-view-state"/>
+<div id="conteudo">
+  <div class="topico-aula">
+    <div class="titulo">Synthetic topic A (01/01/2099 - 02/01/2099)</div>
+    <div class="conteudotopico">
+      <p>Synthetic lesson content.</p>
+      <p>Synthetic lesson notes.</p>
+      <span id="formAva:j_id_10">
+        <div class="item"><img src="/sigaa/img/arquivo.png"/><span><a onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formAva'),{'formAva:id':'fixture-attachment-id','formAva:key':'fixture-attachment-key'},'');}return false">Synthetic attachment.pdf</a></span></div>
+      </span>
+      <span id="formAva:j_id_11">
+        <div class="item">Synthetic follow-up note.</div>
+      </span>
+    </div>
+  </div>
+  <div class="topico-aula">
+    <div class="titulo">Synthetic topic B (08/01/2099 - 09/01/2099)</div>
+    <div class="conteudotopico">
+      <p>Synthetic topic content.</p>
+      <script type="text/javascript">var elt = $("formAva:j_id_123:0:dragIndicator"); elt.markers = {};</script>
+      <style type="text/css">.dndPanel { color: red; }</style>
+      <span id="formAva:j_id_12">
+        <div class="item"><img src="/sigaa/img/tarefa.png"/><span><a>Synthetic task resource</a></span></div>
+      </span>
+      <span id="formAva:j_id_13">
+        <div class="item"><img src="/sigaa/img/video.png"/><span><a href="https://example.invalid/video"> Synthetic video link</a></span></div>
+      </span>
+      <span id="formAva:j_id_14">
+        <div class="item"><img src="/sigaa/img/video.png"/><span><a>Synthetic embedded video</a></span><iframe src="https://example.invalid/embed/video"></iframe></div>
+      </span>
+    </div>
+  </div>
+  <div class="topico-aula">
+    <div class="titulo">Synthetic undated lesson</div>
+    <div class="conteudotopico">
+      <p>Synthetic content without a date.</p>
+      <span id="formAva:j_id_15">
+        <div class="item"><img src="/sigaa/img/arquivo.png"/><span><a onclick="abrirJanela('detalhe')">Synthetic malformed attachment.pdf</a></span></div>
+      </span>
+    </div>
+  </div>
+</div>
+</form>
+</body>
+</html>
