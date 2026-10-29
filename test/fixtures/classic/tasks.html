@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"/><title>SIGAA - Tarefas</title></head>
+<body>
+<div id="linkCodigoTurma">TEST101 - SYNTHETIC COURSE - 2026/2</div>
+<div class="menuTurma">
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:principal':'formMenuTurma:principal'},'');}return false">
+    <div class="itemMenu">Principal</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:noticias':'formMenuTurma:noticias'},'');}return false">
+    <div class="itemMenu">Notícias</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:participantes':'formMenuTurma:participantes'},'');}return false">
+    <div class="itemMenu">Participantes</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:tarefas':'formMenuTurma:tarefas'},'');}return false">
+    <div class="itemMenu">Tarefas</div>
+  </div>
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:questionarios':'formMenuTurma:questionarios'},'');}return false">
+    <div class="itemMenu">Questionários</div>
+  </div>
+</div>
+<form id="formMenuTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="hidden" name="formMenuTurma" value="formMenuTurma"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id7"/>
+</form>
+<table class="listing">
+  <thead>
+    <tr><th></th><th>Tarefa</th><th>Prazo de entrega</th><th>Nota</th><th></th><th></th><th></th></tr>
+  </thead>
+  <tbody>
+    <tr class="odd">
+      <td></td>
+      <td>Synthetic task A</td>
+      <td>01/10/2099 08:00 ~ 09/10/2099 23:59</td>
+      <td>Sim</td>
+      <td></td>
+      <td><a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formTarefas'),{'formTarefas:entregar':'formTarefas:entregar'},'');}return false">Entregar</a></td>
+      <td></td>
+    </tr>
+    <tr class="even">
+      <td colspan="7">Synthetic task description A.</td>
+    </tr>
+    <tr class="odd">
+      <td></td>
+      <td>Synthetic task resource</td>
+      <td>01/01/2000 08:00 ~ 02/01/2000 23:59</td>
+      <td>Não</td>
+      <td></td>
+      <td></td>
+      <td><a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formTarefas'),{'formTarefas:visualizar':'formTarefas:visualizar'},'');}return false">Visualizar entrega</a></td>
+    </tr>
+    <tr class="even">
+      <td colspan="7">Synthetic submission note.</td>
+    </tr>
+    <tr class="odd">
+      <td></td>
+      <td>Synthetic task C</td>
+      <td>01/01/2000 08:00 ~ 02/01/2000 23:59</td>
+      <td>Não</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr class="even">
+      <td colspan="7">Synthetic task status note.</td>
+    </tr>
+  </tbody>
+</table>
+<fieldset>
+  <legend>Tarefas Em Grupo</legend>
+  <table class="listing">
+    <tbody>
+      <tr class="odd">
+        <td></td>
+        <td>Synthetic group task</td>
+        <td>01/01/2099 08:00 ~ 02/01/2099 23:59</td>
+        <td>Não</td>
+        <td></td>
+        <td></td>
+        <td></td>
+      </tr>
+      <tr class="even">
+        <td colspan="7">Synthetic group task description.</td>
+      </tr>
+    </tbody>
+  </table>
+</fieldset>
+<form id="formTarefas" action="/sigaa/ensino/turma/tarefa/consultar_tarefa.jsf" method="post">
+  <input type="hidden" name="formTarefas" value="formTarefas"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id12"/>
+</form>
+</body>
+</html>

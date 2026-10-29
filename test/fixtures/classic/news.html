@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"/><title>SIGAA - Notícias</title></head>
+<body>
+<div id="linkCodigoTurma">TEST101 - SYNTHETIC COURSE - 2026/2</div>
+<div class="menuTurma">
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:principal':'formMenuTurma:principal'},'');}return false">
+    <div class="itemMenu">Principal</div>
+  </div>
+</div>
+<form id="formMenuTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="hidden" name="formMenuTurma" value="formMenuTurma"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id7"/>
+</form>
+<table class="listing">
+  <thead>
+    <tr><th>Título</th><th>Data</th><th>Ação</th></tr>
+  </thead>
+  <tbody>
+    <tr class="even">
+      <td>Synthetic task resource disponível</td>
+      <td>05/01/2099</td>
+      <td><a onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formNoticias'),{'formNoticias:id':'fixture-news-a'},'');}return false"><img src="/sigaa/img/visualizar.png"/></a></td>
+    </tr>
+    <tr class="odd">
+      <td>Synthetic notice title B</td>
+      <td>03/01/2099</td>
+      <td><a onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formNoticias'),{'formNoticias:id':'fixture-news-b'},'');}return false"><img src="/sigaa/img/visualizar.png"/></a></td>
+    </tr>
+    <tr class="even">
+      <td>Registros sem botão de abertura</td>
+      <td>01/01/2099</td>
+      <td>-</td>
+    </tr>
+  </tbody>
+</table>
+<form id="formNoticias" action="/sigaa/ensino/turma/noticia/consultar_noticias.jsf" method="post">
+  <input type="hidden" name="formNoticias" value="formNoticias"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id11"/>
+</form>
+</body>
+</html>

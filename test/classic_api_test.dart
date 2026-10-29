@@ -1,0 +1,466 @@
+// ClassicApi orchestration over a fake HTML source: same code path the
+// WebView runs in production, fed with saved fixtures (no network).
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:student_portal/data/classic/classic.dart';
+import 'package:student_portal/models.dart';
+
+import 'classic_fixtures.dart';
+
+String gradeCourseBase() => fixture('course_base.html').replaceFirst(
+  '/sigaa/ensino/turma/consultar_turma.jsf',
+  '/sigaa/ava/index.jsf',
+);
+
+String fixtureCourseSectionId() =>
+    parseCourseSections(parseDocument(fixture('portal.html')))
+        .first
+        .courseSectionId;
+
+void main() {
+  late FakeClassicSource fake;
+  late ClassicApi api;
+
+  setUp(() {
+    fake = FakeClassicSource();
+    api = ClassicApi(fake);
+  });
+
+  group('portal', () {
+    test('courseSections() parses the class list', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      final courseSections = await api.courseSections();
+      expect(courseSections, isNotEmpty);
+      expect(courseSections.first.name, isNotEmpty);
+    });
+
+    test(
+      'academicSummary() parses the profile sections from the portal',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+        final summary = await api.academicSummary();
+        expect(summary.indices, isNotEmpty);
+        expect(
+          summary.integralization?.percentComplete,
+          inInclusiveRange(0, 100),
+        );
+        expect(fake.log, ['GET ${ClassicApi.portalPath}']);
+      },
+    );
+
+    test('portalNews() parses the news arrays', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      final items = await api.portalNews();
+      expect(items, isNotEmpty);
+    });
+  });
+
+  group('grades', () {
+    test(
+      'collects grouped evaluations from each class Ver Notas report',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+        fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+        fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+        fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+
+        final grades = await api.gradeComponents();
+
+        expect(grades, isNotEmpty);
+        expect(
+          grades.every((grade) => grade.description.trim().isNotEmpty),
+          isTrue,
+        );
+        expect(fake.log, [
+          'GET ${ClassicApi.portalPath}',
+          'GET ${ClassicApi.coursesPath}',
+          'POST /sigaa/portais/discente/turmas.jsf',
+          'POST /sigaa/ava/index.jsf',
+        ]);
+      },
+    );
+
+    test('excludes historic classes not shown on the current portal', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_history.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost(
+        '/sigaa/portais/discente/turmas.jsf',
+        gradeCourseBase().replaceFirst('TEST101', 'TEST202'),
+      );
+      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'TEST202'),
+      );
+
+      final grades = await api.gradeComponents();
+      final currentSections = parseCourseSections(
+        parseDocument(fixture('grades_portal.html')),
+      );
+
+      expect(grades.length, currentSections.length);
+      expect(grades, isNotEmpty);
+    });
+
+    test('rejects a grade report returned for a different class', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+
+      await expectLater(
+        api.gradeComponents(),
+        throwsA(isA<ClassicFormatException>()),
+      );
+    });
+
+    test(
+      'reopens the class and retries once when SIGAA returns stale grades',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+        fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+        fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+        fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+        fake.onPost(
+          '/sigaa/ava/index.jsf',
+          fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+        );
+        fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+
+        final grades = await api.gradeComponents();
+
+        expect(grades, isNotEmpty);
+        expect(
+          fake.log
+              .where((entry) => entry == 'POST /sigaa/ava/index.jsf')
+              .length,
+          2,
+        );
+      },
+    );
+  });
+
+  group('class flow', () {
+    test(
+      'openCourseSection posts the portal command link and validates',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+        fake.onPost(
+          '/sigaa/portais/discente/discente.jsf',
+          fixture('course_base.html'),
+        );
+        final doc = await api.openCourseSection(fixtureCourseSectionId());
+        expect(courseCodeLine(doc), isNotEmpty);
+        expect(fake.log, [
+          'GET ${ClassicApi.portalPath}',
+          'POST /sigaa/portais/discente/discente.jsf',
+        ]);
+      },
+    );
+
+    test(
+      'openCourseSection rejects an answer that is not a class page',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+        fake.onPost(
+          '/sigaa/portais/discente/discente.jsf',
+          fixture('portal.html'), // no #linkCodigoTurma
+        );
+        await expectLater(
+          api.openCourseSection(fixtureCourseSectionId()),
+          throwsA(isA<ClassicFormatException>()),
+        );
+      },
+    );
+
+    test(
+      'openCourseSection retries with the canonical class-list form',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+        fake.onPost(
+          '/sigaa/portais/discente/discente.jsf',
+          fixture('grades_portal.html'), // stale portal form response
+        );
+        fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+        fake.onPost(
+          '/sigaa/portais/discente/turmas.jsf',
+          fixture('course_base.html'),
+        );
+
+        final doc = await api.openCourseSection(fixtureCourseSectionId());
+
+        expect(courseCodeLine(doc), isNotEmpty);
+        expect(fake.log, [
+          'GET ${ClassicApi.portalPath}',
+          'POST /sigaa/portais/discente/discente.jsf',
+          'GET ${ClassicApi.coursesPath}',
+          'POST /sigaa/portais/discente/turmas.jsf',
+        ]);
+      },
+    );
+
+    test('lessons() reads the list view directly', () async {
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('lessons.html'),
+      );
+      final doc = parseDocument(fixture('course_base.html'));
+      final lessons = await api.lessons(doc);
+      expect(lessons, isNotEmpty);
+      expect(fake.log, hasLength(1)); // single submenu POST, no toggle
+    });
+
+    test('lessons() toggles a paginated page to the list view', () async {
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('paginated_lessons.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('lessons.html'),
+      );
+      final doc = parseDocument(fixture('course_base.html'));
+      final lessons = await api.lessons(doc);
+      expect(lessons, isNotEmpty);
+      expect(fake.log, hasLength(2)); // submenu POST + view toggle POST
+    });
+
+    test('participants() and courseNews() route through the menu', () async {
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('participants.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('news.html'),
+      );
+      final doc = parseDocument(fixture('course_base.html'));
+
+      final participants = await api.participants(doc);
+      expect(participants.teachers, isNotEmpty);
+      expect(participants.students, isNotEmpty);
+
+      final newsItems = await api.courseNews(doc);
+      expect(newsItems, isNotEmpty);
+
+      fake.onPost(
+        '/sigaa/ensino/turma/noticia/consultar_noticias.jsf',
+        fixture('news_detail.html'),
+      );
+      final detail = await api.newsDetail(newsItems.first);
+      expect(detail.content.trim(), isNotEmpty);
+    });
+
+    test('tarefas() and questionarios() route through the menu', () async {
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('tasks.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('quizzes.html'),
+      );
+      final doc = parseDocument(fixture('course_base.html'));
+
+      final tasks = await api.tasks(doc);
+      expect(tasks, isNotEmpty);
+
+      final quizzes = await api.quizzes(doc);
+      expect(quizzes, isNotEmpty);
+    });
+
+    test(
+      'taskSubmission reads sent files and correction without delivery POST',
+      () async {
+        final tasks = parseTasks(
+          parseDocument(fixture('tasks.html')),
+          Uri.parse('https://sigaa.ifsc.edu.br'),
+        );
+        final submitted = tasks.firstWhere(
+          (task) => task.viewSubmissionForm != null,
+        );
+        fake.onPost(
+          '/sigaa/ensino/turma/tarefa/consultar_tarefa.jsf',
+          fixture('task_submission.html'),
+        );
+
+        final details = await api.taskSubmission(submitted);
+        expect(details.submittedFiles, isNotEmpty);
+        expect(
+          details.submittedFiles.every((file) => file.name.trim().isNotEmpty),
+          isTrue,
+        );
+        expect(details.submittedFiles.single.uri.path, '/sigaa/verProducao');
+        expect(details.submissionComments.trim(), isNotEmpty);
+        expect(details.gradeText, isNotEmpty);
+        expect(details.correctionComments, isNotEmpty);
+        expect(details.correctionFiles, isNotEmpty);
+        expect(
+          details.correctionFiles.every((file) => file.name.trim().isNotEmpty),
+          isTrue,
+        );
+        expect(fake.log, [
+          'POST /sigaa/ensino/turma/tarefa/consultar_tarefa.jsf',
+        ]);
+      },
+    );
+
+    test(
+      'a task with only a delivery control cannot open submission details',
+      () async {
+        final tasks = parseTasks(
+          parseDocument(fixture('tasks.html')),
+          Uri.parse('https://sigaa.ifsc.edu.br'),
+        );
+        final pending = tasks.firstWhere(
+          (task) => task.openSubmissionForm != null,
+        );
+
+        await expectLater(
+          api.taskSubmission(pending),
+          throwsA(isA<ClassicFormatException>()),
+        );
+        expect(fake.log, isEmpty);
+      },
+    );
+
+    test(
+      'a course section without the menu entry is empty, not an error',
+      () async {
+        // parseSubmenu fails before any request — nothing is queued.
+        final doc = parseDocument('<div class="menuTurma"></div>');
+        expect(await api.tasks(doc), isEmpty);
+        expect(await api.quizzes(doc), isEmpty);
+        expect(fake.log, isEmpty);
+      },
+    );
+  });
+
+  group('session guards', () {
+    test('expired session asks for a re-link', () async {
+      fake.onGet(
+        ClassicApi.portalPath,
+        '<html><body>Sessão expirada. <a href="expirada.jsp">entrar</a></body></html>',
+      );
+      await expectLater(
+        api.courseSections(),
+        throwsA(isA<ClassicNeedsRelinkException>()),
+      );
+    });
+
+    test('the login page also means re-link', () async {
+      fake.onGet(
+        ClassicApi.portalPath,
+        '<form><input name="user.login"/></form>',
+      );
+      await expectLater(
+        api.courseSections(),
+        throwsA(isA<ClassicNeedsRelinkException>()),
+      );
+    });
+
+    test('captcha answers surface as a classic error', () async {
+      fake.onGet(
+        ClassicApi.portalPath,
+        '<html><body>Verificação captcha necessária!</body></html>',
+      );
+      await expectLater(api.courseSections(), throwsA(isA<ClassicException>()));
+    });
+  });
+
+  group('attachment downloads', () {
+    Attachment attachment(JsfForm command) =>
+        Attachment(name: 'Slides.pdf', command: command);
+
+    JsfForm command() => JsfForm(
+      action: Uri.parse(
+        'https://sigaa.ifsc.edu.br/sigaa/ensino/turma/aula_virtual.jsf',
+      ),
+      fields: const {'javax.faces.ViewState': 'j_id9'},
+    );
+
+    test(
+      'downloadAttachment replays the command and returns the bytes',
+      () async {
+        final pdf = Uint8List.fromList('%PDF-1.4 conteúdo'.codeUnits);
+        fake.onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdf);
+
+        final bytes = await api.downloadAttachment(attachment(command()));
+
+        expect(bytes, pdf);
+        expect(fake.log, ['POST_BYTES /sigaa/ensino/turma/aula_virtual.jsf']);
+      },
+    );
+
+    test('an HTML answer from a dead session asks for a re-link', () async {
+      fake.onPostBytes(
+        '/sigaa/ensino/turma/aula_virtual.jsf',
+        utf8.encode('<html><form><input name="user.login"/></form></html>'),
+      );
+      await expectLater(
+        api.downloadAttachment(attachment(command())),
+        throwsA(isA<ClassicNeedsRelinkException>()),
+      );
+    });
+
+    test('a real file is never mistaken for a dead session', () async {
+      final bytes = Uint8List.fromList([
+        ...'%PDF-1.4\n'.codeUnits,
+        ...List.generate(64 * 1024, (i) => i % 256),
+        // Marker past the inspected head window → no false alarm on a
+        // large binary that happens to contain the words.
+        ...utf8.encode('user.login'),
+      ]);
+      fake.onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', bytes);
+      await expectLater(
+        api.downloadAttachment(attachment(command())),
+        completes,
+      );
+    });
+
+    test('links without a download command are rejected', () async {
+      await expectLater(
+        api.downloadAttachment(
+          Attachment(name: 'vídeo', link: Uri.parse('https://x')),
+        ),
+        throwsA(isA<ClassicFormatException>()),
+      );
+      expect(fake.log, isEmpty);
+    });
+  });
+
+  group('existing task file downloads', () {
+    test('GETs the signed read-only file URL as bytes', () async {
+      final url = Uri.parse(
+        'https://sigaa.ifsc.edu.br/sigaa/verProducao'
+        '?idProducao=fixture-id&key=fixture-key',
+      );
+      final file = TaskSubmissionFile(name: 'correcao.pdf', uri: url);
+      final pdf = Uint8List.fromList('%PDF-1.7 correction'.codeUnits);
+      fake.onGetBytes(url.toString(), pdf);
+
+      expect(await api.downloadTaskSubmissionFile(file), pdf);
+      expect(fake.log, ['GET_BYTES /sigaa/verProducao']);
+    });
+
+    test('rejects a cross-origin submission file URL', () async {
+      final file = TaskSubmissionFile(
+        name: 'foreign.pdf',
+        uri: Uri.parse('https://example.com/file.pdf'),
+      );
+      await expectLater(
+        api.downloadTaskSubmissionFile(file),
+        throwsA(isA<ClassicFormatException>()),
+      );
+      expect(fake.log, isEmpty);
+    });
+  });
+}

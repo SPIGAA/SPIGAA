@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_widget_label">Today’s classes</string>
+    <string name="today_widget_description">See the upcoming classes on your schedule.</string>
+    <string name="today_widget_preview_title">Today’s classes</string>
+    <string name="today_widget_preview_day">WED, OCT 22</string>
+    <string name="today_widget_preview_class_one">Algorithms and Programming</string>
+    <string name="today_widget_preview_location_one">Computer Lab 2</string>
+    <string name="today_widget_preview_class_two">Discrete Mathematics</string>
+    <string name="today_widget_preview_location_two">Room 204</string>
+</resources>

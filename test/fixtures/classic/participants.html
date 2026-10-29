@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"/><title>SIGAA - Participantes</title></head>
+<body>
+<div id="linkCodigoTurma">TEST101 - SYNTHETIC COURSE - 2026/2</div>
+<div class="menuTurma">
+  <div class="opcao" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formMenuTurma'),{'formMenuTurma:principal':'formMenuTurma:principal'},'');}return false">
+    <div class="itemMenu">Principal</div>
+  </div>
+</div>
+<form id="formMenuTurma" action="/sigaa/ensino/turma/consultar_turma.jsf" method="post">
+  <input type="hidden" name="formMenuTurma" value="formMenuTurma"/>
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id7"/>
+</form>
+<fieldset>
+  <legend>Professores</legend>
+  <table class="participantes">
+    <tr>
+      <td valign="top"><strong><a>Synthetic Teacher A</a></strong><br/>Departamento: <em>Department A</em><br/>Formação: <em>Synthetic qualification</em><br/>Usuário: <em>teacher_a</em><br/>E-mail: <em>docente-a@example.invalid</em></td>
+      <td width="47"><img src="/sigaa/verFoto?idArquivo=fixture-photo-a&key=fixture-photo-key-a"/></td>
+    </tr>
+    <tr>
+      <td valign="top"><strong><a>Synthetic Teacher B</a></strong><br/>Departamento: <em>Department B</em><br/>Formação: <em>Synthetic qualification</em><br/>Usuário: <em>teacher_b</em><br/>E-mail: <em>docente-b@example.invalid</em></td>
+      <td width="47"><img src="/sigaa/img/no_picture.png"/></td>
+    </tr>
+  </table>
+</fieldset>
+<fieldset>
+  <legend>Alunos</legend>
+  <table class="participantes">
+    <tr>
+      <td valign="top"><strong>Synthetic Student A</strong><br/>Matrícula: <em>fixture-enrollment-a</em><br/>Usuário: <em>student_a</em><br/>Curso: <em>Synthetic Course</em><br/>Data Matrícula: <em>01/01/2099</em><br/>E-mail: <em>estudante-a@example.invalid</em></td>
+      <td valign="top"><strong>Synthetic Student B</strong><br/>Matrícula: <em>fixture-enrollment-b</em><br/>Usuário: <em>student_b</em><br/>Curso: <em>Synthetic Course</em><br/>Data Matrícula: <em>01/01/2099</em><br/>E-mail: <em>estudante-b@example.invalid</em></td>
+      <td width="47"><img src="/sigaa/verFoto?idArquivo=fixture-photo-b&key=fixture-photo-key-b"/></td>
+      <td width="47"><img src="/sigaa/img/no_picture.png"/></td>
+    </tr>
+    <tr>
+      <td valign="top"><strong>Synthetic Student C</strong><br/>Matrícula: <em>fixture-enrollment-c</em><br/>Usuário: <em>student_c</em><br/>Curso: <em>Synthetic Course</em><br/>Data Matrícula: <em>01/01/2099</em><br/>E-mail: <em>estudante-c@example.invalid</em></td>
+      <td width="47"><img src="/sigaa/verFoto?idArquivo=fixture-photo-c&key=fixture-photo-key-c"/></td>
+    </tr>
+  </table>
+</fieldset>
+</body>
+</html>

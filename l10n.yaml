@@ -1,0 +1,6 @@
+# Flutter gen-l10n configuration (docs/localization.md).
+arb-dir: lib/l10n
+template-arb-file: app_pt.arb
+output-localization-file: app_localizations.dart
+output-dir: lib/l10n/generated
+nullable-getter: false

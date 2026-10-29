@@ -1,0 +1,267 @@
+{
+  "@@locale": "pt",
+  "appTitle": "Portal do Estudante",
+
+  "loginTagline": "A revolução começa aqui",
+  "loginSubtitle": "Use seu usuário e senha do SIGAA",
+  "loginUsernameLabel": "Usuário",
+  "loginUsernameRequired": "Digite seu usuário",
+  "loginPasswordLabel": "Senha",
+  "loginPasswordRequired": "Digite sua senha",
+  "loginShowPassword": "Mostrar senha",
+  "loginHidePassword": "Ocultar senha",
+  "loginButton": "Entrar",
+  "loginConnecting": "Entrando na sua conta...",
+  "restoreLoading": "Restaurando sua sessão...",
+  "restoreFailureTitle": "Não foi possível restaurar sua sessão",
+  "restoreFailureMessage": "Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.",
+  "restoreSignInButton": "Ir para o login",
+  "loginFailedTitle": "Não foi possível entrar",
+  "loginSuccess": "Bem-vindo, {name}!",
+  "@loginSuccess": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+
+  "detailsShow": "Mais detalhes",
+  "detailsHide": "Ocultar detalhes",
+  "detailsLogcat": "Se precisar relatar um problema, envie esta mensagem.",
+
+  "authNetwork": "Sem conexão com a internet. Verifique sua rede e tente novamente.",
+  "authUnreachable": "Não foi possível conectar ao servidor. Verifique sua rede e tente novamente.",
+  "authTimeout": "O servidor demorou para responder. Tente novamente em instantes.",
+  "authTls": "Não foi possível abrir uma conexão segura. Tente novamente.",
+  "authBadCredentials": "Usuário ou senha incorretos. Confira e tente novamente.",
+  "authSession": "Não conseguimos iniciar sua sessão. Tente novamente.",
+  "authOauth": "O acesso não foi autorizado. Tente novamente.",
+  "authServer": "O servidor teve um problema. Tente novamente mais tarde.",
+  "authApi": "O serviço de dados teve um problema. Tente novamente mais tarde.",
+  "authSessionExpired": "Sua sessão terminou. Entre novamente.",
+  "authUnknown": "Algo deu errado. Tente novamente.",
+
+  "navHome": "Início",
+  "navSchedule": "Horários",
+  "navGrades": "Notas",
+
+  "overviewTitle": "Início",
+  "overviewGreeting": "Olá, {firstName}",
+  "@overviewGreeting": {
+    "placeholders": {
+      "firstName": { "type": "String" }
+    }
+  },
+  "academicSummaryTitle": "Resumo acadêmico",
+  "academicIndicesTitle": "Índices Acadêmicos",
+  "integralizationsTitle": "Integralizações",
+  "integralizationComplete": "{percent}% integralizado",
+  "@integralizationComplete": {
+    "placeholders": {
+      "percent": { "type": "String" }
+    }
+  },
+  "integralizationPendingRequired": "CH obrigatória pendente",
+  "integralizationPendingElective": "CH optativa pendente",
+  "integralizationTotalHours": "CH total do currículo",
+  "profileTooltip": "Perfil",
+  "todayClasses": "Aulas de hoje",
+  "overviewEmptyToday": "Nenhuma aula hoje.",
+
+  "labelEnrollment": "Matrícula",
+  "labelCourse": "Curso",
+  "labelPeriod": "Período",
+  "labelUser": "Usuário",
+
+  "scheduleTitle": "Horários",
+  "scheduleEmpty": "Nenhuma aula neste dia.",
+
+  "gradesTitle": "Notas",
+  "gradesEmpty": "Nenhuma nota disponível.",
+  "gradesUnlinked": "Vincule o SIGAA clássico para carregar suas notas.",
+  "periodAverageTitle": "Média do período",
+  "periodNoGrades": "Nenhuma nota lançada até o momento.",
+  "periodAverageOf": "Média de {graded} de {total} disciplinas com nota",
+  "@periodAverageOf": {
+    "placeholders": {
+      "graded": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "gradesComputedSubjects": "{count, plural, =1{1 disciplina calculada} other{{count} disciplinas calculadas}}",
+  "@gradesComputedSubjects": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "periodSimpleMeanNote": "SIGAA não informa carga horária por disciplina, então a média é simples (disciplinas com peso igual).",
+  "subjectNoGrades": "Sem notas lançadas.",
+  "unitGradeLabel": "Unidade {index} — {grade}",
+  "@unitGradeLabel": {
+    "placeholders": {
+      "index": { "type": "int" },
+      "grade": { "type": "String" }
+    }
+  },
+  "gradesEvalWeight": "{abbr} • peso {weight}",
+  "@gradesEvalWeight": {
+    "placeholders": {
+      "abbr": { "type": "String" },
+      "weight": { "type": "String" }
+    }
+  },
+  "computedUnitGrade": "Média calculada: {value} (Σ nota×peso ÷ Σ peso)",
+  "@computedUnitGrade": {
+    "placeholders": {
+      "value": { "type": "String" }
+    }
+  },
+  "gradesBadgePartial": "parcial ({graded}/{total})",
+  "@gradesBadgePartial": {
+    "placeholders": {
+      "graded": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "gradesBadgeComputed": "calculada",
+  "gradesOutOfTen": "/10",
+
+  "profileTitle": "Perfil",
+  "licensesButton": "Licenças de código aberto",
+  "appearanceTitle": "Aparência",
+  "languageTitle": "Idioma",
+  "languageSystem": "Sistema",
+  "languagePortuguese": "Português",
+  "languageEnglish": "English",
+  "themeSystem": "Sistema",
+  "themeLight": "Claro",
+  "themeDark": "Escuro",
+  "logoutButton": "Sair",
+  "logoutDialogTitle": "Sair da conta?",
+  "logoutDialogMessage": "Você precisará entrar novamente.",
+  "dialogCancel": "Cancelar",
+
+  "classicCardTitle": "Site clássico",
+  "classicCardDescription": "Vincula o app ao SIGAA clássico com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.",
+  "classicLinkButton": "Vincular",
+  "classicLinkedBadge": "Vinculado",
+  "classicScreenTitle": "Site clássico",
+  "classicStatusOpening": "Abrindo o SIGAA...",
+  "classicStatusWaiting": "Aguardando a verificação de segurança...",
+  "classicRelinkProgress": "Reconectando ao SIGAA clássico...",
+  "classicRelinkFailed": "Não foi possível reconectar automaticamente. Você pode tentar novamente manualmente.",
+  "classicManualHint": "Se pedir uma ação, toque no botão Entrar na página para continuar.",
+  "classicMissingCredentials": "Suas credenciais não estão salvas. Saia da conta e entre novamente para vincular.",
+  "classicError": "Não foi possível abrir o site. Tente novamente.",
+  "classicRelinkNeeded": "A sessão do site clássico expirou. Vincule novamente.",
+  "classicFetchError": "Não foi possível carregar do site clássico. Tente novamente.",
+  "retryButton": "Tentar novamente",
+  "loadingGeneric": "Carregando...",
+
+  "navCourses": "Turmas",
+  "coursesTitle": "Turmas",
+  "coursesEmpty": "Nenhuma turma encontrada.",
+  "coursesUnlinked": "Vincule o site clássico para ver suas turmas.",
+
+  "classTabLessons": "Principal",
+  "classTabParticipants": "Participantes",
+  "classTabNews": "Notícias",
+  "classTabFrequency": "Frequência",
+  "classTabTasks": "Tarefas",
+  "classTabQuizzes": "Questionários",
+  "participantsTeachers": "Docentes",
+  "participantsStudents": "Discentes",
+  "participantsEmpty": "Nenhum participante encontrado.",
+  "principalEmpty": "Nenhuma aula registrada neste plano.",
+  "lessonAttachments": "Anexos",
+  "attachmentOpenError": "Não foi possível abrir o arquivo baixado.",
+  "attachmentDownloaded": "Download concluído: {name}.",
+  "@attachmentDownloaded": {
+    "placeholders": {"name": {"type": "String"}}
+  },
+  "openButton": "Abrir",
+  "attachmentSavedWithoutReader": "Arquivo salvo na pasta Downloads, mas nenhum app do aparelho pode abrir {ext}. Instale um leitor e tente novamente.",
+  "@attachmentSavedWithoutReader": {
+    "description": "Arquivo está em Downloads, mas faltou app para abrir o tipo",
+    "placeholders": {"ext": {"type": "String"}}
+  },
+  "attachmentSavedInDocuments": "Arquivo salvo nos Documentos do Student Portal (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir {ext}. Instale um leitor e tente novamente.",
+  "@attachmentSavedInDocuments": {
+    "description": "Arquivo salvo na pasta Documentos exposta para Arquivos e compartilhamento",
+    "placeholders": {"ext": {"type": "String"}}
+  },
+  "attachmentWithoutReader": "Nenhum app do aparelho pode abrir {ext}. Instale um leitor e tente novamente.",
+  "@attachmentWithoutReader": {
+    "description": "Nenhum app do aparelho sabe abrir o tipo do arquivo",
+    "placeholders": {"ext": {"type": "String"}}
+  },
+  "attachmentFileType": "este arquivo",
+  "classNewsEmpty": "Nenhuma notícia nesta turma.",
+  "frequencyTotalAbsences": "Faltas registradas",
+  "frequencyMaxAbsences": "Máximo permitido",
+  "frequencyRemainingAbsences": "{count, plural, =1{Resta 1 falta} other{Restam {count} faltas}}",
+  "@frequencyRemainingAbsences": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "frequencyLimitReached": "Limite de faltas atingido",
+  "frequencyPresent": "Presente",
+  "frequencyAbsenceCount": "{count, plural, =1{1 falta} other{{count} faltas}}",
+  "@frequencyAbsenceCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "frequencyUnavailable": "A frequência não está disponível nesta turma.",
+  "frequencyEmpty": "Nenhuma falta registrada.",
+
+  "activitiesCardTitle": "Minhas atividades",
+  "activitiesEmpty": "Nenhuma atividade registrada.",
+  "activitiesUnlinked": "Vincule o site clássico para ver suas atividades.",
+
+  "tasksEmpty": "Nenhuma tarefa nesta turma.",
+  "taskYourSubmission": "Sua entrega",
+  "taskNoSubmissionContent": "O SIGAA não forneceu detalhes da entrega.",
+  "taskSubmissionComments": "Seus comentários",
+  "taskCorrection": "Correção",
+  "taskNoCorrection": "Esta entrega ainda não foi corrigida.",
+  "taskGrade": "Nota: {grade}",
+  "@taskGrade": {"placeholders": {"grade": {"type": "String"}}},
+  "taskTeacherComments": "Comentários do professor",
+  "taskDownloadFile": "Baixar arquivo",
+  "taskDeliveryTitle": "Preparar entrega da tarefa",
+  "taskChooseFile": "Anexo",
+  "taskSelectAttachment": "Anexar foto ou arquivo",
+  "taskReplaceAttachment": "Alterar anexo",
+  "taskCommentsVisibleToTeacher": "Comentários que podem ser visualizados pelo professor:",
+  "taskLocalOnlyNotice": "Escolha uma foto ou arquivo de até 10 MB.",
+  "taskSelectFile": "Escolher arquivo",
+  "taskSelectPhoto": "Escolher foto ou vídeo",
+  "taskReplacePhoto": "Escolher outra foto",
+  "taskOpeningPicker": "Abrindo seletor de arquivos…",
+  "taskRemoveFile": "Remover arquivo selecionado",
+  "taskReplaceFile": "Escolher outro arquivo",
+  "taskSubmit": "Enviar tarefa",
+  "taskSubmitting": "Enviando…",
+  "taskSubmitReadyNotice": "O arquivo e os comentários selecionados serão enviados ao professor.",
+  "taskSubmitSuccess": "Tarefa enviada com sucesso.",
+  "taskSubmitError": "Não foi possível confirmar o envio. Confira no SIGAA antes de tentar novamente.",
+  "taskFilePickerError": "Não foi possível abrir o seletor de arquivos. Tente novamente.",
+  "taskFileTooLarge": "Este arquivo ultrapassa o limite de 10 MB. Escolha um arquivo menor.",
+  "quizzesEmpty": "Nenhum questionário nesta turma.",
+  "statusDelivered": "Entregue",
+  "statusPending": "Pendente",
+  "statusAnswered": "Respondido",
+  "statusAvailable": "Disponível",
+  "statusScheduled": "Agendado",
+  "statusUnavailable": "Indisponível",
+
+  "newsCardTitle": "Notícias",
+  "newsSeeAll": "Ver todas",
+  "newsUnlinked": "Vincule o site clássico para ver as notícias.",
+  "newsEmpty": "Nenhuma notícia disponível.",
+  "newsCoordination": "Coordenação",
+  "newsOpenLink": "Abrir link",
+  "newsLinkError": "Não foi possível abrir o link.",
+
+  "widgetTitle": "Aulas de hoje",
+  "widgetLoginPrompt": "Faça login no app.",
+  "widgetEmptyToday": "Nenhuma aula hoje.",
+  "widgetUpdatedPrefix": "Atualizado"
+}
