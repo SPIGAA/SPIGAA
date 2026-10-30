@@ -26,24 +26,17 @@ class SessionRestoreScreen extends StatelessWidget {
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Neutral temporary app mark until the final logo is chosen.
                         Semantics(
                           image: true,
                           label: l10n.appTitle,
-                          child: Container(
-                            width: 96,
-                            height: 96,
-                            decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .primaryContainer,
-                              borderRadius: BorderRadius.circular(26),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.school_rounded,
-                              size: 56,
-                              color: Theme.of(context).colorScheme.primary,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(26),
+                            child: Image.asset(
+                              'assets/branding/app_icon.png',
+                              key: const ValueKey('session-restore-app-icon'),
+                              width: 96,
+                              height: 96,
+                              fit: BoxFit.cover,
                             ),
                           ),
                         ),
