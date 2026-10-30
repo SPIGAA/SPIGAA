@@ -18,8 +18,9 @@ The main shell has Home, Schedule, Grades, and Courses destinations. Profile is 
 toolbar. Course details use tabs for lessons, participants, news, attendance, tasks, and quizzes.
 Quiz answers are not submitted. Task delivery is available only through an explicit user action.
 
-Launcher widgets receive a local schedule snapshot. Android also refreshes it in the background;
-those widgets and Android App Functions are platform-specific.
+Launcher widgets receive a local schedule snapshot. Android and iOS each provide native “Today” and
+“Next class” widgets; Android also refreshes its schedule in the background. Android App Functions
+are platform-specific.
 
 ## Local persistence
 

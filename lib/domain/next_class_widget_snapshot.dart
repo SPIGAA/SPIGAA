@@ -1,8 +1,8 @@
-/// Serialized schedule snapshot used by the Android "Next class" widget.
+/// Serialized schedule snapshot used by the native "Next class" widgets.
 ///
-/// The native widget provider selects the current/next class from this cached
-/// weekly schedule so it can redraw at class boundaries without starting
-/// Flutter or making a network request.
+/// The native widget selects the current/next class from this cached weekly
+/// schedule so it can redraw at class boundaries without starting Flutter or
+/// making a network request.
 library;
 
 import 'dart:convert';

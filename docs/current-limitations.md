@@ -5,8 +5,8 @@
   optional and require local `SIGAA_USERNAME` and `SIGAA_PASSWORD` environment variables.
 - The classic-site link depends on the provider's WebView session and network availability. Logout
   attempts to clear its cookies; platform cookie cleanup is best-effort.
-- Android is the most complete target. Android launcher widgets and App Functions are not available
-  on every Flutter target; verify other targets before promising support.
+- Android is the most complete target. Native launcher widgets are implemented on Android and iOS;
+  Android App Functions and background widget refresh are not available on every Flutter target.
 - The Android application ID and release signing configuration are development placeholders. The
   current project is not ready to produce a store-signed release.
 - The privacy notice is a project draft and should be reviewed before public distribution.
