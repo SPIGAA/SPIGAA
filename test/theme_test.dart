@@ -1,13 +1,14 @@
-// Appearance (system / light / dark) selection lives in AppState so it can be
-// persisted and read before the first frame.
+// Appearance preferences live in AppState so they can be persisted and read
+// before the first frame.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/features/profile/profile_screen.dart';
+import 'package:student_portal/app/theme.dart';
 import 'package:student_portal/features/profile/appearance_card.dart';
+import 'package:student_portal/features/profile/profile_screen.dart';
+import 'package:student_portal/state/app_state.dart';
 
 import 'localized_app.dart';
 
@@ -41,9 +42,46 @@ void main() {
     });
   });
 
-  testWidgets('profile offers Sistema/Claro/Escuro and applies the choice', (
-    tester,
-  ) async {
+  group('AppState.themeColor', () {
+    test('defaults to green', () {
+      expect(AppState().themeColor, AppThemeColor.green);
+    });
+
+    test('setThemeColor persists and loadThemeColor restores', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final state = AppState();
+      await state.setThemeColor(AppThemeColor.purple);
+      expect(state.themeColor, AppThemeColor.purple);
+
+      final rebooted = AppState();
+      expect(rebooted.themeColor, AppThemeColor.green);
+      await rebooted.loadThemeColor();
+      expect(rebooted.themeColor, AppThemeColor.purple);
+    });
+
+    test('missing/unknown persisted value falls back to green', () async {
+      SharedPreferences.setMockInitialValues({'theme_color': 'chartreuse'});
+
+      final state = AppState();
+      await state.loadThemeColor();
+      expect(state.themeColor, AppThemeColor.green);
+    });
+  });
+
+  test('selected palette generates light and dark themes', () {
+    final light = AppTheme.lightFor(AppThemeColor.purple);
+    final dark = AppTheme.darkFor(AppThemeColor.purple);
+
+    expect(light.brightness, Brightness.light);
+    expect(dark.brightness, Brightness.dark);
+    expect(
+      light.colorScheme.primary,
+      isNot(AppTheme.light.colorScheme.primary),
+    );
+  });
+
+  testWidgets('profile offers appearance and color controls', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
 
@@ -68,6 +106,23 @@ void main() {
       find.descendant(of: appearance, matching: find.text('Escuro')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: appearance, matching: find.text('Cor do app')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: appearance, matching: find.byType(Tooltip)),
+      findsNWidgets(8),
+    );
+    expect(
+      find.descendant(of: appearance, matching: find.text('Azul')),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.descendant(of: appearance, matching: find.byTooltip('Azul')),
+    );
+    expect(state.themeColor, AppThemeColor.blue);
 
     await tester.tap(
       find.descendant(of: appearance, matching: find.text('Escuro')),

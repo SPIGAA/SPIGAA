@@ -38,6 +38,7 @@ class _StudentPortalAppState extends State<StudentPortalApp> {
     _state = widget.state ?? AppState();
     _state.restore();
     _state.loadThemeMode();
+    _state.loadThemeColor();
     _state.loadLocalePreference();
     _state.loadClassicStatus();
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -75,7 +76,7 @@ class _StudentPortalAppState extends State<StudentPortalApp> {
 
   @override
   Widget build(BuildContext context) {
-    // ListenableBuilder wraps MaterialApp (not just `home`) so themeMode
+    // ListenableBuilder wraps MaterialApp (not just `home`) so appearance
     // changes rebuild the whole app, not only the routed screen.
     return ListenableBuilder(
       listenable: _state,
@@ -85,9 +86,8 @@ class _StudentPortalAppState extends State<StudentPortalApp> {
         locale: widget.locale ?? _state.localePreference,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        // Use the neutral app theme seed.
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
+        theme: AppTheme.lightFor(_state.themeColor),
+        darkTheme: AppTheme.darkFor(_state.themeColor),
         themeMode: _state.themeMode,
         home: _root(_state.status),
       ),

@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Today's classes"
-            android:textColor="#526A91"
+            android:textColor="#2E7D32"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -65,7 +65,7 @@
             android:id="@+id/time1"
             android:layout_width="54dp"
             android:layout_height="wrap_content"
-            android:textColor="#526A91"
+            android:textColor="#2E7D32"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -120,7 +120,7 @@
             android:id="@+id/time2"
             android:layout_width="54dp"
             android:layout_height="wrap_content"
-            android:textColor="#526A91"
+            android:textColor="#2E7D32"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -175,7 +175,7 @@
             android:id="@+id/time3"
             android:layout_width="54dp"
             android:layout_height="wrap_content"
-            android:textColor="#526A91"
+            android:textColor="#2E7D32"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -230,7 +230,7 @@
             android:id="@+id/time4"
             android:layout_width="54dp"
             android:layout_height="wrap_content"
-            android:textColor="#526A91"
+            android:textColor="#2E7D32"
             android:textSize="12sp"
             android:textStyle="bold" />
 

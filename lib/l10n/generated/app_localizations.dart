@@ -560,6 +560,60 @@ abstract class AppLocalizations {
   /// **'Escuro'**
   String get themeDark;
 
+  /// No description provided for @themeColorTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Cor do app'**
+  String get themeColorTitle;
+
+  /// No description provided for @themeColorGreen.
+  ///
+  /// In pt, this message translates to:
+  /// **'Verde'**
+  String get themeColorGreen;
+
+  /// No description provided for @themeColorBlue.
+  ///
+  /// In pt, this message translates to:
+  /// **'Azul'**
+  String get themeColorBlue;
+
+  /// No description provided for @themeColorPurple.
+  ///
+  /// In pt, this message translates to:
+  /// **'Roxo'**
+  String get themeColorPurple;
+
+  /// No description provided for @themeColorOrange.
+  ///
+  /// In pt, this message translates to:
+  /// **'Laranja'**
+  String get themeColorOrange;
+
+  /// No description provided for @themeColorRed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Vermelho'**
+  String get themeColorRed;
+
+  /// No description provided for @themeColorTeal.
+  ///
+  /// In pt, this message translates to:
+  /// **'Verde-azulado'**
+  String get themeColorTeal;
+
+  /// No description provided for @themeColorPink.
+  ///
+  /// In pt, this message translates to:
+  /// **'Rosa'**
+  String get themeColorPink;
+
+  /// No description provided for @themeColorIndigo.
+  ///
+  /// In pt, this message translates to:
+  /// **'Índigo'**
+  String get themeColorIndigo;
+
   /// No description provided for @logoutButton.
   ///
   /// In pt, this message translates to:

@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app/theme.dart';
 import '../models.dart';
 import '../data/classic/classic.dart';
 import '../data/services.dart';
@@ -121,6 +122,7 @@ class AppState extends ChangeNotifier {
 
   static const _kToken = 'session_json';
   static const _kThemeMode = 'theme_mode';
+  static const _kThemeColor = 'theme_color';
   static const _kLocale = 'locale';
   static const _kClassicLinked = 'classic_linked';
   static const _kClassicPhoto = 'classic_photo';
@@ -132,6 +134,9 @@ class AppState extends ChangeNotifier {
 
   /// Light/dark preference; [ThemeMode.system] (the default) follows the OS.
   ThemeMode themeMode = ThemeMode.system;
+
+  /// Accent color preference; green is the default.
+  AppThemeColor themeColor = AppThemeColor.green;
 
   /// Explicit language choice; null follows the device's preferred locale.
   Locale? localePreference;
@@ -159,6 +164,32 @@ class AppState extends ChangeNotifier {
       await prefs.setString(_kThemeMode, mode.name);
     } catch (e) {
       appLog('setThemeMode: could not save preference (${e.runtimeType})');
+    }
+  }
+
+  /// Reads the persisted accent color preference (safe to call at startup).
+  Future<void> loadThemeColor() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      themeColor = AppThemeColor.values.firstWhere(
+        (color) => color.name == prefs.getString(_kThemeColor),
+        orElse: () => AppThemeColor.green,
+      );
+      notifyListeners();
+    } catch (e) {
+      appLog('loadThemeColor: could not read preference (${e.runtimeType})');
+    }
+  }
+
+  /// Selects and persists the accent color.
+  Future<void> setThemeColor(AppThemeColor color) async {
+    themeColor = color;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kThemeColor, color.name);
+    } catch (e) {
+      appLog('setThemeColor: could not save preference (${e.runtimeType})');
     }
   }
 

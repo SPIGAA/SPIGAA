@@ -273,6 +273,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeDark => 'Dark';
 
   @override
+  String get themeColorTitle => 'App color';
+
+  @override
+  String get themeColorGreen => 'Green';
+
+  @override
+  String get themeColorBlue => 'Blue';
+
+  @override
+  String get themeColorPurple => 'Purple';
+
+  @override
+  String get themeColorOrange => 'Orange';
+
+  @override
+  String get themeColorRed => 'Red';
+
+  @override
+  String get themeColorTeal => 'Teal';
+
+  @override
+  String get themeColorPink => 'Pink';
+
+  @override
+  String get themeColorIndigo => 'Indigo';
+
+  @override
   String get logoutButton => 'Sign out';
 
   @override
