@@ -11,4 +11,9 @@
     <string name="today_widget_preview_location_two">Sala 204</string>
     <string name="next_class_widget_label">Próxima aula</string>
     <string name="next_class_widget_description">Veja sua próxima aula sem abrir o app.</string>
+    <string name="next_class_today_label">HOJE</string>
+    <string name="next_class_tomorrow_label">AMANHÃ</string>
+    <string name="next_class_logged_out">Entre no app para ver sua próxima aula</string>
+    <string name="next_class_no_classes_today">SEM AULA HOJE</string>
+    <string name="next_class_updated_at">Atualizado às %1$s</string>
 </resources>

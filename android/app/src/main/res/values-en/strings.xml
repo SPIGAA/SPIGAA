@@ -8,4 +8,9 @@
     <string name="today_widget_preview_location_one">Computer Lab 2</string>
     <string name="today_widget_preview_class_two">Discrete Mathematics</string>
     <string name="today_widget_preview_location_two">Room 204</string>
+    <string name="next_class_today_label">TODAY</string>
+    <string name="next_class_tomorrow_label">TOMORROW</string>
+    <string name="next_class_logged_out">Log in to see your next class</string>
+    <string name="next_class_no_classes_today">NO CLASS TODAY</string>
+    <string name="next_class_updated_at">Updated at %1$s</string>
 </resources>
