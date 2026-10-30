@@ -81,7 +81,11 @@ void main() {
     expect(find.byType(SessionRestoreScreen), findsOneWidget);
     expect(find.byType(LoginScreen), findsNothing);
     expect(find.byType(TextField), findsNothing);
-    expect(find.byIcon(Icons.school_rounded), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('session-restore-app-icon')),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.school_rounded), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Restoring your saved session...'), findsNothing);
 
