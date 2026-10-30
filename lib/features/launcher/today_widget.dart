@@ -4,7 +4,7 @@
 /// platform's shared store (SharedPreferences / UserDefaults) and asks the OS
 /// to redraw. The UI lives in native code:
 ///   * Android: `android/.../TodayWidgetProvider.kt`
-///   * iOS:     `ios/TodayWidget/TodayWidget.swift` (Widget Extension, manual Xcode step)
+///   * iOS:     `ios/TodayWidget/TodayWidget.swift` (WidgetKit extension)
 ///
 /// There is no [BuildContext] here, so localized strings are resolved from the
 /// platform locale via [AppLocalizations.delegate] instead.
@@ -29,14 +29,14 @@ const String todayWidgetAndroidName = 'TodayWidgetProvider';
 /// iOS `StaticConfiguration(kind:)`.
 const String todayWidgetIOSName = 'TodayWidget';
 
-/// Neutral placeholder; register this group and its entitlement if iOS widgets
-/// are added. Android ignores the group identifier.
+/// Shared App Group used by the iOS WidgetKit extension. Android ignores it.
 const String todayWidgetAppGroupId = 'group.app.studentportal';
 const String _todayWidgetAppGroupChannel = 'student_portal/widget_app_group';
 
 /// Single key holding the whole snapshot, so both platforms read one string.
 const String todayWidgetDataKey = 'today_widget_json';
 const String nextClassWidgetAndroidName = 'NextClassWidgetProvider';
+const String nextClassWidgetIOSName = 'NextClassWidget';
 const String nextClassWidgetDataKey = 'next_class_widget_json';
 const String _nextClassWidgetCacheKey = 'next_class_widget_cache';
 
@@ -91,16 +91,19 @@ Future<void> pushTodayWidget({
   }
 }
 
-/// Caches the weekly schedule and asks Android to redraw the separate
-/// "Next class" widget. The native provider uses the full schedule to update
-/// itself at class start/end boundaries, even while Flutter is closed.
+/// Caches the weekly schedule and updates the separate "Next class" widget.
+/// Native providers use the schedule to update at class boundaries without
+/// starting Flutter.
 Future<void> pushNextClassWidget({
   required List<ScheduleDay> schedule,
   required bool loggedIn,
   bool offline = false,
   DateTime? updatedAt,
 }) async {
-  if (defaultTargetPlatform != TargetPlatform.android) return;
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
   try {
     final encoded = buildNextClassWidgetJson(
       schedule: schedule,
@@ -112,7 +115,11 @@ Future<void> pushNextClassWidget({
     await prefs.setString(_nextClassWidgetCacheKey, encoded);
     await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
     await HomeWidget.saveWidgetData<String>(nextClassWidgetDataKey, encoded);
-    await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
+    } else {
+      await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
+    }
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
@@ -125,7 +132,10 @@ Future<void> pushNextClassWidget({
 /// Marks the cached schedule stale without discarding it after a failed
 /// network refresh. The native widget keeps showing those real saved classes.
 Future<void> markNextClassWidgetOffline() async {
-  if (defaultTargetPlatform != TargetPlatform.android) return;
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
   try {
     final prefs = await SharedPreferences.getInstance();
     final cached = prefs.getString(_nextClassWidgetCacheKey);
@@ -137,7 +147,11 @@ Future<void> markNextClassWidgetOffline() async {
     await prefs.setString(_nextClassWidgetCacheKey, encoded);
     await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
     await HomeWidget.saveWidgetData<String>(nextClassWidgetDataKey, encoded);
-    await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
+    } else {
+      await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
+    }
   } catch (error) {
     if (kDebugMode) {
       debugPrint(

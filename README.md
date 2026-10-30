@@ -6,7 +6,7 @@ SIGAA do IFSC. É um projeto independente e **não é afiliado nem endossado pel
 ## Funcionalidades
 
 - Informações de perfil e matrícula
-- Horários das aulas e widgets para a tela inicial do Android
+- Horários das aulas e widgets para a tela inicial do Android e iOS
 - Notas e resumo acadêmico
 - Informações do SIGAA clássico, incluindo frequência, atividades, notícias e arquivos das turmas;
   o envio de tarefas exige uma ação explícita do usuário, e questionários são somente para consulta
@@ -30,10 +30,10 @@ flutter run
 Os testes comuns usam dados sintéticos e não fazem login no SIGAA. Os diagnósticos opcionais em
 `tool/` exigem as variáveis de ambiente `SIGAA_USERNAME` e `SIGAA_PASSWORD` e se conectam ao IFSC.
 
-O Android é o alvo mais completo. Os widgets da tela inicial e as App Functions são específicos do
-Android; outros alvos Flutter podem ter funcionalidades limitadas. O ID do aplicativo Android e a
-configuração de assinatura de lançamento ainda são valores de desenvolvimento, portanto este
-repositório não contém um pacote assinado para publicação em lojas.
+O Android é o alvo mais completo. O app oferece widgets nativos no Android e iOS; as App Functions
+são específicas do Android. Outros alvos Flutter podem ter funcionalidades limitadas. O ID do
+aplicativo Android e a configuração de assinatura de lançamento ainda são valores de desenvolvimento,
+portanto este repositório não contém um pacote assinado para publicação em lojas.
 
 ## Documentação
 
