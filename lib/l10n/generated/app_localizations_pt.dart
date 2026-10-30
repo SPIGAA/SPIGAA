@@ -277,6 +277,33 @@ class AppLocalizationsPt extends AppLocalizations {
   String get themeDark => 'Escuro';
 
   @override
+  String get themeColorTitle => 'Cor do app';
+
+  @override
+  String get themeColorGreen => 'Verde';
+
+  @override
+  String get themeColorBlue => 'Azul';
+
+  @override
+  String get themeColorPurple => 'Roxo';
+
+  @override
+  String get themeColorOrange => 'Laranja';
+
+  @override
+  String get themeColorRed => 'Vermelho';
+
+  @override
+  String get themeColorTeal => 'Verde-azulado';
+
+  @override
+  String get themeColorPink => 'Rosa';
+
+  @override
+  String get themeColorIndigo => 'Índigo';
+
+  @override
   String get logoutButton => 'Sair';
 
   @override

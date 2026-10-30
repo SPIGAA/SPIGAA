@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/l10n.dart';
+import '../../app/theme.dart';
 import '../../state/app_state.dart';
 
 /// Card with a system/light/dark appearance switch.
@@ -47,9 +48,67 @@ class AppearanceCard extends StatelessWidget {
               onSelectionChanged: (selection) =>
                   state.setThemeMode(selection.first),
             ),
+            const SizedBox(height: 16),
+            Text(
+              l10n.themeColorTitle,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final color in AppThemeColor.values)
+                  Tooltip(
+                    message: _colorLabel(l10n, color),
+                    child: Semantics(
+                      button: true,
+                      selected: state.themeColor == color,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => state.setThemeColor(color),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: state.themeColor == color
+                                  ? theme.colorScheme.onSurface
+                                  : Colors.transparent,
+                              width: 2,
+                            ),
+                          ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: color.seedColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
+
+  String _colorLabel(AppLocalizations l10n, AppThemeColor color) =>
+      switch (color) {
+        AppThemeColor.green => l10n.themeColorGreen,
+        AppThemeColor.blue => l10n.themeColorBlue,
+        AppThemeColor.purple => l10n.themeColorPurple,
+        AppThemeColor.orange => l10n.themeColorOrange,
+        AppThemeColor.red => l10n.themeColorRed,
+        AppThemeColor.teal => l10n.themeColorTeal,
+        AppThemeColor.pink => l10n.themeColorPink,
+        AppThemeColor.indigo => l10n.themeColorIndigo,
+      };
 }
