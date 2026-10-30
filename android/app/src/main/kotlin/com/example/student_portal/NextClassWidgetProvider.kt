@@ -7,16 +7,27 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import es.antonborri.home_widget.HomeWidgetPlugin
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
 
 /** Separate glanceable "Next class" widget. */
 class NextClassWidgetProvider : AppWidgetProvider() {
@@ -76,30 +87,74 @@ class NextClassWidgetProvider : AppWidgetProvider() {
         val views = RemoteViews(context.packageName, layout)
         val now = Calendar.getInstance()
         val classesByDay = parseClassesByDay(snapshot)
-        val content = selectContent(snapshot, classesByDay, now)
+        val content = selectContent(context, snapshot, classesByDay, now)
 
         val message = if (compact) content.compactMessage else content.message
         val detail = if (compact) content.compactDetail else content.detail
         val showMessage = message != null
         val showClass = content.time.isNotEmpty()
         val showLabel = !compact && content.label.isNotEmpty()
-        views.setTextViewText(R.id.next_class_label, content.label)
+        if (content.label.isNotEmpty()) {
+            views.setImageViewBitmap(
+                R.id.next_class_label,
+                renderStyledTextBitmap(
+                    context = context,
+                    text = content.label,
+                    compact = compact,
+                    isLabel = true,
+                    options = options,
+                ),
+            )
+            views.setContentDescription(R.id.next_class_label, content.label)
+        }
         views.setViewVisibility(
             R.id.next_class_label,
             if (showLabel) View.VISIBLE else View.GONE,
         )
-        views.setTextViewText(R.id.next_class_time, content.time)
+        if (content.time.isNotEmpty()) {
+            views.setImageViewBitmap(
+                R.id.next_class_time,
+                renderTimeBitmap(context, content.time, compact, options),
+            )
+            views.setContentDescription(R.id.next_class_time, content.time)
+        }
         views.setViewVisibility(
             R.id.next_class_time,
             if (showClass) View.VISIBLE else View.GONE,
         )
-        views.setTextViewText(R.id.next_class_detail, detail.orEmpty())
+        if (!detail.isNullOrEmpty()) {
+            views.setImageViewBitmap(
+                R.id.next_class_detail,
+                renderStyledTextBitmap(
+                    context = context,
+                    text = detail,
+                    compact = compact,
+                    isLabel = false,
+                    options = options,
+                ),
+            )
+            views.setContentDescription(R.id.next_class_detail, detail)
+        }
         views.setViewVisibility(
             R.id.next_class_detail,
             if (showClass && !detail.isNullOrEmpty()) View.VISIBLE else View.GONE,
         )
+        if (compact) {
+            views.setTextViewText(
+                R.id.next_class_location,
+                content.compactLocation.orEmpty(),
+            )
+            views.setViewVisibility(
+                R.id.next_class_location,
+                if (showClass && !content.compactLocation.isNullOrEmpty()) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                },
+            )
+        }
 
-        val offlineNote = snapshot?.let(::offlineNote)
+        val offlineNote = snapshot?.let { offlineNote(context, it) }
         views.setTextViewText(R.id.next_class_note, offlineNote.orEmpty())
         views.setViewVisibility(
             R.id.next_class_note,
@@ -142,12 +197,13 @@ class NextClassWidgetProvider : AppWidgetProvider() {
     }
 
     private fun selectContent(
+        context: Context,
         snapshot: JSONObject?,
         classesByDay: Map<Int, List<WidgetClass>>,
         now: Calendar,
     ): WidgetContent {
         if (snapshot?.optBoolean("loggedIn", false) != true) {
-            return WidgetContent(message = "Entre no app para ver sua próxima aula")
+            return WidgetContent(message = context.getString(R.string.next_class_logged_out))
         }
 
         val weekday = now.get(Calendar.DAY_OF_WEEK)
@@ -158,20 +214,22 @@ class NextClassWidgetProvider : AppWidgetProvider() {
         }
         if (current != null) {
             return WidgetContent(
-                label = "AULA AGORA",
+                label = context.getString(R.string.next_class_today_label),
                 time = current.end,
                 detail = current.detail,
                 compactDetail = current.compactDetail,
+                compactLocation = current.compactLocation,
             )
         }
 
         val next = today.firstOrNull { it.startMinute > currentMinute }
         if (next != null) {
             return WidgetContent(
-                label = "PRÓXIMA AULA",
+                label = context.getString(R.string.next_class_today_label),
                 time = next.start,
                 detail = next.detail,
                 compactDetail = next.compactDetail,
+                compactLocation = next.compactLocation,
             )
         }
 
@@ -179,15 +237,15 @@ class NextClassWidgetProvider : AppWidgetProvider() {
         val tomorrow = classesByDay[tomorrowWeekday].orEmpty().firstOrNull()
         if (tomorrow != null) {
             return WidgetContent(
-                label = "AMANHÃ",
+                label = context.getString(R.string.next_class_tomorrow_label),
                 time = tomorrow.start,
                 detail = tomorrow.detail,
                 compactDetail = tomorrow.compactDetail,
+                compactLocation = tomorrow.compactLocation,
             )
         }
         return WidgetContent(
-            label = "SEM AULA HOJE",
-            compactMessage = "SEM AULA HOJE",
+            message = context.getString(R.string.next_class_no_classes_today),
         )
     }
 
@@ -301,13 +359,90 @@ class NextClassWidgetProvider : AppWidgetProvider() {
     private fun componentName(context: Context) =
         ComponentName(context, NextClassWidgetProvider::class.java)
 
-    private fun offlineNote(snapshot: JSONObject): String? {
+    private fun offlineNote(context: Context, snapshot: JSONObject): String? {
         if (!snapshot.optBoolean("offline", false)) return null
         val updatedAt = snapshot.optLong("updatedAt", 0L)
         if (updatedAt <= 0L) return null
         val time = SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR"))
             .format(Date(updatedAt))
-        return "Atualizado às $time"
+        return context.getString(R.string.next_class_updated_at, time)
+    }
+
+    private fun renderTimeBitmap(
+        context: Context,
+        text: String,
+        compact: Boolean,
+        options: Bundle,
+    ): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val scaledDensity = context.resources.displayMetrics.scaledDensity
+        val availableWidthDp = options.getInt(
+            AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,
+            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, DEFAULT_FULL_WIDTH_DP),
+        ) - if (compact) COMPACT_CONTENT_WIDTH_DP else FULL_CONTENT_WIDTH_DP
+        val availableWidthPx = (availableWidthDp.coerceAtLeast(1) * density).toInt()
+        val typeface = ResourcesCompat.getFont(context, R.font.archivo_black)
+            ?: Typeface.create("sans-serif-black", Typeface.NORMAL)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(11, 11, 12)
+            this.typeface = typeface
+            textSize = (if (compact) COMPACT_TIME_SIZE_SP else FULL_TIME_SIZE_SP) * scaledDensity
+        }
+
+        val measuredWidth = paint.measureText(text)
+        if (measuredWidth > availableWidthPx) {
+            paint.textSize *= availableWidthPx / measuredWidth
+        }
+
+        val metrics = paint.fontMetrics
+        val width = ceil(paint.measureText(text)).toInt().coerceAtLeast(1)
+        val height = ceil(metrics.bottom - metrics.top).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).drawText(text, 0f, -metrics.top, paint)
+        return bitmap
+    }
+
+    private fun renderStyledTextBitmap(
+        context: Context,
+        text: String,
+        compact: Boolean,
+        isLabel: Boolean,
+        options: Bundle,
+    ): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val availableWidthDp = options.getInt(
+            AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
+            DEFAULT_FULL_WIDTH_DP,
+        ) - if (compact) COMPACT_CONTENT_WIDTH_DP else FULL_CONTENT_WIDTH_DP
+        val availableWidthPx = (availableWidthDp.coerceAtLeast(1) * density).toInt()
+        val typeface = ResourcesCompat.getFont(context, R.font.archivo_black)
+            ?: Typeface.create("sans-serif-black", Typeface.NORMAL)
+        val textView = TextView(context).apply {
+            setText(text)
+            setTextColor(Color.rgb(11, 11, 12))
+            setTextSize(
+                TypedValue.COMPLEX_UNIT_SP,
+                if (compact && !isLabel) COMPACT_DETAIL_SIZE_SP else FULL_TEXT_SIZE_SP,
+            )
+            this.typeface = typeface
+            if (isLabel) setLetterSpacing(LABEL_LETTER_SPACING)
+            gravity = if (compact && !isLabel) Gravity.CENTER else Gravity.START
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, 0)
+        }
+        textView.measure(
+            View.MeasureSpec.makeMeasureSpec(availableWidthPx, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        textView.layout(0, 0, textView.measuredWidth, textView.measuredHeight)
+        val bitmap = Bitmap.createBitmap(
+            textView.measuredWidth.coerceAtLeast(1),
+            textView.measuredHeight.coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
+        textView.draw(Canvas(bitmap))
+        return bitmap
     }
 
     private fun minutesSinceMidnight(value: String): Int? {
@@ -339,7 +474,10 @@ class NextClassWidgetProvider : AppWidgetProvider() {
             }
 
         val compactDetail: String
-            get() = name.ifEmpty { location }
+            get() = name
+
+        val compactLocation: String
+            get() = location
     }
 
     private data class WidgetContent(
@@ -348,6 +486,7 @@ class NextClassWidgetProvider : AppWidgetProvider() {
         val detail: String = "",
         val message: String? = null,
         val compactDetail: String? = detail,
+        val compactLocation: String? = null,
         val compactMessage: String? = message,
     )
 
@@ -357,6 +496,13 @@ class NextClassWidgetProvider : AppWidgetProvider() {
         private const val NEXT_CLASS_DATA_KEY = "next_class_widget_json"
         private const val COMPACT_WIDTH_DP = 180
         private const val DEFAULT_FULL_WIDTH_DP = 250
+        private const val COMPACT_CONTENT_WIDTH_DP = 36
+        private const val FULL_CONTENT_WIDTH_DP = 52
+        private const val COMPACT_TIME_SIZE_SP = 46f
+        private const val FULL_TIME_SIZE_SP = 62f
+        private const val FULL_TEXT_SIZE_SP = 17f
+        private const val COMPACT_DETAIL_SIZE_SP = 18f
+        private const val LABEL_LETTER_SPACING = 0.08f
         private const val OPEN_SCHEDULE_REQUEST_CODE = 6200
         private const val BOUNDARY_REQUEST_CODE = 6201
     }

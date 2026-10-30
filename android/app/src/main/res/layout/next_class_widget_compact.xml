@@ -8,9 +8,9 @@
     android:orientation="vertical"
     android:padding="18dp">
 
-    <TextView
+    <ImageView
         android:id="@+id/next_class_label"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="0dp"
         android:visibility="gone" />
 
@@ -22,16 +22,46 @@
         android:importantForAccessibility="no"
         android:text="" />
 
-    <TextView
+    <ImageView
         android:id="@+id/next_class_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:adjustViewBounds="true"
+        android:contentDescription=""
+        android:scaleType="fitCenter" />
+
+    <ImageView
+        android:id="@+id/next_class_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:adjustViewBounds="true"
+        android:contentDescription=""
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/next_class_location"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fontFamily="@font/archivo_black"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
         android:gravity="center"
-        android:includeFontPadding="false"
-        android:singleLine="true"
+        android:maxLines="1"
         android:textColor="#0B0B0C"
-        android:textSize="38sp" />
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/next_class_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:fontFamily="sans-serif"
+        android:gravity="center"
+        android:textColor="#0B0B0C"
+        android:textSize="8sp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/next_class_spacer_bottom"
@@ -42,28 +72,6 @@
         android:text="" />
 
     <TextView
-        android:id="@+id/next_class_detail"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-black"
-        android:gravity="center"
-        android:maxLines="1"
-        android:textColor="#0B0B0C"
-        android:textSize="11sp" />
-
-    <TextView
-        android:id="@+id/next_class_note"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:fontFamily="sans-serif"
-        android:gravity="center"
-        android:textColor="#0B0B0C"
-        android:textSize="8sp"
-        android:visibility="gone" />
-
-    <TextView
         android:id="@+id/next_class_message"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -71,6 +79,6 @@
         android:fontFamily="sans-serif-black"
         android:gravity="center"
         android:textColor="#0B0B0C"
-        android:textSize="14sp"
+        android:textSize="15sp"
         android:visibility="gone" />
 </LinearLayout>
