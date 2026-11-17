@@ -94,7 +94,8 @@ class _LessonCard extends StatelessWidget {
 
     // Nothing to expand (e.g. the body was only RichFaces scripts): a
     // plain card reads better than an expander that opens to an empty area.
-    final expandable = lesson.content.isNotEmpty || lesson.attachments.isNotEmpty;
+    final expandable =
+        lesson.content.isNotEmpty || lesson.attachments.isNotEmpty;
     if (!expandable) {
       return Card(
         child: ListTile(

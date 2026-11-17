@@ -77,7 +77,9 @@ Map<String, String> jsfcljsParams(String onclick) {
   try {
     final decoded = jsonDecode(normalized);
     if (decoded is! Map<String, dynamic>) {
-      throw const ClassicFormatException('jsfcljs parameters are not an object');
+      throw const ClassicFormatException(
+        'jsfcljs parameters are not an object',
+      );
     }
     return decoded.map((key, value) => MapEntry(key, '$value'));
   } on FormatException {

@@ -62,7 +62,9 @@ void _parseStudents(Element table, Uri origin, List<Participant> out) {
         Participant(
           name: name,
           role: ParticipantRole.student,
-          photo: c < photoCells.length ? _photoUri(photoCells[c], origin) : null,
+          photo: c < photoCells.length
+              ? _photoUri(photoCells[c], origin)
+              : null,
         ),
       );
     }

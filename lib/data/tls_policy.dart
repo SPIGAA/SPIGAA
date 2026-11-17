@@ -61,7 +61,7 @@ SecurityContext pinnedRootSecurityContext() {
 class _PinnedRootHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) =>
-       super.createHttpClient(context ?? pinnedRootSecurityContext());
+      super.createHttpClient(context ?? pinnedRootSecurityContext());
 }
 
 /// Installs the policy process-wide. Call once from `main()` before any

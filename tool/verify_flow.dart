@@ -12,7 +12,8 @@ Future<void> main() async {
   print('hop1: HTTP ${r1.statusCode}; redirect received');
   print('hop1: session cookie received = ${auth.debugCookies.isNotEmpty}');
   if (r1.statusCode != 302) throw StateError('hop1 failed');
-  if (!r1.headers['location']!.endsWith('/login')) throw StateError('hop1 location wrong');
+  if (!r1.headers['location']!.endsWith('/login'))
+    throw StateError('hop1 location wrong');
 
   // Hop 2: GET /login -> expect 200 HTML with CSRF
   final r2 = await auth.debugGet(authorizeUri.resolve(r1.headers['location']!));
@@ -22,5 +23,7 @@ Future<void> main() async {
   if (r2.statusCode != 200) throw StateError('hop2 failed');
   if (csrf == null) throw StateError('CSRF regex did not match');
 
-  print('\nOK: redirect + cookie + CSRF extraction verified against the live server.');
+  print(
+    '\nOK: redirect + cookie + CSRF extraction verified against the live server.',
+  );
 }
