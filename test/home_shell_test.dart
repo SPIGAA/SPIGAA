@@ -1,7 +1,7 @@
 // Shell: the four destinations and the off-screen classic host staying out
 // of the way while unlinked.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_all/webview_all.dart';
 

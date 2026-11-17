@@ -4,7 +4,7 @@
 /// counterpart of light mode instead of a hand-tuned palette.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const Color kSeedColor = Color(0xFF2E7D32);
 

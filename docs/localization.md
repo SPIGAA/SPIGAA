@@ -14,3 +14,9 @@ To add or change strings:
 
 Widgets access strings through `context.l10n` (`lib/app/l10n.dart`). The launcher-widget snapshot
 builder receives localized text as parameters because it has no `BuildContext`.
+
+`MaterialApp` uses `appLocalizationsDelegates` from `lib/app/l10n.dart`, not the generated
+`AppLocalizations.localizationsDelegates`. gen-l10n still emits the legacy `flutter_localizations`
+Material and Cupertino delegates, but the app uses the standalone `material_ui` package, so the
+Material and Cupertino delegates must come from `GlobalMaterialLocalizations.delegates` in
+`material_ui`. The app list adds `AppLocalizations.delegate` to those delegates.

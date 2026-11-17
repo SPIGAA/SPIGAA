@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../domain/schedule_merge.dart';

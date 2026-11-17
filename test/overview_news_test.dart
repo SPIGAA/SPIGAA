@@ -1,7 +1,7 @@
 // Início news card: hidden while unlinked, portal news when linked, and the
 // "see all" route to the full list.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/data/classic/classic.dart';

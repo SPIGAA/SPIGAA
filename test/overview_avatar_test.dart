@@ -1,7 +1,7 @@
 // The main screen's AppBar action must show the classic-site photo when
 // linked, falling back to the person icon otherwise (shared UserAvatar).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/features/overview/overview_screen.dart';

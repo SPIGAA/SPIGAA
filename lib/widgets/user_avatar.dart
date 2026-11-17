@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Circular avatar showing the classic-site photo (cookie-less `verFoto`
 /// id+key URL) when the site is linked, over a caller-provided fallback
