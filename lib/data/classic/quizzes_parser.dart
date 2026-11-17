@@ -17,11 +17,7 @@ import 'html_text.dart';
 import 'jsf.dart';
 import 'brazilian_date.dart';
 
-List<Quiz> parseQuizzes(
-  Document doc,
-  Uri origin, {
-  DateTime? now,
-}) {
+List<Quiz> parseQuizzes(Document doc, Uri origin, {DateTime? now}) {
   final referenceTime = now ?? DateTime.now();
   final quizzes = <Quiz>[];
 

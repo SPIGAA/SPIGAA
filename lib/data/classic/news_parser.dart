@@ -40,12 +40,7 @@ List<CourseNews> parseCourseNews(Document doc, Uri origin) {
     final openForm = parseCommandLink(doc, onclick, origin);
     final id = openForm.fields['id'] ?? 'noticia-${index + 1}';
     items.add(
-      CourseNews(
-        id: id,
-        title: title,
-        dateText: dateText,
-        openForm: openForm,
-      ),
+      CourseNews(id: id, title: title, dateText: dateText, openForm: openForm),
     );
     index++;
   }
@@ -70,9 +65,5 @@ CourseNewsDetail parseCourseNewsDetail(Document doc) {
   if (content.isEmpty) {
     throw const ClassicFormatException('news detail has no content');
   }
-  return CourseNewsDetail(
-    content: content,
-    date: date,
-    dateText: dateText,
-  );
+  return CourseNewsDetail(content: content, date: date, dateText: dateText);
 }

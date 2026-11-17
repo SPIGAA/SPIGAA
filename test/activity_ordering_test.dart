@@ -7,14 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:student_portal/domain/activity_ordering.dart';
 import 'package:student_portal/models.dart';
 
-Activity atv(String title, {DateTime? date, bool completed = false}) => Activity(
-  courseName: 'DISCIPLINA',
-  type: 'Avaliação',
-  title: title,
-  dateText: '—',
-  date: date,
-  completed: completed,
-);
+Activity atv(String title, {DateTime? date, bool completed = false}) =>
+    Activity(
+      courseName: 'DISCIPLINA',
+      type: 'Avaliação',
+      title: title,
+      dateText: '—',
+      date: date,
+      completed: completed,
+    );
 
 void main() {
   test('pending (earliest first) lead, dateless after them, done last', () {

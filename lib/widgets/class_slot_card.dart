@@ -80,10 +80,7 @@ class ClassSlotCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      slot.courseName,
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text(slot.courseName, style: theme.textTheme.titleMedium),
                     const SizedBox(height: 4),
                     Text(
                       slot.location,

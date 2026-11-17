@@ -7,7 +7,10 @@ import 'package:student_portal/data/services.dart';
 Future<Session> loginUsingEnvironmentCredentials(AuthService auth) {
   final username = Platform.environment['SIGAA_USERNAME'];
   final password = Platform.environment['SIGAA_PASSWORD'];
-  if (username == null || username.isEmpty || password == null || password.isEmpty) {
+  if (username == null ||
+      username.isEmpty ||
+      password == null ||
+      password.isEmpty) {
     throw StateError(
       'Set SIGAA_USERNAME and SIGAA_PASSWORD in the local environment to run '
       'this live diagnostic.',

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:student_portal/domain/grades_calc.dart';
 import 'package:student_portal/models.dart';
 import 'package:student_portal/data/services.dart';
+
 import 'tool_credentials.dart';
 
 Future<void> main() async {
@@ -30,6 +31,8 @@ Future<void> main() async {
   }
 
   final pa = periodAverage(components);
-  print('\nCompared ${components.length} components; '
-      '${pa.gradedSubjects}/${pa.totalSubjects} have grades.');
+  print(
+    '\nCompared ${components.length} components; '
+    '${pa.gradedSubjects}/${pa.totalSubjects} have grades.',
+  );
 }
