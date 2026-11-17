@@ -77,7 +77,7 @@ class _HomeShellState extends State<HomeShell> {
         if (constraints.maxWidth < _tabletBreakpoint) {
           return Scaffold(
             body: content,
-            bottomNavigationBar: NavigationBar(
+            bottomNavigationBar: _FloatingNavigationBar(
               selectedIndex: _index,
               onDestinationSelected: widget.state.selectHomeTab,
               destinations: [
@@ -128,6 +128,72 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Floating pill-style bottom bar used on phones.
+///
+/// The [NavigationBar] keeps its semantics (and selected index), while the
+/// surrounding material supplies the inset, rounded shape and shadow that
+/// lift it off the page background.
+class _FloatingNavigationBar extends StatelessWidget {
+  const _FloatingNavigationBar({
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+    required this.destinations,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+  final List<NavigationDestination> destinations;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const barHeight = 64.0;
+    const radius = barHeight / 2;
+
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [
+            BoxShadow(
+              color: theme.colorScheme.shadow.withValues(alpha: 0.18),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: Material(
+            color: theme.colorScheme.surfaceContainerHigh,
+            child: NavigationBarTheme(
+              data: const NavigationBarThemeData(
+                iconTheme: WidgetStatePropertyAll(IconThemeData(size: 28)),
+              ),
+              child: NavigationBar(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onDestinationSelected,
+                destinations: destinations,
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+                // Only the filled/unfilled icon marks the active destination.
+                indicatorColor: Colors.transparent,
+                // No ripple/press highlight when a destination is tapped.
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                height: barHeight,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

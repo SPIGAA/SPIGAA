@@ -12,32 +12,50 @@ import 'package:student_portal/widgets/user_avatar.dart';
 import 'localized_app.dart';
 
 void main() {
-  testWidgets('renders the four navigation destinations', (tester) async {
+  testWidgets('renders the four icon-only navigation destinations', (
+    tester,
+  ) async {
     final state = AppState();
     await pumpLocalized(tester, HomeShell(state: state));
 
-    // IndexedStack builds every screen, so each label also exists as an
-    // AppBar title — scope the check to the bar itself.
     final nav = find.byType(NavigationBar);
     expect(
-      find.descendant(of: nav, matching: find.text('Início')),
-      findsOneWidget,
+      find.descendant(of: nav, matching: find.byType(NavigationDestination)),
+      findsNWidgets(4),
     );
+    for (final icon in [
+      Icons.home,
+      Icons.schedule_outlined,
+      Icons.grading_outlined,
+      Icons.school_outlined,
+    ]) {
+      expect(
+        find.descendant(of: nav, matching: find.byIcon(icon)),
+        findsOneWidget,
+      );
+    }
+    // Labels are hidden; destinations keep them only for accessibility.
     expect(
-      find.descendant(of: nav, matching: find.text('Horários')),
-      findsOneWidget,
+      tester.widget<NavigationBar>(nav).labelBehavior,
+      NavigationDestinationLabelBehavior.alwaysHide,
     );
+    // Enlarged icons for the compact, icon-only bar.
     expect(
-      find.descendant(of: nav, matching: find.text('Notas')),
-      findsOneWidget,
+      tester
+          .getSize(find.descendant(of: nav, matching: find.byIcon(Icons.home)))
+          .width,
+      28,
     );
+    // No selected-pill highlight; active state is the filled icon only.
     expect(
-      find.descendant(of: nav, matching: find.text('Turmas')),
-      findsOneWidget,
+      tester.widget<NavigationBar>(nav).indicatorColor,
+      Colors.transparent,
     );
-
-    // Unlinked: the host renders nothing — no platform WebView is created
-    // (it can't exist in tests, so any instance would throw).
+    // Taps must not paint a ripple/overlay either.
+    expect(
+      tester.widget<NavigationBar>(nav).overlayColor?.resolve({}),
+      Colors.transparent,
+    );
     expect(find.byType(WebViewWidget), findsNothing);
   });
 
@@ -45,7 +63,12 @@ void main() {
     final state = AppState();
     await pumpLocalized(tester, HomeShell(state: state));
 
-    await tester.tap(find.text('Turmas'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.byIcon(Icons.school_outlined),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(
@@ -69,6 +92,22 @@ void main() {
     );
   });
 
+  testWidgets('the phone bar floats inset from the screen edges', (
+    tester,
+  ) async {
+    final state = AppState();
+    await pumpLocalized(tester, HomeShell(state: state));
+
+    final nav = find.byType(NavigationBar);
+    final rect = tester.getRect(nav);
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+
+    // Inset on both sides and lifted off the bottom edge.
+    expect(rect.left, greaterThan(0));
+    expect(rect.right, lessThan(screen.width));
+    expect(rect.bottom, lessThan(screen.height));
+  });
+
   testWidgets('wide sidebar profile card lays out at the top of the rail', (
     tester,
   ) async {
@@ -79,6 +118,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(UserAvatar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
