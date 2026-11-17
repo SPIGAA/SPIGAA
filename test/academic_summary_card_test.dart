@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:student_portal/data/classic/classic.dart';
 import 'package:student_portal/features/overview/overview_screen.dart';

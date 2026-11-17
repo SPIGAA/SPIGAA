@@ -4,3 +4,6 @@ template-arb-file: app_pt.arb
 output-localization-file: app_localizations.dart
 output-dir: lib/l10n/generated
 nullable-getter: false
+# The generated delegate list still references the legacy flutter_localizations
+# Material/Cupertino delegates; the app uses the standalone package delegates.
+header: "// ignore_for_file: deprecated_member_use"

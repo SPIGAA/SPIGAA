@@ -1,7 +1,7 @@
 // The profile avatar must show the classic-site photo (verFoto id+key) once
 // linked, while keeping the letter child as the load/error fallback.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/features/profile/profile_screen.dart';

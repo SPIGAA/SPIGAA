@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../features/home/home_shell.dart';
@@ -84,7 +84,7 @@ class _StudentPortalAppState extends State<StudentPortalApp> {
         onGenerateTitle: (context) => context.l10n.appTitle,
         debugShowCheckedModeBanner: false,
         locale: widget.locale ?? _state.localePreference,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         theme: AppTheme.lightFor(_state.themeColor),
         darkTheme: AppTheme.darkFor(_state.themeColor),

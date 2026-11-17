@@ -1,6 +1,6 @@
 // Horários screen: a recurring weekday strip and an unbounded day pager.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/features/schedule/schedule_screen.dart';

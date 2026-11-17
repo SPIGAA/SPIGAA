@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Small outlined label used for "calculada" / "parcial" markers.
 class GradeBadge extends StatelessWidget {

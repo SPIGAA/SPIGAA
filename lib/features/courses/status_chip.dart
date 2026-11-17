@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Visual tone of a status pill: positive = done, attention = still
 /// actionable, neutral = nothing to do yet.
