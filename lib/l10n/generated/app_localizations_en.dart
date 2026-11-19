@@ -224,6 +224,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String recoveryGradeLabel(String grade) {
+    return 'Recovery — $grade';
+  }
+
+  @override
   String gradesEvalWeight(String abbr, String weight) {
     return '$abbr • weight $weight';
   }

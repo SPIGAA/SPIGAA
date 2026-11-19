@@ -106,6 +106,7 @@ void main() {
       final c = GradeComponent(
         description: 'X',
         officialAverage: 7,
+        finalResult: null,
         year: 2026,
         term: 2,
         units: [GradeUnit(grade: 3, assessments: const [])],
@@ -120,6 +121,7 @@ void main() {
       final c = GradeComponent(
         description: 'X',
         officialAverage: null,
+        finalResult: null,
         year: 2026,
         term: 2,
         units: [
@@ -139,6 +141,7 @@ void main() {
       final c = GradeComponent(
         description: 'X',
         officialAverage: null,
+        finalResult: null,
         year: 2026,
         term: 2,
         units: [
@@ -159,9 +162,91 @@ void main() {
       final c = GradeComponent(
         description: 'Synthetic subject without grades',
         officialAverage: null,
+        finalResult: null,
         year: 2026,
         term: 2,
         units: const [],
+      );
+      expect(subjectAverage(c), isNull);
+    });
+
+    test('"Resultado Final" replaces the average the app would compute', () {
+      final c = GradeComponent(
+        description: 'X',
+        officialAverage: null,
+        finalResult: 9,
+        year: 2026,
+        term: 2,
+        units: [
+          GradeUnit(grade: 4, assessments: const []),
+          GradeUnit(grade: 6, assessments: const []),
+        ],
+      );
+      final avg = subjectAverage(c)!;
+      expect(avg.value, 9);
+      expect(avg.official, isTrue); // SIGAA's value, not our computation
+      expect(avg.partial, isFalse);
+    });
+
+    test('"Resultado Final" wins over the official media', () {
+      final c = GradeComponent(
+        description: 'X',
+        officialAverage: 5,
+        finalResult: 9,
+        year: 2026,
+        term: 2,
+        units: [GradeUnit(grade: 5, assessments: const [])],
+      );
+      expect(subjectAverage(c)!.value, 9);
+    });
+
+    test('a recovery unit is listed but never counted', () {
+      final c = GradeComponent(
+        description: 'X',
+        officialAverage: null,
+        finalResult: null,
+        year: 2026,
+        term: 2,
+        units: [
+          GradeUnit(grade: 4, assessments: const []),
+          GradeUnit(grade: 6, assessments: const []),
+          GradeUnit(grade: 10, assessments: const [], isRecovery: true),
+        ],
+      );
+      final avg = subjectAverage(c)!;
+      expect(avg.value, 5); // (4 + 6) / 2 — the recovery has no vote
+      expect(avg.gradedUnits, 2);
+      expect(avg.totalUnits, 2);
+      expect(avg.partial, isFalse);
+    });
+
+    test('a recovery without a grade does not make the figure partial', () {
+      final c = GradeComponent(
+        description: 'X',
+        officialAverage: null,
+        finalResult: null,
+        year: 2026,
+        term: 2,
+        units: [
+          GradeUnit(grade: 10, assessments: const []),
+          GradeUnit(grade: 10, assessments: const []),
+          GradeUnit(grade: null, assessments: const [], isRecovery: true),
+        ],
+      );
+      final avg = subjectAverage(c)!;
+      expect(avg.value, 10);
+      expect(avg.partial, isFalse);
+      expect(avg.totalUnits, 2);
+    });
+
+    test('a subject holding only a recovery has no average', () {
+      final c = GradeComponent(
+        description: 'X',
+        officialAverage: null,
+        finalResult: null,
+        year: 2026,
+        term: 2,
+        units: [GradeUnit(grade: 10, assessments: const [], isRecovery: true)],
       );
       expect(subjectAverage(c), isNull);
     });
@@ -172,6 +257,7 @@ void main() {
         GradeComponent(
           description: name,
           officialAverage: officialAverage,
+          finalResult: null,
           year: 2026,
           term: 2,
           units: units

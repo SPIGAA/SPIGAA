@@ -3,6 +3,11 @@
 /// The table groups evaluation columns by unit. Its hidden fields identify
 /// each evaluation and whether a unit uses a weighted, arithmetic, or summed
 /// calculation; the report's values remain authoritative when present.
+///
+/// Beyond units and the official average, a report can carry two columns that
+/// are not units: "Resultado Final" (kept as [GradeComponent.finalResult] and
+/// never listed) and "Recuperação" (listed but marked
+/// [GradeUnit.isRecovery] so nothing counts it).
 library;
 
 import 'package:html/dom.dart';
@@ -45,6 +50,7 @@ GradeComponent parseCourseGrades(
   const ignoredHeaders = {'', 'matrícula', 'nome', 'sit.', 'faltas'};
   final units = <GradeUnit>[];
   num? officialAverage;
+  num? finalResult;
   var column = 0;
 
   for (var headerIndex = 0; headerIndex < groupHeaders.length; headerIndex++) {
@@ -61,8 +67,16 @@ GradeComponent parseCourseGrades(
       final grade = _numberAt(valueCells, start);
       if (_isOfficialAverage(name)) {
         officialAverage = grade;
+      } else if (_isFinalResult(name)) {
+        finalResult = grade;
       } else {
-        units.add(GradeUnit(grade: grade, assessments: const []));
+        units.add(
+          GradeUnit(
+            grade: grade,
+            assessments: const [],
+            isRecovery: _isRecovery(name),
+          ),
+        );
       }
       continue;
     }
@@ -112,14 +126,23 @@ GradeComponent parseCourseGrades(
 
     if (_isOfficialAverage(name)) {
       officialAverage = unitGrade;
+    } else if (_isFinalResult(name)) {
+      finalResult = unitGrade;
     } else {
-      units.add(GradeUnit(grade: unitGrade, assessments: assessments));
+      units.add(
+        GradeUnit(
+          grade: unitGrade,
+          assessments: assessments,
+          isRecovery: _isRecovery(name),
+        ),
+      );
     }
   }
 
   return GradeComponent(
     description: description,
     officialAverage: officialAverage,
+    finalResult: finalResult,
     year: year,
     term: term,
     units: units,
@@ -163,16 +186,37 @@ num? _parseNumber(String? value) {
   return num.tryParse(text.replaceAll(',', '.'));
 }
 
+/// Lowercases a header and strips Portuguese accents so column names such as
+/// "Média Final" and "Recuperação" compare without their diacritics.
+String _normalize(String name) => name
+    .toLowerCase()
+    .replaceAll('á', 'a')
+    .replaceAll('à', 'a')
+    .replaceAll('â', 'a')
+    .replaceAll('ã', 'a')
+    .replaceAll('é', 'e')
+    .replaceAll('ê', 'e')
+    .replaceAll('í', 'i')
+    .replaceAll('ó', 'o')
+    .replaceAll('ô', 'o')
+    .replaceAll('õ', 'o')
+    .replaceAll('ú', 'u')
+    .replaceAll('ç', 'c')
+    .trim();
+
 bool _isOfficialAverage(String name) {
-  final normalized = name
-      .toLowerCase()
-      .replaceAll('é', 'e')
-      .replaceAll('ê', 'e')
-      .replaceAll('á', 'a')
-      .replaceAll('ã', 'a')
-      .trim();
+  final normalized = _normalize(name);
   return normalized == 'media' || normalized.contains('media final');
 }
+
+/// The "Resultado Final" column: SIGAA's definitive final result, which
+/// replaces the average the app would calculate and gets no unit of its own.
+bool _isFinalResult(String name) =>
+    _normalize(name).contains('resultado final');
+
+/// The "Recuperação" column: listed for reference, but excluded from the unit
+/// count and from every average.
+bool _isRecovery(String name) => _normalize(name).contains('recuperacao');
 
 (int, int) _periodFrom(String header) {
   final match = RegExp(r'(\d{4})\s*[./]\s*(\d+)').firstMatch(header);
