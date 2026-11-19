@@ -2,6 +2,7 @@
 // plain, computed values are badged, and the period card
 // must state its denominator (docs/grade-calculations.md).
 
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/models.dart';
@@ -13,10 +14,12 @@ import 'localized_app.dart';
 GradeComponent _comp(
   String name,
   num? officialAverage,
-  List<GradeUnit> units,
-) => GradeComponent(
+  List<GradeUnit> units, {
+  num? finalResult,
+}) => GradeComponent(
   description: name,
   officialAverage: officialAverage,
+  finalResult: finalResult,
   year: 2026,
   term: 2,
   units: units,
@@ -146,5 +149,54 @@ void main() {
       find.text('Média calculada: 7.0 (Σ nota×peso ÷ Σ peso)'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('shows the recovery greyed out and outside the unit count', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _comp('Subject A', null, [
+        GradeUnit(grade: 6, assessments: const []),
+        GradeUnit(grade: 8, assessments: const []),
+        GradeUnit(grade: 10, assessments: const [], isRecovery: true),
+      ]),
+    ]);
+
+    // (6 + 8) / 2 = 7; the recovery is not a unit, so nothing is partial.
+    expect(find.text('7.0'), findsNWidgets(2)); // subject card + period card
+    expect(find.text('calculada'), findsOneWidget);
+    expect(find.textContaining('parcial'), findsNothing);
+
+    await tester.tap(find.text('Subject A'));
+    await tester.pumpAndSettle();
+
+    // The recovery keeps its own label and takes no unit number.
+    expect(find.text('Unidade 1 — 6.0'), findsOneWidget);
+    expect(find.text('Unidade 2 — 8.0'), findsOneWidget);
+    expect(find.text('Unidade 3 — 10.0'), findsNothing);
+    expect(find.text('Recuperação — 10.0'), findsOneWidget);
+
+    final recovery = find.text('Recuperação — 10.0');
+    final context = tester.element(recovery);
+    expect(
+      tester.widget<Text>(recovery).style?.color,
+      Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+  });
+
+  testWidgets('"Resultado Final" replaces the computed average', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _comp('Subject A', null, [
+        GradeUnit(grade: 6, assessments: const []),
+        GradeUnit(grade: 8, assessments: const []),
+      ], finalResult: 9),
+    ]);
+
+    // The subject shows SIGAA's own result, so it is not badged as computed,
+    // while the period card still averages what the app knows: 9 and 9.
+    expect(find.text('9.0'), findsNWidgets(2));
+    expect(find.text('calculada'), findsNothing);
   });
 }

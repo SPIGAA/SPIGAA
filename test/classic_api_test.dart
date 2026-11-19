@@ -75,12 +75,43 @@ void main() {
           grades.every((grade) => grade.description.trim().isNotEmpty),
           isTrue,
         );
+        // No special columns in this report: nothing replaces the app's own
+        // calculation and no unit is a recovery row.
+        expect(grades.every((grade) => grade.finalResult == null), isTrue);
+        expect(
+          grades.every((grade) => grade.units.every((u) => !u.isRecovery)),
+          isTrue,
+        );
         expect(fake.log, [
           'GET ${ClassicApi.portalPath}',
           'GET ${ClassicApi.coursesPath}',
           'POST /sigaa/portais/discente/turmas.jsf',
           'POST /sigaa/ava/index.jsf',
         ]);
+      },
+    );
+
+    test(
+      '"Resultado Final" and "Recuperação" are not ordinary units',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+        fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+        fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+        fake.onPost('/sigaa/ava/index.jsf', fixture('grades_recovery.html'));
+
+        final component = (await api.gradeComponents()).single;
+
+        // The two real units, in order, keep SIGAA's own values.
+        expect(
+          component.units.where((u) => !u.isRecovery).map((u) => u.grade),
+          [4, 7],
+        );
+        expect(component.units.map((u) => u.isRecovery), [false, false, true]);
+        // "Resultado Final" is stored on its own, never as a unit.
+        expect(component.finalResult, 9);
+        expect(component.officialAverage, 5);
+        expect(component.units, hasLength(3));
+        expect(component.units.last.grade, 8);
       },
     );
 

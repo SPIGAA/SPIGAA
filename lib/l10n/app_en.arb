@@ -102,6 +102,12 @@
       "grade": { "type": "String" }
     }
   },
+  "recoveryGradeLabel": "Recovery — {grade}",
+  "@recoveryGradeLabel": {
+    "placeholders": {
+      "grade": { "type": "String" }
+    }
+  },
   "gradesEvalWeight": "{abbr} • weight {weight}",
   "@gradesEvalWeight": {
     "placeholders": {

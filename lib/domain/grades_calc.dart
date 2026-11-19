@@ -55,7 +55,8 @@ class SubjectAverage {
   /// The average itself, already rounded per [roundGrade].
   final num value;
 
-  /// True when the value came from SIGAA's `officialAverage`; false when we computed it.
+  /// True when SIGAA supplied the value — its `finalResult` or its
+  /// `officialAverage`; false when the app computed it from units.
   final bool official;
 
   final int gradedUnits;
@@ -68,12 +69,28 @@ class SubjectAverage {
 
 /// Average for one subject.
 ///
-/// Prefers SIGAA's `officialAverage`; when that is null (grades not released) it averages
-/// the units that do have a grade. Returns null when the subject has no grades
-/// at all — such subjects are excluded from the period average.
+/// Prefers SIGAA's `finalResult` ("Resultado Final"), then its
+/// `officialAverage` ("Média Final"); when neither exists (grades not
+/// released) it averages the units that do have a grade. Recovery units are
+/// listed but never counted, so they never reach this average. Returns null
+/// when the subject has no grades at all — such subjects are excluded from
+/// the period average.
 SubjectAverage? subjectAverage(GradeComponent component) {
-  final graded = component.units.where((u) => unitGrade(u) != null).length;
-  final total = component.units.length;
+  // "Recuperação" is reference material: no slot in the count, no vote in
+  // the average.
+  final counted = component.units.where((u) => !u.isRecovery);
+  final graded = counted.where((u) => unitGrade(u) != null).length;
+  final total = counted.length;
+
+  final finalResult = component.finalResult;
+  if (finalResult != null) {
+    return SubjectAverage(
+      value: finalResult,
+      official: true,
+      gradedUnits: graded,
+      totalUnits: total,
+    );
+  }
 
   final officialAverage = component.officialAverage;
   if (officialAverage != null) {
@@ -85,7 +102,7 @@ SubjectAverage? subjectAverage(GradeComponent component) {
     );
   }
 
-  final grades = component.units
+  final grades = counted
       .map(unitGrade)
       .whereType<num>()
       .toList(growable: false);
@@ -120,8 +137,8 @@ class PeriodAverage {
   /// Every enrolled subject, including the ones with no grades yet.
   final int totalSubjects;
 
-  /// How many of [gradedSubjects] are SIGAA's own `officialAverage` rather than our
-  /// computation.
+  /// How many of [gradedSubjects] report a SIGAA value — their `finalResult` or
+  /// `officialAverage` — rather than our computation.
   final int officialSubjects;
 }
 

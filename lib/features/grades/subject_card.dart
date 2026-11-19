@@ -23,6 +23,14 @@ class SubjectCard extends StatelessWidget {
     final hasContent = component.units.any(
       (u) => u.grade != null || u.assessments.isNotEmpty,
     );
+    // 1-based position of every counted unit. A recovery row takes no number
+    // of its own, so the labels stay aligned with the badge's counts.
+    var counted = 0;
+    final numbers = <int>[];
+    for (final unit in component.units) {
+      if (!unit.isRecovery) counted++;
+      numbers.add(counted);
+    }
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -58,26 +66,28 @@ class SubjectCard extends StatelessWidget {
             )
           else
             ...component.units.asMap().entries.map((entry) {
-              final index = entry.key + 1;
               final unit = entry.value;
               final grade = unitGrade(unit);
+              final gradeText = grade?.toStringAsFixed(1) ?? '—';
+              final label = unit.isRecovery
+                  ? l10n.recoveryGradeLabel(gradeText)
+                  : l10n.unitGradeLabel(numbers[entry.key], gradeText);
+              final color = unit.isRecovery
+                  ? theme.colorScheme.onSurfaceVariant
+                  : accent;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      l10n.unitGradeLabel(
-                        index,
-                        grade?.toStringAsFixed(1) ?? '—',
-                      ),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: accent,
-                      ),
+                      label,
+                      style: theme.textTheme.labelLarge?.copyWith(color: color),
                     ),
                     ...unit.assessments.map(
                       (a) => ListTile(
                         dense: true,
+                        enabled: !unit.isRecovery,
                         contentPadding: EdgeInsets.zero,
                         title: Text(a.name),
                         subtitle: a.weight == null

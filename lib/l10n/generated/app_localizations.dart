@@ -471,6 +471,12 @@ abstract class AppLocalizations {
   /// **'Unidade {index} — {grade}'**
   String unitGradeLabel(int index, String grade);
 
+  /// No description provided for @recoveryGradeLabel.
+  ///
+  /// In pt, this message translates to:
+  /// **'Recuperação — {grade}'**
+  String recoveryGradeLabel(String grade);
+
   /// No description provided for @gradesEvalWeight.
   ///
   /// In pt, this message translates to:
