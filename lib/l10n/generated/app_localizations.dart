@@ -429,6 +429,24 @@ abstract class AppLocalizations {
   /// **'Vincule o SIGAA clássico para carregar suas notas.'**
   String get gradesUnlinked;
 
+  /// No description provided for @gradesLoadingTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando notas'**
+  String get gradesLoadingTitle;
+
+  /// No description provided for @gradesLoadingSubject.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando notas de {subject} ({current} de {total})'**
+  String gradesLoadingSubject(String subject, int current, int total);
+
+  /// No description provided for @gradesLoadingCount.
+  ///
+  /// In pt, this message translates to:
+  /// **'Disciplinas carregadas: {completed} de {total}'**
+  String gradesLoadingCount(int completed, int total);
+
   /// No description provided for @periodAverageTitle.
   ///
   /// In pt, this message translates to:

@@ -47,6 +47,33 @@ class GradeUnit {
   );
 }
 
+/// Progress of a grades load, so screens can show which subject is being
+/// fetched instead of an indefinite spinner.
+class GradesLoadProgress {
+  const GradesLoadProgress({
+    required this.completed,
+    required this.total,
+    this.currentSubject,
+  });
+
+  /// Reports already processed in this load.
+  final int completed;
+
+  /// Reports this load will process.
+  final int total;
+
+  /// Subject whose report is currently being opened, or null between reports.
+  final String? currentSubject;
+
+  /// Display fraction in `0..1`; the subject being read counts as the current
+  /// step. Null while [total] is still unknown.
+  double? get fraction {
+    if (total == 0) return null;
+    final step = currentSubject == null ? completed : completed + 1;
+    return (step / total).clamp(0.0, 1.0).toDouble();
+  }
+}
+
 class GradeComponent {
   const GradeComponent({
     required this.description,

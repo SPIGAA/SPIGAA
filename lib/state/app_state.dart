@@ -114,6 +114,10 @@ class AppState extends ChangeNotifier {
   List<ScheduleDay> schedule = const [];
   List<GradeComponent> grades = const [];
   bool gradesLoading = false;
+
+  /// Per-subject progress while [gradesLoading] is true.
+  GradesLoadProgress? gradesProgress;
+
   Object? gradesError;
   int _gradesRequest = 0;
 
@@ -476,11 +480,18 @@ class AppState extends ChangeNotifier {
 
     final request = ++_gradesRequest;
     gradesLoading = true;
+    gradesProgress = null;
     gradesError = null;
     appLog('refreshGrades: started');
     notifyListeners();
     try {
-      final result = await ClassicApi(classicSource).gradeComponents();
+      final result = await ClassicApi(classicSource).gradeComponents(
+        onProgress: (progress) {
+          if (request != _gradesRequest || _isDisposed) return;
+          gradesProgress = progress;
+          notifyListeners();
+        },
+      );
       if (request != _gradesRequest || _isDisposed) return;
       grades = result;
       appLog('refreshGrades: loaded ${result.length} class reports');
@@ -495,6 +506,7 @@ class AppState extends ChangeNotifier {
     } finally {
       if (request == _gradesRequest && !_isDisposed) {
         gradesLoading = false;
+        gradesProgress = null;
         notifyListeners();
       }
     }
@@ -536,6 +548,7 @@ class AppState extends ChangeNotifier {
     grades = const [];
     _gradesRequest++;
     gradesLoading = false;
+    gradesProgress = null;
     gradesError = null;
     classicLinked = false;
     classicPhotoUrl = null;

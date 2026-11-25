@@ -58,15 +58,24 @@ class GradesScreen extends StatelessWidget {
         children: [EmptyStateCard(l10n.gradesEmpty)],
       );
     }
+    // Keep old grades visible during a refresh, but surface the per-subject
+    // progress above them.
+    final progressLead = state.gradesLoading ? 1 : 0;
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: components.length + 1,
-      itemBuilder: (context, i) => i == 0
-          ? PeriodCard(components: components)
-          : SubjectCard(
-              component: components[i - 1],
-              accent: theme.colorScheme.primary,
-            ),
+      itemCount: components.length + 1 + progressLead,
+      itemBuilder: (context, i) {
+        if (progressLead == 1 && i == 0) {
+          return _GradesLoadingCard(progress: state.gradesProgress);
+        }
+        final index = i - progressLead;
+        return index == 0
+            ? PeriodCard(components: components)
+            : SubjectCard(
+                component: components[index - 1],
+                accent: theme.colorScheme.primary,
+              );
+      },
     );
   }
 
@@ -108,14 +117,79 @@ class GradesScreen extends StatelessWidget {
                 state.classicSourceOverride == null)) &&
         state.grades.isEmpty) {
       return ListView(
-        children: const [
-          SizedBox(
-            height: 240,
-            child: Center(child: CircularProgressIndicator()),
-          ),
-        ],
+        padding: const EdgeInsets.all(16),
+        children: [_GradesLoadingCard(progress: state.gradesProgress)],
       );
     }
     return null;
+  }
+}
+
+/// Progress card shown while each subject's grade report is fetched.
+class _GradesLoadingCard extends StatelessWidget {
+  const _GradesLoadingCard({this.progress});
+
+  final GradesLoadProgress? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final total = progress?.total ?? 0;
+    final completed = progress?.completed ?? 0;
+    final subject = progress?.currentSubject;
+
+    final String label;
+    if (total == 0) {
+      label = l10n.loadingGeneric;
+    } else if (subject != null && subject.isNotEmpty) {
+      final current = completed < total ? completed + 1 : total;
+      label = l10n.gradesLoadingSubject(subject, current, total);
+    } else {
+      label = l10n.gradesLoadingCount(completed, total);
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.downloading_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.gradesLoadingTitle,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: progress?.fraction,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(8),
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

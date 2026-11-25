@@ -190,6 +190,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Link the classic SIGAA site to load your grades.';
 
   @override
+  String get gradesLoadingTitle => 'Loading grades';
+
+  @override
+  String gradesLoadingSubject(String subject, int current, int total) {
+    return 'Loading grades for $subject ($current of $total)';
+  }
+
+  @override
+  String gradesLoadingCount(int completed, int total) {
+    return 'Subjects loaded: $completed of $total';
+  }
+
+  @override
   String get periodAverageTitle => 'Term average';
 
   @override

@@ -78,6 +78,22 @@
   "gradesTitle": "Notas",
   "gradesEmpty": "Nenhuma nota disponível.",
   "gradesUnlinked": "Vincule o SIGAA clássico para carregar suas notas.",
+  "gradesLoadingTitle": "Carregando notas",
+  "gradesLoadingSubject": "Carregando notas de {subject} ({current} de {total})",
+  "@gradesLoadingSubject": {
+    "placeholders": {
+      "subject": { "type": "String" },
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "gradesLoadingCount": "Disciplinas carregadas: {completed} de {total}",
+  "@gradesLoadingCount": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "periodAverageTitle": "Média do período",
   "periodNoGrades": "Nenhuma nota lançada até o momento.",
   "periodAverageOf": "Média de {graded} de {total} disciplinas com nota",
