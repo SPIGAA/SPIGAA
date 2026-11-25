@@ -484,11 +484,18 @@ class AppState extends ChangeNotifier {
     gradesError = null;
     appLog('refreshGrades: started');
     notifyListeners();
+    final loaded = <GradeComponent>[];
     try {
       final result = await ClassicApi(classicSource).gradeComponents(
         onProgress: (progress) {
           if (request != _gradesRequest || _isDisposed) return;
           gradesProgress = progress;
+          notifyListeners();
+        },
+        onGradeLoaded: (grade) {
+          if (request != _gradesRequest || _isDisposed) return;
+          loaded.add(grade);
+          grades = List<GradeComponent>.unmodifiable(loaded);
           notifyListeners();
         },
       );

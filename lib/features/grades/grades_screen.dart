@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
@@ -13,24 +15,110 @@ import 'subject_card.dart';
 
 /// Grades: period average card + subject cards expandable into units ->
 /// evaluations.
-class GradesScreen extends StatelessWidget {
+class GradesScreen extends StatefulWidget {
   const GradesScreen({super.key, required this.state});
 
   final AppState state;
 
   @override
+  State<GradesScreen> createState() => _GradesScreenState();
+}
+
+class _GradesScreenState extends State<GradesScreen> {
+  static const int _gradesTabIndex = 2;
+
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _progressSnackBar;
+  bool _snackBarPending = false;
+  bool _snackBarDismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.addListener(_onStateChanged);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _syncProgressSnackBar(),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant GradesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state == widget.state) return;
+    oldWidget.state.removeListener(_onStateChanged);
+    widget.state.addListener(_onStateChanged);
+    _syncProgressSnackBar();
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_onStateChanged);
+    _progressSnackBar?.close();
+    super.dispose();
+  }
+
+  void _onStateChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _syncProgressSnackBar();
+  }
+
+  /// Shows one long-lived snackbar while grades load and closes it when the
+  /// load ends or the grades tab is no longer selected.
+  void _syncProgressSnackBar() {
+    if (!mounted) return;
+    final loading =
+        widget.state.gradesLoading &&
+        widget.state.homeTabIndex == _gradesTabIndex;
+    if (loading) {
+      if (_progressSnackBar != null || _snackBarPending || _snackBarDismissed) {
+        return;
+      }
+      _snackBarPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _snackBarPending = false;
+        if (!mounted ||
+            !widget.state.gradesLoading ||
+            widget.state.homeTabIndex != _gradesTabIndex) {
+          return;
+        }
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        if (messenger == null) return;
+        final controller = messenger.showSnackBar(
+          SnackBar(
+            duration: const Duration(hours: 1),
+            content: _GradesProgressSnackBar(state: widget.state),
+          ),
+        );
+        _progressSnackBar = controller;
+        unawaited(
+          controller.closed.then((_) {
+            if (!identical(_progressSnackBar, controller)) return;
+            _progressSnackBar = null;
+            _snackBarDismissed = true;
+          }),
+        );
+      });
+    } else {
+      _snackBarPending = false;
+      _snackBarDismissed = false;
+      _progressSnackBar?.close();
+      _progressSnackBar = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final components = state.grades;
+    final components = widget.state.grades;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.gradesTitle)),
       body: RefreshIndicator(
-        onRefresh: state.refresh,
+        onRefresh: widget.state.refresh,
         child: ResponsiveContent(
           maxWidth: 960,
-          child: _body(state, l10n, theme, components),
+          child: _body(widget.state, l10n, theme, components),
         ),
       ),
     );
@@ -58,24 +146,15 @@ class GradesScreen extends StatelessWidget {
         children: [EmptyStateCard(l10n.gradesEmpty)],
       );
     }
-    // Keep old grades visible during a refresh, but surface the per-subject
-    // progress above them.
-    final progressLead = state.gradesLoading ? 1 : 0;
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: components.length + 1 + progressLead,
-      itemBuilder: (context, i) {
-        if (progressLead == 1 && i == 0) {
-          return _GradesLoadingCard(progress: state.gradesProgress);
-        }
-        final index = i - progressLead;
-        return index == 0
-            ? PeriodCard(components: components)
-            : SubjectCard(
-                component: components[index - 1],
-                accent: theme.colorScheme.primary,
-              );
-      },
+      itemCount: components.length + 1,
+      itemBuilder: (context, i) => i == 0
+          ? PeriodCard(components: components)
+          : SubjectCard(
+              component: components[i - 1],
+              accent: theme.colorScheme.primary,
+            ),
     );
   }
 
@@ -117,79 +196,71 @@ class GradesScreen extends StatelessWidget {
                 state.classicSourceOverride == null)) &&
         state.grades.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.all(16),
-        children: [_GradesLoadingCard(progress: state.gradesProgress)],
+        children: const [
+          SizedBox(
+            height: 240,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       );
     }
     return null;
   }
 }
 
-/// Progress card shown while each subject's grade report is fetched.
-class _GradesLoadingCard extends StatelessWidget {
-  const _GradesLoadingCard({this.progress});
+/// Live grades-loading progress shown inside the snackbar.
+class _GradesProgressSnackBar extends StatelessWidget {
+  const _GradesProgressSnackBar({required this.state});
 
-  final GradesLoadProgress? progress;
+  final AppState state;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = context.l10n;
-    final total = progress?.total ?? 0;
-    final completed = progress?.completed ?? 0;
-    final subject = progress?.currentSubject;
+    final baseStyle = DefaultTextStyle.of(context).style;
 
-    final String label;
-    if (total == 0) {
-      label = l10n.loadingGeneric;
-    } else if (subject != null && subject.isNotEmpty) {
-      final current = completed < total ? completed + 1 : total;
-      label = l10n.gradesLoadingSubject(subject, current, total);
-    } else {
-      label = l10n.gradesLoadingCount(completed, total);
-    }
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final l10n = context.l10n;
+        final progress = state.gradesProgress;
+        final total = progress?.total ?? 0;
+        final completed = progress?.completed ?? 0;
+        final subject = progress?.currentSubject;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        final String label;
+        if (total == 0) {
+          label = l10n.loadingGeneric;
+        } else if (subject != null && subject.isNotEmpty) {
+          final current = completed < total ? completed + 1 : total;
+          label = l10n.gradesLoadingSubject(subject, current, total);
+        } else {
+          label = l10n.gradesLoadingCount(completed, total);
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.downloading_outlined,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.gradesLoadingTitle,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+            Text(
+              l10n.gradesLoadingTitle,
+              style: baseStyle.copyWith(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 2),
+            Text(label, style: baseStyle),
+            const SizedBox(height: 8),
             LinearProgressIndicator(
               value: progress?.fraction,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(8),
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              minHeight: 4,
+              borderRadius: BorderRadius.circular(4),
+              color: theme.colorScheme.inversePrimary,
+              backgroundColor: theme.colorScheme.onInverseSurface.withValues(
+                alpha: 0.2,
               ),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 }

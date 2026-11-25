@@ -98,13 +98,19 @@ void main() {
       fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
 
       final events = <GradesLoadProgress>[];
-      await api.gradeComponents(onProgress: events.add);
+      final loaded = <GradeComponent>[];
+      final result = await api.gradeComponents(
+        onProgress: events.add,
+        onGradeLoaded: loaded.add,
+      );
 
       expect(events, isNotEmpty);
       expect(events.first.completed, 0);
       expect(events.first.total, greaterThan(0));
       expect(events.any((event) => event.currentSubject != null), isTrue);
       expect(events.last.completed, events.last.total);
+      expect(loaded, isNotEmpty);
+      expect(loaded, hasLength(result.length));
     });
 
     test(

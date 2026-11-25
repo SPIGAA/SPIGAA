@@ -87,8 +87,11 @@ class ClassicApi {
   ///
   /// [onProgress] fires once the current classes are known and again before
   /// and after each report, so the UI can show which subject is being read.
+  /// [onGradeLoaded] fires as soon as each subject's report is parsed, so the
+  /// screen can populate subjects while the remaining reports are fetched.
   Future<List<GradeComponent>> gradeComponents({
     void Function(GradesLoadProgress progress)? onProgress,
+    void Function(GradeComponent grade)? onGradeLoaded,
   }) async {
     final currentSections = await courseSections();
     final listedTargets = await _gradeTargetsFromListing();
@@ -125,14 +128,14 @@ class ClassicApi {
       if (result == null) {
         appLog('classic grades: class has no Ver Notas submenu');
       } else {
-        grades.add(
-          parseCourseGrades(
-            result.report,
-            description: target.description,
-            courseHeader: result.courseHeader,
-            periodText: target.periodText,
-          ),
+        final grade = parseCourseGrades(
+          result.report,
+          description: target.description,
+          courseHeader: result.courseHeader,
+          periodText: target.periodText,
         );
+        grades.add(grade);
+        onGradeLoaded?.call(grade);
       }
       onProgress?.call(
         GradesLoadProgress(completed: index + 1, total: targets.length),

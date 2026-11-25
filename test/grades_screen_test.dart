@@ -46,11 +46,15 @@ void main() {
     expect(find.text('Vincular'), findsOneWidget);
   });
 
-  testWidgets('shows per-subject progress while grades are loading', (
+  testWidgets('shows per-subject progress in a snackbar while loading', (
     tester,
   ) async {
     final state = AppState();
     state.classicLinked = true;
+    state.homeTabIndex = 2;
+    state.grades = [
+      _comp('Subject A', 2, [GradeUnit(grade: 2, assessments: const [])]),
+    ];
     state.gradesLoading = true;
     state.gradesProgress = const GradesLoadProgress(
       completed: 1,
@@ -60,9 +64,43 @@ void main() {
 
     await pumpLocalized(tester, GradesScreen(state: state));
 
+    expect(find.byType(SnackBar), findsOneWidget);
     expect(find.text('Carregando notas'), findsOneWidget);
     expect(find.text('Carregando notas de Subject B (2 de 3)'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    state.gradesLoading = false;
+    state.gradesProgress = null;
+    state.notifyListeners();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('adds subjects to the list as their reports arrive', (
+    tester,
+  ) async {
+    final state = AppState();
+    state.classicLinked = true;
+    state.homeTabIndex = 2;
+    state.grades = [
+      _comp('Subject A', 2, [GradeUnit(grade: 2, assessments: const [])]),
+    ];
+    state.gradesLoading = true;
+    state.gradesProgress = const GradesLoadProgress(completed: 1, total: 2);
+
+    await pumpLocalized(tester, GradesScreen(state: state));
+    expect(find.text('Subject A'), findsOneWidget);
+    expect(find.text('Subject B'), findsNothing);
+
+    state.grades = [
+      ...state.grades,
+      _comp('Subject B', 6, [GradeUnit(grade: 6, assessments: const [])]),
+    ];
+    state.notifyListeners();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Subject A'), findsOneWidget);
+    expect(find.text('Subject B'), findsOneWidget);
   });
 
   testWidgets('shows the period average and its denominator', (tester) async {
