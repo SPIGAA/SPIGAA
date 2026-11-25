@@ -91,6 +91,22 @@ void main() {
       },
     );
 
+    test('reports per-class progress while collecting reports', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+
+      final events = <GradesLoadProgress>[];
+      await api.gradeComponents(onProgress: events.add);
+
+      expect(events, isNotEmpty);
+      expect(events.first.completed, 0);
+      expect(events.first.total, greaterThan(0));
+      expect(events.any((event) => event.currentSubject != null), isTrue);
+      expect(events.last.completed, events.last.total);
+    });
+
     test(
       '"Resultado Final" and "Recuperação" are not ordinary units',
       () async {

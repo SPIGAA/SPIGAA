@@ -46,6 +46,25 @@ void main() {
     expect(find.text('Vincular'), findsOneWidget);
   });
 
+  testWidgets('shows per-subject progress while grades are loading', (
+    tester,
+  ) async {
+    final state = AppState();
+    state.classicLinked = true;
+    state.gradesLoading = true;
+    state.gradesProgress = const GradesLoadProgress(
+      completed: 1,
+      total: 3,
+      currentSubject: 'Subject B',
+    );
+
+    await pumpLocalized(tester, GradesScreen(state: state));
+
+    expect(find.text('Carregando notas'), findsOneWidget);
+    expect(find.text('Carregando notas de Subject B (2 de 3)'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
   testWidgets('shows the period average and its denominator', (tester) async {
     await _pump(tester, [
       _comp('Subject B', null, [

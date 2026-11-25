@@ -84,7 +84,12 @@ class ClassicApi {
   /// Grades only from the classes shown on the main student portal (the
   /// current semester). `turmas.jsf` supplies reliable open forms for those
   /// IDs, but its archived periods are deliberately excluded.
-  Future<List<GradeComponent>> gradeComponents() async {
+  ///
+  /// [onProgress] fires once the current classes are known and again before
+  /// and after each report, so the UI can show which subject is being read.
+  Future<List<GradeComponent>> gradeComponents({
+    void Function(GradesLoadProgress progress)? onProgress,
+  }) async {
     final currentSections = await courseSections();
     final listedTargets = await _gradeTargetsFromListing();
     final targetsById = {
@@ -104,22 +109,33 @@ class ClassicApi {
         .toList(growable: false);
     final grades = <GradeComponent>[];
     appLog('classic grades: found ${targets.length} current-semester classes');
+    onProgress?.call(GradesLoadProgress(completed: 0, total: targets.length));
 
     for (var index = 0; index < targets.length; index++) {
       final target = targets[index];
       appLog('classic grades: opening report ${index + 1}/${targets.length}');
+      onProgress?.call(
+        GradesLoadProgress(
+          completed: index,
+          total: targets.length,
+          currentSubject: target.description,
+        ),
+      );
       final result = await _gradeReportForTarget(target);
       if (result == null) {
         appLog('classic grades: class has no Ver Notas submenu');
-        continue;
+      } else {
+        grades.add(
+          parseCourseGrades(
+            result.report,
+            description: target.description,
+            courseHeader: result.courseHeader,
+            periodText: target.periodText,
+          ),
+        );
       }
-      grades.add(
-        parseCourseGrades(
-          result.report,
-          description: target.description,
-          courseHeader: result.courseHeader,
-          periodText: target.periodText,
-        ),
+      onProgress?.call(
+        GradesLoadProgress(completed: index + 1, total: targets.length),
       );
     }
     return grades;

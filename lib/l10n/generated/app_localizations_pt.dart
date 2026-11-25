@@ -194,6 +194,19 @@ class AppLocalizationsPt extends AppLocalizations {
       'Vincule o SIGAA clássico para carregar suas notas.';
 
   @override
+  String get gradesLoadingTitle => 'Carregando notas';
+
+  @override
+  String gradesLoadingSubject(String subject, int current, int total) {
+    return 'Carregando notas de $subject ($current de $total)';
+  }
+
+  @override
+  String gradesLoadingCount(int completed, int total) {
+    return 'Disciplinas carregadas: $completed de $total';
+  }
+
+  @override
   String get periodAverageTitle => 'Média do período';
 
   @override

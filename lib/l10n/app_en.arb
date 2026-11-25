@@ -78,6 +78,22 @@
   "gradesTitle": "Grades",
   "gradesEmpty": "No grades available.",
   "gradesUnlinked": "Link the classic SIGAA site to load your grades.",
+  "gradesLoadingTitle": "Loading grades",
+  "gradesLoadingSubject": "Loading grades for {subject} ({current} of {total})",
+  "@gradesLoadingSubject": {
+    "placeholders": {
+      "subject": { "type": "String" },
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "gradesLoadingCount": "Subjects loaded: {completed} of {total}",
+  "@gradesLoadingCount": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "periodAverageTitle": "Term average",
   "periodNoGrades": "No grades entered yet.",
   "periodAverageOf": "Average of {graded} out of {total} graded subjects",
