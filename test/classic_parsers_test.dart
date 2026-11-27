@@ -258,6 +258,33 @@ void main() {
       expect(a.title, 'Lista: parte 2');
     });
 
+    test(
+      'a title on the line after the type keeps both (real Tarefa/Quiz shape)',
+      () {
+        final doc = parseDocument(
+          page(
+            row(
+                  small:
+                      'SYNTHETIC COURSE<br><strong>Questionário:</strong>\n'
+                      '<a href="#">Questionário Isomeria</a>',
+                ) +
+                row(
+                  date: '01/12/2026',
+                  small:
+                      'SYNTHETIC COURSE<br><strong>Tarefa:</strong>\n'
+                      '<a href="#">Projeto final</a>',
+                ),
+          ),
+        );
+        final activities = parseActivities(doc, now: DateTime(2026, 1, 1));
+
+        expect(activities.map((a) => (a.type, a.title)), [
+          ('Questionário', 'Questionário Isomeria'),
+          ('Tarefa', 'Projeto final'),
+        ]);
+      },
+    );
+
     test('malformed rows are skipped, the rest of the box survives', () {
       final doc = parseDocument(
         page(

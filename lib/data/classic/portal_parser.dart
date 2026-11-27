@@ -232,7 +232,10 @@ String? _cell(List<Element> cells, int index) {
 /// "Minhas activities" rows from the portal's `#assessment-portal` table
 /// (mirrors sigaa-api's `getActivities`, `sigaa-student-bond.ts:219`): the
 /// date cell, an optional `check.png`, and the `<small>` block holding the
-/// course plus "Tipo: Título" on two lines.
+/// course plus "Tipo: Título". SIGAA writes an `Avaliação` title right after
+/// the `Tipo:` label, but puts a `Tarefa`/`Questionário` title (normally an
+/// `<a>`) on the following source line — so everything after the course line
+/// is joined before splitting type from title.
 ///
 /// [now] decides the done rule for rows without a check mark. A cell with
 /// a time means exactly that instant; a date-only cell (SIGAA's usual
@@ -264,11 +267,16 @@ List<Activity> parseActivities(Document doc, {DateTime? now}) {
 
     final rows = blockText(cells[2].querySelector('small')).split('\n');
     if (rows.length < 2) continue;
-    final separatorIndex = rows[1].indexOf(': ');
-    final type = separatorIndex < 0 ? '' : rows[1].substring(0, separatorIndex);
+    // rows[0] is the course; the rest is "Tipo: Título", whether the title
+    // shares the label's line (Avaliações) or follows it (Tarefas/Questionários).
+    final description = rows.skip(1).join(' ').trim();
+    final separatorIndex = description.indexOf(':');
+    final type = separatorIndex < 0
+        ? ''
+        : description.substring(0, separatorIndex).trim();
     final title = separatorIndex < 0
-        ? rows[1]
-        : rows[1].substring(separatorIndex + 2);
+        ? description
+        : description.substring(separatorIndex + 1).trim();
 
     activities.add(
       Activity(
