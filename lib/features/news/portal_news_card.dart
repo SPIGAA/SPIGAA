@@ -197,7 +197,7 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
     return [
       for (var i = 0; i < shown.length; i++) ...[
         if (i > 0) const Divider(height: 8),
-        NewsTile(item: shown[i]),
+        NewsTile(item: shown[i], api: _api),
       ],
       const SizedBox(height: 4),
     ];

@@ -120,8 +120,9 @@ class AcademicSummary {
   final JsfForm? indicesDetailForm;
 }
 
-/// Portal (home) news item — title and body are embedded in the page's
-/// `fcontent` JS arrays, so no follow-up request is needed.
+/// Portal (home) news item — title and a **truncated** preview are embedded
+/// in the page's `fcontent` JS arrays; the full story lives behind the
+/// `viewNoticia.jsf` endpoint (see `PortalNewsDetail`).
 class PortalNews {
   const PortalNews({
     required this.id,
@@ -135,12 +136,33 @@ class PortalNews {
   final String title;
   final String description;
 
-  /// External "Saiba mais" target when the snippet links out (the portal
-  /// often uses `#`, in which case the description itself is the content).
+  /// External "Saiba mais" target when the snippet itself links out (the
+  /// portal normally uses `#`; the real target is on the detail page).
   final Uri? link;
 
   /// True when the item came from the coordination box (`fcontentCur`).
   final bool coordination;
+}
+
+/// Full story behind one portal-news preview row (`viewNoticia.jsf?id=…`).
+class PortalNewsDetail {
+  const PortalNewsDetail({
+    required this.content,
+    this.dateText,
+    this.date,
+    this.link,
+  });
+
+  /// Body text without the repeated heading or the registration date.
+  final String content;
+
+  /// Raw "Notícia cadastrada em …" line, kept verbatim.
+  final String? dateText;
+
+  final DateTime? date;
+
+  /// The detail page's "Saiba mais" / inline external link.
+  final Uri? link;
 }
 
 /// One attachment row from a lesson topic (`div.item` with an icon).

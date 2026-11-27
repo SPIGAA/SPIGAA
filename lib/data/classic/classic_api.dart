@@ -165,6 +165,19 @@ class ClassicApi {
     return items;
   }
 
+  /// Full text behind a portal-news preview (SIGAA's news panel target).
+  static const String portalNewsDetailPath =
+      '/sigaa/portais/docente/viewNoticia.jsf';
+
+  /// The preview in `fcontent` ends with "…"; tapping a row fetches the
+  /// full story from the same detail endpoint the site's news panel uses.
+  Future<PortalNewsDetail> portalNewsDetail(PortalNews item) async {
+    final path =
+        '$portalNewsDetailPath?id=${Uri.encodeComponent(item.id)}'
+        '&ajaxRequest=true';
+    return parsePortalNewsDetail(parseDocument(await _get(path)));
+  }
+
   /// "Minhas activities": evaluation/quiz/assignment dates from the portal's
   /// `#assessment-portal` box — the same page fetch as courseSections/news, served
   /// from the 60 s GET cache.

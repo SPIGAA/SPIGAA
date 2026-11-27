@@ -57,6 +57,21 @@ void main() {
       final items = await api.portalNews();
       expect(items, isNotEmpty);
     });
+
+    test('portalNewsDetail() fetches the full story for one preview', () async {
+      final item = parsePortalNews(fixture('portal.html')).first;
+      final path =
+          '${ClassicApi.portalNewsDetailPath}?id=${item.id}&ajaxRequest=true';
+      fake.onGet(path, fixture('portal_news_detail.html'));
+
+      final detail = await api.portalNewsDetail(item);
+
+      expect(
+        detail.content,
+        contains('Rest of the story that the preview cut off.'),
+      );
+      expect(fake.log, ['GET $path']);
+    });
   });
 
   group('grades', () {

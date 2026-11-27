@@ -223,6 +223,56 @@ List<PortalNews> parsePortalNews(String rawHtml) {
   return items;
 }
 
+/// Full story behind a portal-news preview. SIGAA's news panel opens
+/// `/sigaa/portais/docente/viewNoticia.jsf?id=<id>&ajaxRequest=true`; the
+/// response's `div.noticia` repeats the heading, carries the whole body and
+/// ends with a `p.data` registration line.
+PortalNewsDetail parsePortalNewsDetail(Document doc) {
+  final box = doc.querySelector('div.noticia');
+  if (box == null) {
+    throw const ClassicFormatException('news detail has no div.noticia');
+  }
+
+  final dateCell = box.querySelector('p.data');
+  final dateText = dateCell == null ? null : cellText(dateCell);
+  final date = dateText == null ? null : parseBrazilianDate(dateText);
+
+  final anchors = box.querySelectorAll('a[href]');
+  Uri? link;
+  // Prefer the "Saiba mais" target over links quoted inside the story.
+  for (final anchor in anchors) {
+    if (!RegExp(
+      r'saiba mais|clique',
+      caseSensitive: false,
+    ).hasMatch(cellText(anchor))) {
+      continue;
+    }
+    final candidate = Uri.tryParse(anchor.attributes['href'] ?? '');
+    if (candidate != null && candidate.hasScheme) {
+      link = candidate;
+      break;
+    }
+  }
+  link ??= anchors
+      .map((a) => Uri.tryParse(a.attributes['href'] ?? ''))
+      .firstWhere((uri) => uri != null && uri.hasScheme, orElse: () => null);
+
+  dateCell?.remove();
+  for (final heading in box.querySelectorAll('h1')) {
+    heading.remove();
+  }
+  final content = blockText(box);
+  if (content.isEmpty) {
+    throw const ClassicFormatException('news detail has no content');
+  }
+  return PortalNewsDetail(
+    content: content,
+    dateText: dateText,
+    date: date,
+    link: link,
+  );
+}
+
 String? _cell(List<Element> cells, int index) {
   if (index >= cells.length) return null;
   final text = cellText(cells[index]);

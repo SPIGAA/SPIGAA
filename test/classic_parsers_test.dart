@@ -188,6 +188,28 @@ void main() {
       );
     });
 
+    test('news detail keeps the full story, date and external link', () {
+      final detail = parsePortalNewsDetail(
+        parseDocument(fixture('portal_news_detail.html')),
+      );
+      expect(
+        detail.content,
+        contains('Rest of the story that the preview cut off.'),
+      );
+      expect(detail.content, isNot(contains('Synthetic portal notice')));
+      expect(detail.date, DateTime(2026, 10, 6, 11, 43));
+      expect(detail.dateText, contains('06/10/2026'));
+      expect(detail.link.toString(), contains('ifsc.edu.br/web/noticias'));
+    });
+
+    test('news detail without the news box is rejected', () {
+      expect(
+        () =>
+            parsePortalNewsDetail(parseDocument('<html><body></body></html>')),
+        throwsA(isA<ClassicFormatException>()),
+      );
+    });
+
     test('activities return structured records from the portal fixture', () {
       final antes = parseActivities(doc, now: DateTime(2026, 9, 1));
       expect(antes, isNotEmpty);
