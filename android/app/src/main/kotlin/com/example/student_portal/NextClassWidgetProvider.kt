@@ -468,7 +468,7 @@ class NextClassWidgetProvider : AppWidgetProvider() {
     ) {
         val detail: String
             get() = when {
-                name.isNotEmpty() && location.isNotEmpty() -> "$name · $location"
+                name.isNotEmpty() && location.isNotEmpty() -> "$location · $name"
                 name.isNotEmpty() -> name
                 else -> location
             }

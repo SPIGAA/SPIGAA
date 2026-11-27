@@ -30,15 +30,6 @@
         android:contentDescription=""
         android:scaleType="fitCenter" />
 
-    <ImageView
-        android:id="@+id/next_class_detail"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:adjustViewBounds="true"
-        android:contentDescription=""
-        android:scaleType="fitCenter" />
-
     <TextView
         android:id="@+id/next_class_location"
         android:layout_width="match_parent"
@@ -51,6 +42,15 @@
         android:textColor="#0B0B0C"
         android:textSize="13sp"
         android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/next_class_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:adjustViewBounds="true"
+        android:contentDescription=""
+        android:scaleType="fitCenter" />
 
     <TextView
         android:id="@+id/next_class_note"
