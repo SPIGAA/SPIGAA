@@ -131,7 +131,7 @@ class _NewsScreenState extends State<NewsScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       itemCount: items.length,
       separatorBuilder: (_, _) => const Divider(height: 8),
-      itemBuilder: (context, index) => NewsTile(item: items[index]),
+      itemBuilder: (context, index) => NewsTile(item: items[index], api: _api),
     );
   }
 }

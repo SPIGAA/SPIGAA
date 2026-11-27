@@ -45,6 +45,28 @@ void main() {
     expect(visibleItems, lessThanOrEqualTo(5));
   });
 
+  testWidgets('tapping a preview opens the full story', (tester) async {
+    final item = parsePortalNews(fixture('portal.html')).first;
+    final fake = FakeClassicSource()
+      ..onGet(ClassicApi.portalPath, fixture('portal.html'))
+      ..onGet(
+        '${ClassicApi.portalNewsDetailPath}?id=${item.id}&ajaxRequest=true',
+        fixture('portal_news_detail.html'),
+      );
+    final state = AppState(classicSourceOverride: fake)..classicLinked = true;
+
+    await pumpLocalized(tester, PortalNewsCard(state: state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(item.title));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Rest of the story that the preview cut off.'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.open_in_new), findsOneWidget);
+  });
+
   testWidgets('"see all" opens the full list', (tester) async {
     final fake = FakeClassicSource()
       ..onGet(ClassicApi.portalPath, fixture('portal.html'));
