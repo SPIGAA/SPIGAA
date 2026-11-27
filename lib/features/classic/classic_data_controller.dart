@@ -127,9 +127,43 @@ class ClassicDataController extends ChangeNotifier
     if (!_attached.isCompleted) _attached.complete();
     notifyListeners();
     appLog('classicData: attaching WebView and warming the portal');
+    await _installJavaScriptDialogHandlers(controller);
     await controller.loadRequest(origin.replace(path: portalPath));
     _warmTimer?.cancel();
     _warmTimer = Timer(_warmTimeout, _onWarmTimeout);
+  }
+
+  /// Answers JavaScript dialogs instead of leaving them to the platform.
+  ///
+  /// WebKitGTK (Linux) shows a native modal when no handler is registered.
+  /// This view is off-screen, so such a modal can never be dismissed and the
+  /// page load never finishes — the portal's expired-session page calls
+  /// `alert()` before redirecting to the login form. Other engines either
+  /// suppress the dialog or route it to the app, but handling it explicitly
+  /// keeps the warm-up/relink flow identical on every platform.
+  Future<void> _installJavaScriptDialogHandlers(
+    WebViewController controller,
+  ) async {
+    try {
+      await controller.setOnJavaScriptAlertDialog((request) async {
+        appLog('classicData: dismissed JS alert on ${_safePath(request.url)}');
+      });
+      await controller.setOnJavaScriptConfirmDialog((request) async {
+        appLog('classicData: accepted JS confirm on ${_safePath(request.url)}');
+        return true;
+      });
+      await controller.setOnJavaScriptTextInputDialog((request) async {
+        appLog('classicData: dismissed JS prompt on ${_safePath(request.url)}');
+        return '';
+      });
+    } catch (error) {
+      // Dialog hooks are best-effort; an engine without them keeps its
+      // default behavior instead of failing the whole attach.
+      appLog(
+        'classicData: could not install JS dialog handlers '
+        '(${error.runtimeType})',
+      );
+    }
   }
 
   /// Re-authenticates through the existing hidden WebView without navigating
