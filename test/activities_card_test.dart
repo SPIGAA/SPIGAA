@@ -141,4 +141,20 @@ void main() {
 
     expect(find.byType(Card), findsNothing);
   });
+
+  testWidgets('the course is shown above the activity name', (tester) async {
+    final fake = FakeClassicSource()
+      ..onGet(
+        ClassicApi.portalPath,
+        portalActivities(activityRow(date: '01/01/2099', title: 'P1')),
+      );
+    final state = AppState(classicSourceOverride: fake)..classicLinked = true;
+
+    await pumpLocalized(tester, ActivitiesCard(state: state));
+    await tester.pumpAndSettle();
+
+    final course = tester.getTopLeft(find.text('SYNTHETIC COURSE'));
+    final activity = tester.getTopLeft(find.text('Tarefa: P1'));
+    expect(course.dy, lessThan(activity.dy));
+  });
 }

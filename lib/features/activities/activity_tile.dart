@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models.dart';
 
 /// One "Minhas activities" entry: the deadline on the left (the date the
-/// student plans around), activity + course on the right, a check when it's
+/// student plans around), course + activity on the right, a check when it's
 /// already done — the portal table's columns folded into a row.
 class ActivityTile extends StatelessWidget {
   const ActivityTile({super.key, required this.item});
@@ -42,17 +42,7 @@ class ActivityTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (label.isNotEmpty)
-                  Text(
-                    label,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: item.completed
-                          ? theme.colorScheme.onSurfaceVariant
-                          : null,
-                    ),
-                  ),
-                if (item.courseName.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                if (item.courseName.isNotEmpty)
                   Text(
                     item.courseName,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -60,6 +50,16 @@ class ActivityTile extends StatelessWidget {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                  ),
+                if (label.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: item.completed
+                          ? theme.colorScheme.onSurfaceVariant
+                          : null,
+                    ),
                   ),
                 ],
               ],
