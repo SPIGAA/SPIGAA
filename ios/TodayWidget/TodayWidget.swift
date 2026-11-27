@@ -381,7 +381,7 @@ private struct NextClassProvider: TimelineProvider {
     ) -> NextClassContent {
         let detail: String
         if !item.name.isEmpty && !item.location.isEmpty {
-            detail = "\(item.name) · \(item.location)"
+            detail = "\(item.location) · \(item.name)"
         } else {
             detail = item.name.isEmpty ? item.location : item.name
         }
@@ -509,17 +509,17 @@ private struct NextClassWidgetView: View {
                         .font(.custom("ArchivoBlack-Regular", size: 46))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    if !entry.content.name.isEmpty {
-                        Text(entry.content.name)
-                            .font(.system(size: 15, weight: .black))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.65)
-                    }
                     if !entry.content.location.isEmpty {
                         Text(entry.content.location)
                             .font(.system(size: 13, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                    }
+                    if !entry.content.name.isEmpty {
+                        Text(entry.content.name)
+                            .font(.system(size: 15, weight: .black))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
                     }
                     if let note = entry.content.offlineNote {
                         Text(note).font(.system(size: 9)).lineLimit(1)
