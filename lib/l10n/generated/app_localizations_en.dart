@@ -610,6 +610,103 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quizzesEmpty => 'No quizzes in this class.';
 
   @override
+  String get quizStartAttempt => 'Start attempt';
+
+  @override
+  String get quizResumeAttempt => 'Resume attempt';
+
+  @override
+  String get quizViewResult => 'View submitted result';
+
+  @override
+  String get quizActiveAttempt =>
+      'You started this attempt but have not sent it yet. You can resume it while there is time.';
+
+  @override
+  String get quizInstructions => 'Instructions';
+
+  @override
+  String get quizDisclosureTitle => 'Before you start';
+
+  @override
+  String get quizDisclosureBody =>
+      'Starting the quiz counts one attempt in SIGAA immediately. If the connection drops, you can resume the same attempt while time remains.\n\nThe app is not responsible for failures, wrong answers, lost attempts, or any other problem caused by answering or sending the quiz through the app. By continuing, you acknowledge and accept this risk.';
+
+  @override
+  String get quizDisclosureAccept => 'I understand and accept';
+
+  @override
+  String get quizCancel => 'Cancel';
+
+  @override
+  String quizQuestionProgress(int answered, int total) {
+    return '$answered of $total answered';
+  }
+
+  @override
+  String get quizUnsupportedQuestion =>
+      'This question type cannot be answered in the app.';
+
+  @override
+  String get quizAnswerTextHint => 'Type your answer';
+
+  @override
+  String get quizAnswerRequired => 'Answer every question before sending.';
+
+  @override
+  String get quizSubmitBlockedUnsupported =>
+      'Sending is disabled because the quiz has a question type the app cannot answer.';
+
+  @override
+  String get quizSubmit => 'Send answers';
+
+  @override
+  String get quizSubmitting => 'Sending…';
+
+  @override
+  String get quizConfirmTitle => 'Send quiz?';
+
+  @override
+  String quizConfirmBody(int answered, int total) {
+    return 'You answered $answered of $total questions. Sending is final and uses this attempt. Continue?';
+  }
+
+  @override
+  String get quizConfirmSend => 'Send';
+
+  @override
+  String get quizSubmitError =>
+      'Could not confirm the submission. Check SIGAA before trying again.';
+
+  @override
+  String get quizSentNotice => 'SIGAA accepted the submission.';
+
+  @override
+  String get quizResultTitle => 'Submitted result';
+
+  @override
+  String get quizResultEmpty => 'SIGAA did not provide a result summary.';
+
+  @override
+  String get quizResultScore => 'Score';
+
+  @override
+  String get quizResultFeedback => 'General feedback';
+
+  @override
+  String get quizResultSentAt => 'Sent at';
+
+  @override
+  String get quizLoadIntro => 'Opening quiz…';
+
+  @override
+  String get quizLoadAttempt => 'Opening attempt…';
+
+  @override
+  String get quizAttemptTimerMissing =>
+      'SIGAA did not report the remaining time.';
+
+  @override
   String get statusDelivered => 'Submitted';
 
   @override

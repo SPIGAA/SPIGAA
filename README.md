@@ -9,7 +9,7 @@ SIGAA do IFSC. É um projeto independente e **não é afiliado nem endossado pel
 - Horários das aulas e widgets para a tela inicial do Android e iOS
 - Notas e resumo acadêmico
 - Informações do SIGAA clássico, incluindo frequência, atividades, notícias e arquivos das turmas;
-  o envio de tarefas exige uma ação explícita do usuário, e questionários são somente para consulta
+  o envio de tarefas e questionários exige uma ação explícita do usuário; responder um questionário exige aceitar um aviso de risco antes de iniciar a tentativa e confirmar o envio
 
 O aplicativo se comunica diretamente com os serviços de autenticação, API e SIGAA clássico do IFSC.
 O uso está sujeito aos termos e à disponibilidade desses serviços. O cliente OAuth aprovado pelo

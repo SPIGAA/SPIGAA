@@ -15,6 +15,7 @@ export 'members_parser.dart';
 export 'news_parser.dart';
 export 'portal_parser.dart';
 export 'brazilian_date.dart';
+export 'quiz_attempt_parser.dart';
 export 'quizzes_parser.dart';
 export 'tasks_parser.dart';
 export 'task_submission_parser.dart';

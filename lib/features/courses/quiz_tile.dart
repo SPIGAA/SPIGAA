@@ -4,13 +4,30 @@ import '../../app/l10n.dart';
 import '../../models.dart';
 import 'status_chip.dart';
 
-/// One quiz row: title + time window on the left, status pill
-/// on the right (plan M6 — view-only, so no tap action; the window turns
-/// red once it closed unanswered).
+/// One quiz row: title + time window on the left, status pill and an optional
+/// secondary action on the right. SIGAA's "Responder" command drives the row
+/// tap: an answered quiz with attempts left opens the answering flow, while a
+/// quiz with no attempts left opens its read-only summary.
 class QuizTile extends StatelessWidget {
-  const QuizTile({super.key, required this.item});
+  const QuizTile({
+    super.key,
+    required this.item,
+    required this.onTap,
+    this.onSecondaryAction,
+    this.secondaryLabel,
+  });
 
   final Quiz item;
+
+  /// Primary action: the answering flow while SIGAA still offers it, otherwise
+  /// the read-only submitted summary.
+  final VoidCallback? onTap;
+
+  /// Secondary action: the submitted summary while another attempt remains.
+  final VoidCallback? onSecondaryAction;
+
+  /// Label of [onSecondaryAction]; ignored when it is null.
+  final String? secondaryLabel;
 
   StatusTom get _tom => switch (item.status) {
     QuizStatus.answered => StatusTom.positivo,
@@ -36,7 +53,7 @@ class QuizTile extends StatelessWidget {
       if (item.endText.isNotEmpty) item.endText,
     ].join(' ~ ');
 
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,9 +83,33 @@ class QuizTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          StatusChip(label: label, tom: _tom),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              StatusChip(label: label, tom: _tom),
+              if (onSecondaryAction != null && secondaryLabel != null)
+                TextButton(
+                  onPressed: onSecondaryAction,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    secondaryLabel!,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
+
+    final onTap = this.onTap;
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
   }
 }

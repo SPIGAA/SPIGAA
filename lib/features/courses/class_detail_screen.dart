@@ -18,8 +18,8 @@ import 'tasks_tab.dart';
 import 'frequency_tab.dart';
 
 /// One class with the classic-site tabs: Principal, Participants, News,
-/// Frequency, Tasks, and Quizzes. Attendance is read-only; quiz responses stay
-/// on the classic site.
+/// Frequency, Tasks, and Quizzes. Attendance is read-only; quiz attempts are
+/// opened here but start and send only after explicit user confirmation.
 ///
 /// The base page is fetched once (portal command link → JSF POST); each tab
 /// then opens its submenu from it. Reopening the flow after an expired
