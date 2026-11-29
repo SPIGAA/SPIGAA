@@ -12,6 +12,7 @@ import 'package:html/dom.dart';
 
 import '../../core/models/classic.dart';
 import '../../core/models/grades.dart';
+import '../../core/models/quiz.dart';
 import '../logging.dart';
 import 'classic_errors.dart';
 import 'course_parser.dart';
@@ -21,6 +22,7 @@ import 'lessons_parser.dart';
 import 'members_parser.dart';
 import 'news_parser.dart';
 import 'portal_parser.dart';
+import 'quiz_attempt_parser.dart';
 import 'quizzes_parser.dart';
 import 'tasks_parser.dart';
 import 'task_submission_parser.dart';
@@ -45,6 +47,10 @@ abstract interface class ClassicHtmlSource {
   Future<Uint8List> getBytes(Uri url);
 
   Future<String> post(Uri action, Map<String, String> fields);
+
+  /// Like [post], but preserves repeated field names (SIGAA's checkbox groups
+  /// post one entry per selected value).
+  Future<String> postFields(Uri action, List<MapEntry<String, String>> fields);
 
   /// Replays [action] as a POST and returns the response body as bytes
   /// (SIGAA streams attachments straight from the JSF command).
@@ -329,14 +335,120 @@ class ClassicApi {
     }
   }
 
-  /// "Questionários": the quiz list — **view-only** (plan M6; nothing is
-  /// ever answered). A courseSection whose menu has no such section is empty.
+  /// "Questionários": the quiz list. Starting an attempt and sending answers
+  /// are separate, explicitly user-confirmed calls below.
   Future<List<Quiz>> quizzes(Document course) async {
     try {
       return parseQuizzes(await _submenu(course, 'Questionários'), origin);
     } on ClassicSubmenuAbsentException {
       return const [];
     }
+  }
+
+  /// Opens the instructions page for one quiz ("Responder"). SIGAA only
+  /// counts the attempt after [startQuizAttempt], not on this page.
+  Future<QuizIntro> quizIntro(Quiz quiz) async {
+    final form = quiz.openAnswersForm;
+    if (form == null) {
+      throw const ClassicFormatException('quiz has no answering page');
+    }
+    return parseQuizIntro(await _post(form), origin);
+  }
+
+  /// Follows "Acessar Questionário", which starts a new attempt (or resumes
+  /// an unfinished one) and returns the answering page.
+  Future<QuizAttempt> startQuizAttempt(QuizIntro intro) async {
+    final form = intro.accessForm;
+    if (form == null) {
+      throw const ClassicFormatException('quiz cannot be started');
+    }
+    return parseQuizAttempt(await _post(form), origin);
+  }
+
+  /// Read-only result of an attempt that was already sent.
+  Future<QuizResult> quizResult(Quiz quiz) async {
+    final form = quiz.viewAnswersForm;
+    if (form == null) {
+      throw const ClassicFormatException('quiz has no submitted result');
+    }
+    return quizResultFromForm(form);
+  }
+
+  /// Opens a result through the "Visualizar Resultado" form shown on the
+  /// quiz's instructions page.
+  Future<QuizResult> quizResultFromForm(JsfForm form) async {
+    return parseQuizResult(await _post(form));
+  }
+
+  /// Sends a quiz only after the UI's explicit confirmation. Every question
+  /// must be answered before this method is called; the check is repeated
+  /// here so no unanswered attempt can leave the device.
+  ///
+  /// Returns the result summary when SIGAA answers with one; otherwise null
+  /// and the caller shows a generic confirmation.
+  Future<QuizResult?> submitQuiz(
+    QuizAttempt attempt,
+    List<QuizAnswer> answers,
+  ) async {
+    final byField = <String, QuizAnswer>{
+      for (final answer in answers) answer.fieldName: answer,
+    };
+    for (final question in attempt.questions) {
+      if (question.kind == QuizQuestionKind.unsupported) {
+        throw const ClassicException(
+          'quiz has a question type the app cannot answer',
+        );
+      }
+      final answer = byField[question.fieldName];
+      if (answer == null || !answer.isAnswered) {
+        throw const ClassicException('quiz has unanswered questions');
+      }
+    }
+
+    final fields = <MapEntry<String, String>>[...attempt.baseFields.entries];
+    for (final answer in answers) {
+      final text = answer.text.trim();
+      if (text.isNotEmpty) {
+        fields.add(MapEntry(answer.fieldName, answer.text));
+      }
+      for (final value in answer.values) {
+        fields.add(MapEntry(answer.fieldName, value));
+      }
+    }
+    fields.add(MapEntry(attempt.submitField, attempt.submitValue));
+
+    final html = await source.postFields(attempt.submitAction, fields);
+    _guard(html);
+    final document = parseDocument(html);
+    if (_questionPageIsStillOpen(document)) {
+      throw const ClassicException('SIGAA did not confirm the quiz submission');
+    }
+    if (document.querySelector('table#resultado') == null) return null;
+    try {
+      return parseQuizResult(document);
+    } on ClassicFormatException {
+      return null;
+    }
+  }
+
+  /// Authenticated image inside a quiz question (`/shared/verImagem`).
+  Future<Uint8List> quizImage(Uri uri) async {
+    if (uri.origin != origin.origin) {
+      throw const ClassicException('quiz image is not same-origin');
+    }
+    final bytes = await source.getBytes(uri);
+    _guardBytes(bytes);
+    return bytes;
+  }
+
+  static bool _questionPageIsStillOpen(Document document) {
+    if (document.querySelector('table.tabelaQuestionario') != null) return true;
+    for (final input in document.querySelectorAll('input[type="submit"]')) {
+      if ((input.attributes['name'] ?? '').endsWith('enviarRespostas')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Opens one class-news detail via its stored command-link form.

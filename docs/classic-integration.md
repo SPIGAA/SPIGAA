@@ -11,10 +11,17 @@ requests; pure-Dart parsers under `lib/data/classic/` produce the models consume
 - Portal news and activity cards
 - Grade reports from each current course's **Ver Notas** page
 - Lesson attachment downloads and existing task-submission file viewing
-- Task and quiz lists; quiz answering is not supported
+- Task and quiz lists include already-answered/delivered items; the answer/deliver action disappears
+  once every attempt/submission is exhausted, while the read-only result stays available
+- Quiz answering with resume of an active attempt; an answered quiz with attempts left opens the
+  answering flow on tap
+- Read-only summary for a submitted quiz (score, general feedback, sent time) as a secondary action
+  when another attempt remains, or the row action when no attempts remain
+- Quiz attempts start only after a risk notice is accepted; answers are sent only after a final
+  confirmation dialog, and unanswered questions block sending
 - Task delivery only after the user explicitly selects and submits a file
 
-The app does not automatically answer quizzes or submit tasks. Tests use synthetic HTML fixtures and
+The app never answers or sends anything automatically. Tests use synthetic HTML fixtures and
 `FakeClassicSource`; they do not contact the portal.
 
 ## Session and data handling

@@ -369,8 +369,9 @@ class TaskSubmissionFile {
   final Uri uri;
 }
 
-/// One row of a course section's "Questionários" listing — **view-only**: the app
-/// never answers a quiz (plan M6 mandate).
+/// One row of a course section's "Questionários" listing. Tapping a row is a
+/// user action that opens the instructions or the submitted summary; nothing
+/// is sent until the user confirms.
 class Quiz {
   const Quiz({
     required this.title,
@@ -410,8 +411,8 @@ class Quiz {
   /// Read-only navigation to the submitted-answers page (never a send).
   final JsfForm? viewAnswersForm;
 
-  /// Read-only navigation to the answering page (its submit form is a
-  /// do-not-parse zone — plan M6).
+  /// Opens SIGAA's instructions page for this quiz. It does not count an
+  /// attempt; that happens only after the user accepts the risk notice.
   final JsfForm? openAnswersForm;
 }
 

@@ -613,6 +613,104 @@ class AppLocalizationsPt extends AppLocalizations {
   String get quizzesEmpty => 'Nenhum questionário nesta turma.';
 
   @override
+  String get quizStartAttempt => 'Iniciar tentativa';
+
+  @override
+  String get quizResumeAttempt => 'Continuar tentativa';
+
+  @override
+  String get quizViewResult => 'Ver resposta submetida';
+
+  @override
+  String get quizActiveAttempt =>
+      'Você iniciou esta tentativa, mas ainda não a enviou. É possível continuá-la enquanto houver tempo.';
+
+  @override
+  String get quizInstructions => 'Instruções';
+
+  @override
+  String get quizDisclosureTitle => 'Antes de começar';
+
+  @override
+  String get quizDisclosureBody =>
+      'Ao iniciar o questionário, uma tentativa é contabilizada no SIGAA imediatamente. Se a conexão cair, você poderá continuar a mesma tentativa enquanto houver tempo.\n\nO aplicativo não se responsabiliza por falhas, respostas incorretas, tentativas perdidas ou qualquer outro problema decorrente de responder ou enviar o questionário pelo aplicativo. Ao continuar, você declara estar ciente e aceita esse risco.';
+
+  @override
+  String get quizDisclosureAccept => 'Entendo e aceito';
+
+  @override
+  String get quizCancel => 'Cancelar';
+
+  @override
+  String quizQuestionProgress(int answered, int total) {
+    return '$answered de $total respondidas';
+  }
+
+  @override
+  String get quizUnsupportedQuestion =>
+      'Este tipo de questão não pode ser respondido pelo aplicativo.';
+
+  @override
+  String get quizAnswerTextHint => 'Digite sua resposta';
+
+  @override
+  String get quizAnswerRequired =>
+      'Responda todas as questões antes de enviar.';
+
+  @override
+  String get quizSubmitBlockedUnsupported =>
+      'O envio está desativado porque o questionário tem um tipo de questão que o aplicativo não consegue responder.';
+
+  @override
+  String get quizSubmit => 'Enviar respostas';
+
+  @override
+  String get quizSubmitting => 'Enviando…';
+
+  @override
+  String get quizConfirmTitle => 'Enviar questionário?';
+
+  @override
+  String quizConfirmBody(int answered, int total) {
+    return 'Você respondeu $answered de $total questões. O envio é definitivo e consome esta tentativa. Continuar?';
+  }
+
+  @override
+  String get quizConfirmSend => 'Enviar';
+
+  @override
+  String get quizSubmitError =>
+      'Não foi possível confirmar o envio. Confira no SIGAA antes de tentar novamente.';
+
+  @override
+  String get quizSentNotice => 'O SIGAA aceitou o envio.';
+
+  @override
+  String get quizResultTitle => 'Resultado enviado';
+
+  @override
+  String get quizResultEmpty => 'O SIGAA não forneceu um resumo do resultado.';
+
+  @override
+  String get quizResultScore => 'Acerto';
+
+  @override
+  String get quizResultFeedback => 'Feedback geral';
+
+  @override
+  String get quizResultSentAt => 'Horário de envio';
+
+  @override
+  String get quizLoadIntro => 'Abrindo questionário…';
+
+  @override
+  String get quizLoadAttempt => 'Abrindo tentativa…';
+
+  @override
+  String get quizAttemptTimerMissing =>
+      'O SIGAA não informou o tempo restante.';
+
+  @override
   String get statusDelivered => 'Entregue';
 
   @override

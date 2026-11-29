@@ -531,4 +531,160 @@ void main() {
       expect(fake.log, isEmpty);
     });
   });
+
+  group('quiz flow', () {
+    Quiz fixtureQuiz({required bool respond}) => parseQuizzes(
+      parseDocument(fixture('quizzes.html')),
+      api.origin,
+    ).firstWhere((quiz) => quiz.canRespond == respond);
+
+    Future<QuizAttempt> loadAttempt() async {
+      final quiz = fixtureQuiz(respond: true);
+      fake.onPost(
+        quiz.openAnswersForm!.action.path,
+        fixture('quiz_intro.html'),
+      );
+      final intro = await api.quizIntro(quiz);
+      fake.onPost(intro.accessForm!.action.path, fixture('quiz_attempt.html'));
+      return api.startQuizAttempt(intro);
+    }
+
+    test('starts a counted attempt only when explicitly asked', () async {
+      final quiz = fixtureQuiz(respond: true);
+      expect(fake.log, isEmpty);
+
+      fake.onPost(
+        quiz.openAnswersForm!.action.path,
+        fixture('quiz_intro.html'),
+      );
+      final intro = await api.quizIntro(quiz);
+      expect(intro.accessForm, isNotNull);
+      expect(fake.log, ['POST ${quiz.openAnswersForm!.action.path}']);
+    });
+
+    test('sends every answer, including repeated checkbox names', () async {
+      final attempt = await loadAttempt();
+      fake.onPost(attempt.submitAction.path, fixture('quiz_result.html'));
+
+      final result = await api.submitQuiz(attempt, [
+        QuizAnswer(
+          fieldName: 'form:dataTableQuestionario:0:unicaEscolha',
+          values: ['fixture-option-b'],
+        ),
+        QuizAnswer(
+          fieldName: 'form:dataTableQuestionario:1:multiplaEscolha',
+          values: ['fixture-check-a', 'fixture-check-b'],
+        ),
+        QuizAnswer(
+          fieldName: 'form:dataTableQuestionario:2:respostaTextual',
+          text: 'Synthetic text answer',
+        ),
+      ]);
+
+      expect(result!.scoreText, '100%');
+      final sent = fake.postFieldsLog.last;
+      expect(
+        sent.any(
+          (field) =>
+              field.key == 'javax.faces.ViewState' && field.value == 'j_id9',
+        ),
+        isTrue,
+      );
+      expect(
+        sent
+            .where(
+              (field) =>
+                  field.key == 'form:dataTableQuestionario:1:multiplaEscolha',
+            )
+            .map((field) => field.value),
+        ['fixture-check-a', 'fixture-check-b'],
+      );
+      expect(
+        sent.any(
+          (field) =>
+              field.key == 'form:dataTableQuestionario:2:respostaTextual' &&
+              field.value == 'Synthetic text answer',
+        ),
+        isTrue,
+      );
+      expect(
+        sent.any(
+          (field) =>
+              field.key == 'form:enviarRespostas' && field.value == 'Enviar',
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+      'blocks an attempt with unanswered questions before any POST',
+      () async {
+        final attempt = await loadAttempt();
+        fake.log.clear();
+
+        await expectLater(
+          api.submitQuiz(attempt, const []),
+          throwsA(isA<ClassicException>()),
+        );
+        expect(
+          fake.log.where(
+            (entry) => entry.contains('formResponderQuestionario.jsf'),
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test('blocks sending a question type the app cannot answer', () async {
+      final attempt = QuizAttempt(
+        title: 'Synthetic Quiz',
+        questions: [
+          QuizQuestion(
+            key: 'unsupported',
+            number: 1,
+            statement: 'Synthetic unsupported question',
+            content: [],
+            kind: QuizQuestionKind.unsupported,
+            fieldName: '',
+          ),
+        ],
+        submitAction: Uri.parse(
+          'https://sigaa.ifsc.edu.br/sigaa/ava/QuestionarioTurma/'
+          'formResponderQuestionario.jsf',
+        ),
+        baseFields: {},
+        submitField: 'form:enviarRespostas',
+        submitValue: 'Enviar',
+      );
+      await expectLater(
+        api.submitQuiz(attempt, const []),
+        throwsA(isA<ClassicException>()),
+      );
+      expect(fake.log, isEmpty);
+    });
+
+    test(
+      'reads a submitted result without touching the answering form',
+      () async {
+        final quiz = fixtureQuiz(respond: false);
+        fake.onPost(
+          quiz.viewAnswersForm!.action.path,
+          fixture('quiz_result.html'),
+        );
+
+        final result = await api.quizResult(quiz);
+
+        expect(result.scoreText, '100%');
+        expect(fake.log, ['POST ${quiz.viewAnswersForm!.action.path}']);
+      },
+    );
+
+    test('rejects quiz images hosted outside SIGAA', () async {
+      await expectLater(
+        api.quizImage(Uri.parse('https://example.com/image.png')),
+        throwsA(isA<ClassicException>()),
+      );
+      expect(fake.log, isEmpty);
+    });
+  });
 }

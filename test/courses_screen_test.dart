@@ -183,9 +183,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Tarefas and Questionários tabs list statuses, view-only', (
-    tester,
-  ) async {
+  testWidgets('Tarefas and Questionários tabs list statuses', (tester) async {
     final fake = FakeClassicSource()
       ..onGet(ClassicApi.portalPath, fixture('portal.html'))
       ..onPost(

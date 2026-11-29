@@ -6,5 +6,6 @@ library;
 
 export 'core/models/classic.dart';
 export 'core/models/grades.dart';
+export 'core/models/quiz.dart';
 export 'core/models/schedule.dart';
 export 'core/models/user.dart';

@@ -509,6 +509,32 @@ void main() {
       );
     });
 
+    test('a delivered task is kept when the empty send cell is omitted', () {
+      final doc = parseDocument('''
+        <form id="f" action="/sigaa/ava/TarefaTurma/listar.jsf" method="post">
+          <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="v"/>
+        </form>
+        <table class="listing">
+          <tr class="even">
+            <td></td><td>Synthetic delivered task</td>
+            <td>01/01/2000 08:00 ~ 02/01/2000 23:59</td>
+            <td>Sim</td><td>10</td>
+            <td><a href="#" onclick="jsfcljs(document.getElementById('f'),{'f:view':'f:view','id':'1'},'')">Visualizar</a></td>
+          </tr>
+          <tr class="even"><td>Description</td></tr>
+        </table>
+      ''');
+
+      final tasks = parseTasks(doc, origin);
+
+      expect(tasks, hasLength(1));
+      expect(tasks.single.title, 'Synthetic delivered task');
+      expect(tasks.single.submitted, isTrue);
+      expect(tasks.single.canSubmit, isFalse);
+      expect(tasks.single.status, TaskStatus.delivered);
+      expect(tasks.single.viewSubmissionForm, isNotNull);
+    });
+
     test('no listing, and a lone trailing row, yield nothing', () {
       expect(
         parseTasks(
@@ -548,10 +574,108 @@ void main() {
       );
     });
 
+    test('an answered quiz is kept when the empty send cell is omitted', () {
+      final doc = parseDocument('''
+        <form id="f" action="/sigaa/ava/QuestionarioTurma/listarDiscente.jsf" method="post">
+          <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="v"/>
+        </form>
+        <table class="listing">
+          <tr class="even">
+            <td>Synthetic answered quiz</td>
+            <td>01/01/2000 08:00</td>
+            <td>02/01/2000 23:59</td>
+            <td><a href="#" onclick="jsfcljs(document.getElementById('f'),{'f:view':'f:view','id':'1'},'')">Visualizar resposta submetida</a></td>
+          </tr>
+        </table>
+      ''');
+
+      final quizzes = parseQuizzes(doc, origin);
+
+      expect(quizzes, hasLength(1));
+      expect(quizzes.single.title, 'Synthetic answered quiz');
+      expect(quizzes.single.submitted, isTrue);
+      expect(quizzes.single.canRespond, isFalse);
+      expect(quizzes.single.status, QuizStatus.answered);
+      expect(quizzes.single.viewAnswersForm, isNotNull);
+    });
+
     test('a page without the listing yields nothing', () {
       expect(
         parseQuizzes(parseDocument(fixture('course_base.html')), origin),
         isEmpty,
+      );
+    });
+  });
+
+  group('quiz attempt flow', () {
+    test('instructions expose start/resume, counters and active attempt', () {
+      final intro = parseQuizIntro(
+        parseDocument(fixture('quiz_intro.html')),
+        origin,
+      );
+
+      expect(intro.title, 'Synthetic Quiz');
+      expect(intro.hasActiveAttempt, isTrue);
+      expect(intro.remainingAttempts, 1);
+      expect(intro.windowText, contains('finaliza em 29/11/2026 às 23h59'));
+      expect(intro.accessForm, isNotNull);
+      expect(
+        intro.accessForm!.fields['introForm:acessar'],
+        'Acessar Questionário',
+      );
+      expect(intro.resultForm, isNotNull);
+      expect(
+        intro.resultForm!.fields['introForm:resultado'],
+        'Visualizar Resultado',
+      );
+    });
+
+    test('answering page keeps question order out of answer identity', () {
+      final attempt = parseQuizAttempt(
+        parseDocument(fixture('quiz_attempt.html')),
+        origin,
+      );
+
+      // Nested option-table rows must not become phantom questions.
+      expect(attempt.questions, hasLength(3));
+      expect(attempt.title, 'Synthetic Quiz');
+      expect(attempt.submitField, 'form:enviarRespostas');
+      expect(attempt.submitValue, 'Enviar');
+      expect(attempt.remainingSeconds, 3600 + 58 * 60 + 15);
+
+      final single = attempt.questions[0];
+      expect(single.kind, QuizQuestionKind.singleChoice);
+      expect(single.options.map((o) => o.label), [
+        'Synthetic option A',
+        'Synthetic option B',
+      ]);
+      expect(single.key, 'options:fixture-option-a|fixture-option-b');
+      expect(
+        single.content.whereType<QuizImageBlock>().single.uri.path,
+        '/shared/verImagem',
+      );
+
+      expect(attempt.questions[1].kind, QuizQuestionKind.multipleChoice);
+      expect(attempt.questions[2].kind, QuizQuestionKind.text);
+      expect(attempt.hasUnsupportedQuestions, isFalse);
+    });
+
+    test('result page reads the three summary fields', () {
+      final result = parseQuizResult(
+        parseDocument(fixture('quiz_result.html')),
+      );
+
+      expect(result.title, 'Synthetic Quiz');
+      expect(result.fields, hasLength(3));
+      expect(result.scoreText, '100%');
+      expect(result.feedbackText, contains('Synthetic feedback'));
+      expect(result.sentAtText, '29/11/2026 às 13:58');
+    });
+
+    test('a page without a question table is rejected', () {
+      expect(
+        () => parseQuizAttempt(parseDocument(fixture('quizzes.html')), origin),
+        throwsA(isA<ClassicFormatException>()),
       );
     });
   });
