@@ -1137,6 +1137,180 @@ abstract class AppLocalizations {
   /// **'Nenhum questionário nesta turma.'**
   String get quizzesEmpty;
 
+  /// No description provided for @quizStartAttempt.
+  ///
+  /// In pt, this message translates to:
+  /// **'Iniciar tentativa'**
+  String get quizStartAttempt;
+
+  /// No description provided for @quizResumeAttempt.
+  ///
+  /// In pt, this message translates to:
+  /// **'Continuar tentativa'**
+  String get quizResumeAttempt;
+
+  /// No description provided for @quizViewResult.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ver resposta submetida'**
+  String get quizViewResult;
+
+  /// No description provided for @quizActiveAttempt.
+  ///
+  /// In pt, this message translates to:
+  /// **'Você iniciou esta tentativa, mas ainda não a enviou. É possível continuá-la enquanto houver tempo.'**
+  String get quizActiveAttempt;
+
+  /// No description provided for @quizInstructions.
+  ///
+  /// In pt, this message translates to:
+  /// **'Instruções'**
+  String get quizInstructions;
+
+  /// No description provided for @quizDisclosureTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Antes de começar'**
+  String get quizDisclosureTitle;
+
+  /// No description provided for @quizDisclosureBody.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ao iniciar o questionário, uma tentativa é contabilizada no SIGAA imediatamente. Se a conexão cair, você poderá continuar a mesma tentativa enquanto houver tempo.\n\nO aplicativo não se responsabiliza por falhas, respostas incorretas, tentativas perdidas ou qualquer outro problema decorrente de responder ou enviar o questionário pelo aplicativo. Ao continuar, você declara estar ciente e aceita esse risco.'**
+  String get quizDisclosureBody;
+
+  /// No description provided for @quizDisclosureAccept.
+  ///
+  /// In pt, this message translates to:
+  /// **'Entendo e aceito'**
+  String get quizDisclosureAccept;
+
+  /// No description provided for @quizCancel.
+  ///
+  /// In pt, this message translates to:
+  /// **'Cancelar'**
+  String get quizCancel;
+
+  /// No description provided for @quizQuestionProgress.
+  ///
+  /// In pt, this message translates to:
+  /// **'{answered} de {total} respondidas'**
+  String quizQuestionProgress(int answered, int total);
+
+  /// No description provided for @quizUnsupportedQuestion.
+  ///
+  /// In pt, this message translates to:
+  /// **'Este tipo de questão não pode ser respondido pelo aplicativo.'**
+  String get quizUnsupportedQuestion;
+
+  /// No description provided for @quizAnswerTextHint.
+  ///
+  /// In pt, this message translates to:
+  /// **'Digite sua resposta'**
+  String get quizAnswerTextHint;
+
+  /// No description provided for @quizAnswerRequired.
+  ///
+  /// In pt, this message translates to:
+  /// **'Responda todas as questões antes de enviar.'**
+  String get quizAnswerRequired;
+
+  /// No description provided for @quizSubmitBlockedUnsupported.
+  ///
+  /// In pt, this message translates to:
+  /// **'O envio está desativado porque o questionário tem um tipo de questão que o aplicativo não consegue responder.'**
+  String get quizSubmitBlockedUnsupported;
+
+  /// No description provided for @quizSubmit.
+  ///
+  /// In pt, this message translates to:
+  /// **'Enviar respostas'**
+  String get quizSubmit;
+
+  /// No description provided for @quizSubmitting.
+  ///
+  /// In pt, this message translates to:
+  /// **'Enviando…'**
+  String get quizSubmitting;
+
+  /// No description provided for @quizConfirmTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Enviar questionário?'**
+  String get quizConfirmTitle;
+
+  /// No description provided for @quizConfirmBody.
+  ///
+  /// In pt, this message translates to:
+  /// **'Você respondeu {answered} de {total} questões. O envio é definitivo e consome esta tentativa. Continuar?'**
+  String quizConfirmBody(int answered, int total);
+
+  /// No description provided for @quizConfirmSend.
+  ///
+  /// In pt, this message translates to:
+  /// **'Enviar'**
+  String get quizConfirmSend;
+
+  /// No description provided for @quizSubmitError.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível confirmar o envio. Confira no SIGAA antes de tentar novamente.'**
+  String get quizSubmitError;
+
+  /// No description provided for @quizSentNotice.
+  ///
+  /// In pt, this message translates to:
+  /// **'O SIGAA aceitou o envio.'**
+  String get quizSentNotice;
+
+  /// No description provided for @quizResultTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Resultado enviado'**
+  String get quizResultTitle;
+
+  /// No description provided for @quizResultEmpty.
+  ///
+  /// In pt, this message translates to:
+  /// **'O SIGAA não forneceu um resumo do resultado.'**
+  String get quizResultEmpty;
+
+  /// No description provided for @quizResultScore.
+  ///
+  /// In pt, this message translates to:
+  /// **'Acerto'**
+  String get quizResultScore;
+
+  /// No description provided for @quizResultFeedback.
+  ///
+  /// In pt, this message translates to:
+  /// **'Feedback geral'**
+  String get quizResultFeedback;
+
+  /// No description provided for @quizResultSentAt.
+  ///
+  /// In pt, this message translates to:
+  /// **'Horário de envio'**
+  String get quizResultSentAt;
+
+  /// No description provided for @quizLoadIntro.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abrindo questionário…'**
+  String get quizLoadIntro;
+
+  /// No description provided for @quizLoadAttempt.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abrindo tentativa…'**
+  String get quizLoadAttempt;
+
+  /// No description provided for @quizAttemptTimerMissing.
+  ///
+  /// In pt, this message translates to:
+  /// **'O SIGAA não informou o tempo restante.'**
+  String get quizAttemptTimerMissing;
+
   /// No description provided for @statusDelivered.
   ///
   /// In pt, this message translates to:

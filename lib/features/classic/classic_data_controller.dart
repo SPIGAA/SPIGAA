@@ -305,14 +305,25 @@ class ClassicDataController extends ChangeNotifier
   }
 
   @override
-  Future<String> post(Uri action, Map<String, String> fields) async {
+  Future<String> post(Uri action, Map<String, String> fields) =>
+      postFields(action, fields.entries.toList(growable: false));
+
+  @override
+  Future<String> postFields(
+    Uri action,
+    List<MapEntry<String, String>> fields,
+  ) async {
     // POSTs are navigations, not views: never cached (each JSF POST returns
-    // the next state of the flow).
+    // the next state of the flow). Pairs (not a map) so repeated checkbox
+    // names survive.
+    final pairs = [
+      for (final field in fields) [field.key, field.value],
+    ];
     return _request(
       'fetch(${jsonEncode(action.toString())}, {method: "POST",'
       ' credentials: "include",'
       ' headers: {"Content-Type": "application/x-www-form-urlencoded"},'
-      ' body: new URLSearchParams(${jsonEncode(fields)}).toString()})'
+      ' body: new URLSearchParams(${jsonEncode(pairs)}).toString()})'
       '.then(function(r){ return r.text(); })',
       label: 'POST ${redactLogPath(action.path)}',
     );

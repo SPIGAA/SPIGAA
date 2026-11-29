@@ -6,11 +6,14 @@ import '../../data/classic/classic.dart';
 import '../../models.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
+import 'quiz_intro_screen.dart';
+import 'quiz_result_screen.dart';
 import 'quiz_tile.dart';
 
-/// Quiz tab (source label: "Questionários"): a status list, **view-only** (plan
-/// M6): rows carry no tap action, nothing is ever answered from the app;
-/// answering happens on the website itself.
+/// Quiz tab (source label: "Questionários"). Rows with attempts left open the
+/// answering flow on tap, even after a previous submission; rows with no
+/// attempts left open the read-only summary. Starting/sending always require
+/// the user's explicit confirmation.
 class QuizzesTab extends StatefulWidget {
   const QuizzesTab({super.key, required this.api, required this.base});
 
@@ -47,6 +50,36 @@ class _QuizzesTabState extends State<QuizzesTab>
     }
   }
 
+  Future<void> _openQuiz(Quiz quiz) async {
+    if (quiz.canRespond && quiz.openAnswersForm != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => QuizIntroScreen(api: widget.api, quiz: quiz),
+        ),
+      );
+    } else if (quiz.submitted && quiz.viewAnswersForm != null) {
+      await _openResult(quiz);
+      return;
+    } else {
+      return;
+    }
+    if (mounted) _load();
+  }
+
+  Future<void> _openResult(Quiz quiz) async {
+    final form = quiz.viewAnswersForm;
+    if (form == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => QuizResultScreen(
+          title: quiz.title,
+          load: () => widget.api.quizResultFromForm(form),
+        ),
+      ),
+    );
+    if (mounted) _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -77,10 +110,26 @@ class _QuizzesTabState extends State<QuizzesTab>
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: quizzes.length,
       separatorBuilder: (_, _) => const Divider(height: 8),
-      itemBuilder: (context, index) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: QuizTile(item: quizzes[index]),
-      ),
+      itemBuilder: (context, index) {
+        final quiz = quizzes[index];
+        final hasResult = quiz.submitted && quiz.viewAnswersForm != null;
+        final canAnswer = quiz.canRespond && quiz.openAnswersForm != null;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: QuizTile(
+            item: quiz,
+            onTap: canAnswer
+                ? () => _openQuiz(quiz)
+                : hasResult
+                ? () => _openResult(quiz)
+                : null,
+            onSecondaryAction: hasResult && canAnswer
+                ? () => _openResult(quiz)
+                : null,
+            secondaryLabel: l10n.quizViewResult,
+          ),
+        );
+      },
     );
   }
 }
