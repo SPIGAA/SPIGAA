@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<head><meta charset="utf-8"/><title>SIGAA - Questionário</title></head>
+<body>
+<div style="text-align:center;font-weight:bold;font-size:12pt;margin-bottom:10px;">Synthetic Quiz</div>
+<p>Tempo restante: 01 horas 58 minutos 15 segundos</p>
+<form id="form" name="form" method="post" action="/sigaa/ava/QuestionarioTurma/formResponderQuestionario.jsf" enctype="application/x-www-form-urlencoded">
+  <input type="hidden" name="form" value="form"/>
+  <table id="form:dataTableQuestionario" class="rich-table tabelaQuestionario" width="100%">
+    <tbody id="form:dataTableQuestionario:tb">
+      <tr class="rich-table-row rich-table-firstrow">
+        <td class="rich-table-cell">
+          <span class="pergunta">1. Synthetic single-choice question</span>
+          <span class="descricaoPergunta">
+            <p><img alt="Synthetic diagram" height="99" src="/shared/verImagem?salvar=false&amp;idArquivo=4242&amp;key=synthetic" width="150"/></p>
+            <p>Synthetic prompt for the first question.</p>
+          </span>
+          <div class="rich-panel">
+            <table id="form:dataTableQuestionario:0:unicaEscolha">
+              <tbody>
+                <tr><td>
+                  <input id="q0a" type="radio" name="form:dataTableQuestionario:0:unicaEscolha" value="fixture-option-a"/>
+                  <label for="q0a">Synthetic option A</label>
+                </td></tr>
+                <tr><td>
+                  <input id="q0b" type="radio" name="form:dataTableQuestionario:0:unicaEscolha" value="fixture-option-b"/>
+                  <label for="q0b">Synthetic option B</label>
+                </td></tr>
+              </tbody>
+            </table>
+          </div>
+        </td>
+      </tr>
+      <tr class="rich-table-row">
+        <td class="rich-table-cell">
+          <span class="pergunta">2. Synthetic multiple-choice question</span>
+          <span class="descricaoPergunta"><p>Select every synthetic statement that applies.</p></span>
+          <table id="form:dataTableQuestionario:1:multiplaEscolha">
+            <tbody>
+              <tr><td>
+                <input id="q1a" type="checkbox" name="form:dataTableQuestionario:1:multiplaEscolha" value="fixture-check-a"/>
+                <label for="q1a">Synthetic statement A</label>
+              </td></tr>
+              <tr><td>
+                <input id="q1b" type="checkbox" name="form:dataTableQuestionario:1:multiplaEscolha" value="fixture-check-b"/>
+                <label for="q1b">Synthetic statement B</label>
+              </td></tr>
+            </tbody>
+          </table>
+        </td>
+      </tr>
+      <tr class="rich-table-row">
+        <td class="rich-table-cell">
+          <span class="pergunta">3. Synthetic text question</span>
+          <span class="descricaoPergunta"><p>Describe a synthetic result.</p></span>
+          <textarea name="form:dataTableQuestionario:2:respostaTextual" rows="3"></textarea>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <input type="submit" name="form:enviarRespostas" value="Enviar"/>
+  <input type="hidden" name="javax.faces.ViewState" value="j_id9"/>
+</form>
+</body>
+</html>

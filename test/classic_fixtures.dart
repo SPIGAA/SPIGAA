@@ -20,6 +20,10 @@ class FakeClassicSource implements ClassicHtmlSource {
   final _postBytes = <String, List<Uint8List>>{};
   final log = <String>[];
 
+  /// Every POST's fields, in call order (repeated names preserved), for
+  /// asserting exactly what a submission sent.
+  final postFieldsLog = <List<MapEntry<String, String>>>[];
+
   void onGet(String path, String html) =>
       _gets.putIfAbsent(path, () => []).add(html);
 
@@ -53,8 +57,16 @@ class FakeClassicSource implements ClassicHtmlSource {
   }
 
   @override
-  Future<String> post(Uri action, Map<String, String> fields) async {
+  Future<String> post(Uri action, Map<String, String> fields) =>
+      postFields(action, fields.entries.toList(growable: false));
+
+  @override
+  Future<String> postFields(
+    Uri action,
+    List<MapEntry<String, String>> fields,
+  ) async {
     log.add('POST ${action.path}');
+    postFieldsLog.add(List.of(fields));
     return _next(_posts, action.path);
   }
 

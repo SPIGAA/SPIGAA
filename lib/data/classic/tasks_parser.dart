@@ -32,15 +32,32 @@ List<Task> parseTasks(Document doc, Uri origin, {DateTime? now}) {
     // malformed pair are skipped instead of failing the whole box.
     for (var i = 0; i + 1 < rows.length; i += 2) {
       final cells = rows[i].querySelectorAll('td');
-      if (cells.length < 7) continue;
+      if (cells.length < 5) continue;
       final title = cellText(cells[1]);
       if (title.isEmpty) continue;
 
       final dateText = cellText(cells[2]);
       final dates = parseBrazilianDates(dateText, max: 2);
       final gradeText = cellText(cells[3]);
-      final submitted = cells[6].querySelector('a[onclick]') != null;
-      final canSubmit = cells[5].querySelector('a[onclick]') != null;
+
+      // The full layout has send at cell 5 and view at cell 6. Delivered
+      // tasks may arrive without the empty send cell, so fall back to the
+      // last command and classify it by its onclick text.
+      final fifthAction = _linkAt(cells, 5);
+      final Element? deliverLink;
+      final Element? viewLink;
+      if (cells.length >= 7) {
+        deliverLink = fifthAction;
+        viewLink = _linkAt(cells, 6);
+      } else if (fifthAction != null && _isSendCommand(fifthAction)) {
+        deliverLink = fifthAction;
+        viewLink = null;
+      } else {
+        deliverLink = null;
+        viewLink = fifthAction ?? _linkAt(cells, 4);
+      }
+      final submitted = viewLink != null;
+      final canSubmit = deliverLink != null;
       final start = dates.isNotEmpty ? dates.first : null;
       final end = dates.length > 1 ? dates[1] : null;
 
@@ -68,8 +85,8 @@ List<Task> parseTasks(Document doc, Uri origin, {DateTime? now}) {
             start: start,
             now: referenceTime,
           ),
-          viewSubmissionForm: _formOrNull(doc, rows[i], 6, origin),
-          openSubmissionForm: _formOrNull(doc, rows[i], 5, origin),
+          viewSubmissionForm: _formFromLink(doc, viewLink, origin),
+          openSubmissionForm: _formFromLink(doc, deliverLink, origin),
         ),
       );
     }
@@ -102,15 +119,25 @@ bool _isGroupTask(Element table) {
   );
 }
 
-/// Best-effort extraction of the row's command link in [celula]: the
-/// button's *presence* already drove the status, so a parse hiccup only
-/// costs the M6b affordance, never the row.
-JsfForm? _formOrNull(Document doc, Element row, int cellIndex, Uri origin) {
-  final cells = row.querySelectorAll('td');
-  if (cells.length <= cellIndex) return null;
-  final onclick = cells[cellIndex]
-      .querySelector('a[onclick]')
-      ?.attributes['onclick'];
+Element? _linkAt(List<Element> cells, int index) =>
+    cells.length > index ? cells[index].querySelector('a[onclick]') : null;
+
+/// A command that sends work, as opposed to a read-only view link.
+bool _isSendCommand(Element link) {
+  final value = '${link.attributes['onclick'] ?? ''} ${cellText(link)}'
+      .toLowerCase();
+  final id = link.attributes['id']?.toLowerCase() ?? '';
+  if (id.contains('enviar') || id.contains('entregar')) return true;
+  if (id.contains('visualizar') || id.contains('submissao')) return false;
+  return value.contains('entregar') ||
+      value.contains('enviar') ||
+      value.contains('responder');
+}
+
+/// Best-effort extraction of a row command. A parse hiccup only costs the
+/// affordance, never the row.
+JsfForm? _formFromLink(Document doc, Element? link, Uri origin) {
+  final onclick = link?.attributes['onclick'];
   if (onclick == null) return null;
   try {
     return parseCommandLink(doc, onclick, origin);
