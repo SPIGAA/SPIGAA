@@ -1,3 +1,4 @@
+
 name: Build App
 
 on:
@@ -56,13 +57,13 @@ jobs:
           haskell: true
           swap-storage: true
           large-packages: true
-            
+
       - name: Show free space
         run: df -h /
-    
+
       - name: Check out repository
         uses: actions/checkout@v6
-        
+
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -160,7 +161,8 @@ jobs:
           sudo mkswap /swapfile
           sudo swapon /swapfile
           free -h
-    
+          swapon --show
+
       - name: Check out repository
         uses: actions/checkout@v6
 
@@ -211,6 +213,16 @@ jobs:
             ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
           fi
 
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
       - name: Build Android release APK
         run: |
           (
@@ -226,19 +238,6 @@ jobs:
           trap 'kill "$MON" 2>/dev/null || true' EXIT
 
           flutter build apk --release
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build Android release APK
-        run: flutter build apk --release
 
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk student-portal-android.apk
