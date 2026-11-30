@@ -211,6 +211,22 @@ jobs:
             ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
           fi
 
+      - name: Build Android release APK
+        run: |
+          (
+            while true; do
+              echo "=== $(date +%T) ==="
+              free -h
+              echo "--- Swap ---"
+              swapon --show
+              sleep 15
+            done
+          ) &
+          MON=$!
+          trap 'kill "$MON" 2>/dev/null || true' EXIT
+
+          flutter build apk --release
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
