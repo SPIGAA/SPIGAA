@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -48,7 +48,7 @@ jobs:
     needs: analyze-and-test
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Linux build dependencies
         run: |
@@ -81,16 +81,16 @@ jobs:
         run: tar -czf student-portal-linux-x64.tar.gz -C build/linux/x64/release bundle
 
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: student-portal-linux-x64
           path: student-portal-linux-x64.tar.gz
+          archive: false
           retention-days: 14
           if-no-files-found: error
 
   windows:
     name: Windows (x64)
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 30
     needs: analyze-and-test
     defaults:
@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -117,9 +117,9 @@ jobs:
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath student-portal-windows-x64.zip
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: student-portal-windows-x64
           path: student-portal-windows-x64.zip
+          archive: false
           retention-days: 14
           if-no-files-found: error
