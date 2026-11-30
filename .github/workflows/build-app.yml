@@ -54,10 +54,9 @@ jobs:
           tool-cache: false
           dotnet: true
           haskell: true
-          docker-images: true
           swap-storage: true
-          large-packages: false
-      
+          large-packages: true
+            
       - name: Show free space
         run: df -h /
     
@@ -151,9 +150,16 @@ jobs:
           tool-cache: false
           dotnet: true
           haskell: true
-          docker-images: true
           swap-storage: true
-          large-packages: false
+          large-packages: true
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
     
       - name: Check out repository
         uses: actions/checkout@v6
@@ -164,6 +170,14 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+
+      - name: Limit Gradle memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' \
+            'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            'kotlin.daemon.jvmargs=-Xmx1536m' \
+            'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
 
       - name: Configure Android signing
         shell: bash
