@@ -47,9 +47,23 @@ jobs:
     timeout-minutes: 30
     needs: analyze-and-test
     steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: true
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          docker-images: true
+          swap-storage: true
+          large-packages: false
+      
+      - name: Show free space
+        run: df -h /
+    
       - name: Check out repository
         uses: actions/checkout@v6
-
+        
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -130,6 +144,17 @@ jobs:
     timeout-minutes: 30
     needs: analyze-and-test
     steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: false
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          docker-images: true
+          swap-storage: true
+          large-packages: false
+    
       - name: Check out repository
         uses: actions/checkout@v6
 
