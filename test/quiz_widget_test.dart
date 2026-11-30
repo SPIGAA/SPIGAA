@@ -242,6 +242,70 @@ void main() {
     );
   });
 
+  testWidgets('an unconfirmed submission cannot be sent twice', (tester) async {
+    final fake = FakeClassicSource();
+    final api = ClassicApi(fake);
+    final intro = fixtureIntro(api);
+    final submitPath =
+        '/sigaa/ava/QuestionarioTurma/formResponderQuestionario.jsf';
+    fake
+      ..onPost(intro.accessForm!.action.path, fixture('quiz_attempt.html'))
+      // SIGAA did not confirm: the question page came back again. The send may
+      // still have been recorded, so the UI must not offer another POST.
+      ..onPost(submitPath, fixture('quiz_attempt.html'));
+    _serveQuizImage(fake);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('pt'),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: QuizAttemptScreen(
+          api: api,
+          intro: intro,
+          title: 'Synthetic Quiz',
+        ),
+      ),
+    );
+    Future<void> frames() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await frames();
+    await tester.ensureVisible(find.text('Synthetic option A'));
+    await tester.tap(find.text('Synthetic option A'));
+    await frames();
+    await tester.ensureVisible(find.text('Synthetic statement A'));
+    await tester.tap(find.text('Synthetic statement A'));
+    await frames();
+    await tester.ensureVisible(find.text('Synthetic statement B'));
+    await tester.tap(find.text('Synthetic statement B'));
+    await frames();
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await frames();
+    await tester.enterText(find.byType(TextField), 'Synthetic answer');
+    await frames();
+
+    final sendButton = find.widgetWithText(FilledButton, 'Enviar respostas');
+    await tester.tap(sendButton);
+    await frames();
+    await tester.tap(find.widgetWithText(FilledButton, 'Enviar'));
+    await frames();
+
+    int submitPosts() =>
+        fake.log.where((entry) => entry == 'POST $submitPath').length;
+    expect(submitPosts(), 1);
+    expect(
+      tester.widget<FilledButton>(sendButton).onPressed,
+      isNull,
+      reason: 'an in-doubt submit must not be offered again',
+    );
+  });
+
   testWidgets('an answered row still opens answering while attempts remain', (
     tester,
   ) async {

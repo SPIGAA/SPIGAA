@@ -228,6 +228,7 @@ void main() {
         final doc = await api.openCourseSection(fixtureCourseSectionId());
         expect(courseCodeLine(doc), isNotEmpty);
         expect(fake.log, [
+          'GET ${ClassicApi.coursesPath}',
           'GET ${ClassicApi.portalPath}',
           'POST /sigaa/portais/discente/discente.jsf',
         ]);
@@ -267,9 +268,9 @@ void main() {
 
         expect(courseCodeLine(doc), isNotEmpty);
         expect(fake.log, [
+          'GET ${ClassicApi.coursesPath}',
           'GET ${ClassicApi.portalPath}',
           'POST /sigaa/portais/discente/discente.jsf',
-          'GET ${ClassicApi.coursesPath}',
           'POST /sigaa/portais/discente/turmas.jsf',
         ]);
       },
@@ -399,6 +400,42 @@ void main() {
         expect(fake.log, isEmpty);
       },
     );
+
+    test('submitTask refuses an unconfirmed delivery response', () async {
+      const deliveryForm = '''
+<html><body>
+<form enctype="multipart/form-data" action="/enviar.jsf">
+<input type="hidden" name="javax.faces.ViewState" value="state"/>
+<input type="file" name="form:arquivo"/>
+<textarea name="form:comentarios"></textarea>
+<input id="idEnviar" type="submit" name="form:enviar" value="Enviar"/>
+</form>
+</body></html>
+''';
+      final tasks = parseTasks(
+        parseDocument(fixture('tasks.html')),
+        Uri.parse('https://sigaa.ifsc.edu.br'),
+      );
+      final pending = tasks.firstWhere((task) => task.openSubmissionForm != null);
+      fake.onPost('/sigaa/ensino/turma/tarefa/consultar_tarefa.jsf', deliveryForm);
+      // SIGAA answered with the upload form instead of a receipt: the POST may
+      // have been recorded, so the API must not treat it as a retryable miss.
+      fake.onPost('/enviar.jsf', deliveryForm);
+
+      await expectLater(
+        api.submitTask(
+          pending,
+          fileName: 'answer.txt',
+          fileBytes: Uint8List.fromList([1, 2, 3]),
+          comments: '',
+        ),
+        throwsA(isA<ClassicException>()),
+      );
+      expect(
+        fake.log.where((entry) => entry == 'POST_MULTIPART /enviar.jsf'),
+        hasLength(1),
+      );
+    });
 
     test(
       'a course section without the menu entry is empty, not an error',

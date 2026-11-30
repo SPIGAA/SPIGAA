@@ -10,16 +10,17 @@ void main() {
   testWidgets('shows the frequency summary and attendance records', (
     tester,
   ) async {
-    final source = FakeClassicSource()
-      ..onPost(
-        '/sigaa/ensino/turma/consultar_turma.jsf',
-        fixture('frequency.html'),
-      );
+    final absenceList = parseAbsences(
+      parseDocument(fixture('frequency.html')),
+    );
+    expect(absenceList, isNotNull);
     await pumpLocalized(
       tester,
       FrequencyTab(
-        api: ClassicApi(source),
-        base: parseDocument(fixture('course_base.html')),
+        data: absenceList,
+        unavailable: false,
+        error: null,
+        onRetry: () {},
       ),
     );
 

@@ -6,11 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../app/l10n.dart';
-import '../../data/classic/classic_api.dart';
+import '../../data/classic/classic.dart';
 import '../../models.dart';
 
-/// Local-only preview of the task delivery UI. It lets a student choose a
-/// file, but deliberately has no upload or submit handler.
+/// Task delivery UI. The student picks a file and confirms the send; while
+/// the form is open, background navigation is suppressed so SIGAA stays on
+/// the delivery page.
 class TaskDeliveryScreen extends StatefulWidget {
   const TaskDeliveryScreen({super.key, required this.task, required this.api});
 
@@ -46,10 +47,27 @@ class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
   _SelectedTaskFile? _file;
   bool _picking = false;
   bool _submitting = false;
+
+  /// Once a multipart send was attempted, its outcome may be unknown (the
+  /// POST can reach SIGAA even when the response is lost). A second tap could
+  /// deliver the file twice, so this screen never offers another send.
+  bool _submitInDoubt = false;
   final _commentController = TextEditingController();
+  ClassicBackgroundGuard? _backgroundGuard;
+
+  @override
+  void initState() {
+    super.initState();
+    _backgroundGuard = widget.api.coordinator.suppressBackground(
+      'task delivery',
+      blockNormal: true,
+    );
+    widget.api.coordinator.cancelPendingNonInteractive();
+  }
 
   @override
   void dispose() {
+    _backgroundGuard?.release();
     _commentController.dispose();
     super.dispose();
   }
@@ -200,11 +218,23 @@ class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
       return;
     }
     setState(() => _submitting = true);
+
+    // Local validation happens before any POST, so a failure here is safe to
+    // retry after the user picks another file.
+    late final Uint8List bytes;
     try {
-      final bytes = await File(file.path!).readAsBytes();
+      bytes = await File(file.path!).readAsBytes();
       if (bytes.length > _maxFileSizeBytes) {
         throw const _TaskFileTooLargeException();
       }
+    } catch (error) {
+      if (!mounted) return;
+      _showSubmitError(error);
+      setState(() => _submitting = false);
+      return;
+    }
+
+    try {
       await widget.api.submitTask(
         widget.task,
         fileName: file.name,
@@ -217,16 +247,24 @@ class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
         ..showSnackBar(SnackBar(content: Text(context.l10n.taskSubmitSuccess)));
       Navigator.of(context).pop();
     } catch (error) {
+      // The POST may already have reached SIGAA. Never send it a second time
+      // from this screen; the user must reopen the task to re-establish state.
+      _submitInDoubt = true;
       if (!mounted) return;
-      final message = error is _TaskFileTooLargeException
-          ? context.l10n.taskFileTooLarge
-          : context.l10n.taskSubmitError;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
+      _showSubmitError(error);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  void _showSubmitError(Object error) {
+    if (!mounted) return;
+    final message = error is _TaskFileTooLargeException
+        ? context.l10n.taskFileTooLarge
+        : context.l10n.taskSubmitError;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _showPickerError([Object? error]) {
@@ -350,7 +388,9 @@ class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
           ),
           const SizedBox(height: 16),
           FilledButton.icon(
-            onPressed: _picking || _submitting || file == null ? null : _submit,
+            onPressed: _picking || _submitting || _submitInDoubt || file == null
+                ? null
+                : _submit,
             icon: _submitting
                 ? const SizedBox(
                     width: 18,

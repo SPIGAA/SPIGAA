@@ -1,75 +1,45 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
-import '../../data/classic/classic.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 
 /// Read-only attendance and absence totals from the classic SIGAA.
-class FrequencyTab extends StatefulWidget {
-  const FrequencyTab({super.key, required this.api, required this.base});
+///
+/// Data is loaded by the class-detail screen inside a single session lease.
+class FrequencyTab extends StatelessWidget {
+  const FrequencyTab({
+    super.key,
+    required this.data,
+    required this.unavailable,
+    required this.error,
+    required this.onRetry,
+  });
 
-  final ClassicApi api;
-  final Document base;
-
-  @override
-  State<FrequencyTab> createState() => _FrequencyTabState();
-}
-
-class _FrequencyTabState extends State<FrequencyTab>
-    with AutomaticKeepAliveClientMixin {
-  AbsenceList? _frequency;
-  Object? _error;
-  bool _unavailable = false;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _error = null;
-      _unavailable = false;
-    });
-    try {
-      final frequency = await widget.api.absences(widget.base);
-      if (!mounted) return;
-      setState(() {
-        _frequency = frequency;
-        _unavailable = frequency == null;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error);
-    }
-  }
+  final AbsenceList? data;
+  final bool unavailable;
+  final Object? error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final error = _error;
+    final error = this.error;
     if (error != null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
           const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          FilledButton.tonal(onPressed: onRetry, child: Text(l10n.retryButton)),
         ],
       );
     }
 
-    final frequency = _frequency;
-    if (_unavailable) {
+    final frequency = data;
+    if (unavailable) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [EmptyStateCard(l10n.frequencyUnavailable)],

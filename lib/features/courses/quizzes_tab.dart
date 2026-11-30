@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
@@ -14,89 +13,71 @@ import 'quiz_tile.dart';
 /// answering flow on tap, even after a previous submission; rows with no
 /// attempts left open the read-only summary. Starting/sending always require
 /// the user's explicit confirmation.
-class QuizzesTab extends StatefulWidget {
-  const QuizzesTab({super.key, required this.api, required this.base});
+///
+/// Data is loaded by the class-detail screen inside a single session lease.
+class QuizzesTab extends StatelessWidget {
+  const QuizzesTab({
+    super.key,
+    required this.api,
+    required this.data,
+    required this.error,
+    required this.onRetry,
+  });
 
   final ClassicApi api;
-  final Document base;
+  final List<Quiz>? data;
+  final Object? error;
 
-  @override
-  State<QuizzesTab> createState() => _QuizzesTabState();
-}
+  /// Reloads this tab after a quiz flow changes the server-side state.
+  final VoidCallback onRetry;
 
-class _QuizzesTabState extends State<QuizzesTab>
-    with AutomaticKeepAliveClientMixin {
-  List<Quiz>? _questionarios;
-  Object? _error;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final quizzes = await widget.api.quizzes(widget.base);
-      if (!mounted) return;
-      setState(() => _questionarios = quizzes);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
-  }
-
-  Future<void> _openQuiz(Quiz quiz) async {
+  Future<void> _openQuiz(BuildContext context, Quiz quiz) async {
     if (quiz.canRespond && quiz.openAnswersForm != null) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => QuizIntroScreen(api: widget.api, quiz: quiz),
+          builder: (_) => QuizIntroScreen(api: api, quiz: quiz),
         ),
       );
     } else if (quiz.submitted && quiz.viewAnswersForm != null) {
-      await _openResult(quiz);
+      await _openResult(context, quiz);
       return;
     } else {
       return;
     }
-    if (mounted) _load();
+    onRetry();
   }
 
-  Future<void> _openResult(Quiz quiz) async {
+  Future<void> _openResult(BuildContext context, Quiz quiz) async {
     final form = quiz.viewAnswersForm;
     if (form == null) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => QuizResultScreen(
           title: quiz.title,
-          load: () => widget.api.quizResultFromForm(form),
+          coordinator: api.coordinator,
+          load: () => api.quizResultFromForm(form),
         ),
       ),
     );
-    if (mounted) _load();
+    onRetry();
   }
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final l10n = context.l10n;
 
-    final error = _error;
+    final error = this.error;
     if (error != null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
           const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          FilledButton.tonal(onPressed: onRetry, child: Text(l10n.retryButton)),
         ],
       );
     }
-    final quizzes = _questionarios;
+    final quizzes = data;
     if (quizzes == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -119,12 +100,12 @@ class _QuizzesTabState extends State<QuizzesTab>
           child: QuizTile(
             item: quiz,
             onTap: canAnswer
-                ? () => _openQuiz(quiz)
+                ? () => _openQuiz(context, quiz)
                 : hasResult
-                ? () => _openResult(quiz)
+                ? () => _openResult(context, quiz)
                 : null,
             onSecondaryAction: hasResult && canAnswer
-                ? () => _openResult(quiz)
+                ? () => _openResult(context, quiz)
                 : null,
             secondaryLabel: l10n.quizViewResult,
           ),

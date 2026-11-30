@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../core/models/classic.dart';
 import '../../core/models/quiz.dart';
 import '../../data/classic/classic.dart';
 import '../../data/logging.dart';
@@ -16,12 +17,25 @@ class QuizAttemptScreen extends StatefulWidget {
   const QuizAttemptScreen({
     super.key,
     required this.api,
-    required this.intro,
     required this.title,
-  });
+    this.quiz,
+    this.intro,
+    this.attempt,
+  }) : assert(
+          quiz != null || intro != null || attempt != null,
+          'a quiz, intro, or started attempt is required',
+        );
 
   final ClassicApi api;
-  final QuizIntro intro;
+
+  /// Preferred retry source: re-establishes the quiz context in one lease.
+  final Quiz? quiz;
+
+  /// Legacy/offline entry point used by tests and deep links.
+  final QuizIntro? intro;
+
+  /// An attempt already started atomically by the intro screen.
+  final QuizAttempt? attempt;
   final String title;
 
   @override
@@ -34,21 +48,55 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
   bool _loading = true;
   bool _submitting = false;
 
+  /// A failed send may already have reached SIGAA. Retrying blindly could
+  /// submit twice, so the user must reopen the intro to re-establish context.
+  bool _sendInDoubt = false;
+  bool _startInDoubt = false;
+  ClassicBackgroundGuard? _backgroundGuard;
+  ClassicOperationHandle<QuizAttempt>? _loadHandle;
+
   final _answers = <String, QuizAnswer>{};
   final _textControllers = <String, TextEditingController>{};
 
   @override
   void initState() {
     super.initState();
-    _load();
+    // An active attempt must never see SIGAA navigated by queued class or
+    // background work. Only high-priority quiz/submission calls can run.
+    _backgroundGuard = widget.api.coordinator.suppressBackground(
+      'quiz attempt',
+      blockNormal: true,
+    );
+    widget.api.coordinator.cancelPendingNonInteractive();
+    final initial = widget.attempt;
+    if (initial != null) {
+      _prepareAttempt(initial);
+      _attempt = initial;
+      _loading = false;
+    } else {
+      _load();
+    }
   }
 
   @override
   void dispose() {
+    _loadHandle?.cancel();
+    _backgroundGuard?.release();
     for (final controller in _textControllers.values) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  void _prepareAttempt(QuizAttempt attempt) {
+    for (final question in attempt.questions) {
+      if (question.kind == QuizQuestionKind.text) {
+        _textControllers.putIfAbsent(
+          question.fieldName,
+          () => TextEditingController(),
+        );
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -57,21 +105,23 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
       _error = null;
     });
     try {
-      final attempt = await widget.api.startQuizAttempt(widget.intro);
+      final quiz = widget.quiz;
+      _loadHandle = widget.api.coordinator.schedule(
+        quiz != null ? 'quiz atomic start' : 'quiz start attempt',
+        (lease) => quiz != null
+            ? widget.api.startQuizFrom(quiz, lease: lease)
+            : widget.api.startQuizAttempt(widget.intro!, lease: lease),
+        priority: ClassicOperationPriority.high,
+      );
+      final attempt = await _loadHandle!.future;
       if (!mounted) return;
-      for (final question in attempt.questions) {
-        if (question.kind == QuizQuestionKind.text) {
-          _textControllers.putIfAbsent(
-            question.fieldName,
-            () => TextEditingController(),
-          );
-        }
-      }
+      _prepareAttempt(attempt);
       setState(() {
         _attempt = attempt;
         _loading = false;
       });
     } catch (error) {
+      _startInDoubt = true;
       if (!mounted) return;
       setState(() {
         _error = error;
@@ -170,6 +220,7 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
         MaterialPageRoute<void>(
           builder: (_) => QuizResultScreen(
             title: attempt.title.isEmpty ? widget.title : attempt.title,
+            coordinator: widget.api.coordinator,
             result:
                 result ?? QuizResult(title: attempt.title, fields: const []),
             fromSubmission: true,
@@ -177,6 +228,7 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
         ),
       );
     } catch (error) {
+      _sendInDoubt = true;
       if (!mounted) return;
       _showMessage(l10n.quizSubmitError);
       appLog('quiz submit failed: ${error.runtimeType}');
@@ -203,7 +255,8 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
         attempt != null &&
         !attempt.hasUnsupportedQuestions &&
         answered == total &&
-        !_submitting;
+        !_submitting &&
+        !_sendInDoubt;
 
     return Scaffold(
       appBar: AppBar(title: Text(attempt?.title ?? widget.title)),
@@ -225,7 +278,7 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
                 EmptyStateCard(classicErrorText(_error!, l10n)),
                 const SizedBox(height: 16),
                 FilledButton.tonal(
-                  onPressed: _load,
+                  onPressed: _startInDoubt ? null : _load,
                   child: Text(l10n.retryButton),
                 ),
               ],

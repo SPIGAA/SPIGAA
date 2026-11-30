@@ -1,75 +1,46 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
 import '../../models.dart';
-import '../../state/app_state.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 import 'class_news_detail_screen.dart';
 
 /// Class-news tab (source label: "Notícias"); each row opens a fetched detail page
 /// through its own JSF command link.
-class ClassNewsTab extends StatefulWidget {
+///
+/// Data is loaded by the class-detail screen inside a single session lease.
+class ClassNewsTab extends StatelessWidget {
   const ClassNewsTab({
     super.key,
     required this.api,
-    required this.base,
-    required this.state,
+    required this.data,
+    required this.error,
+    required this.onRetry,
   });
 
   final ClassicApi api;
-  final Document base;
-  final AppState state;
-
-  @override
-  State<ClassNewsTab> createState() => _ClassNewsTabState();
-}
-
-class _ClassNewsTabState extends State<ClassNewsTab>
-    with AutomaticKeepAliveClientMixin {
-  List<CourseNews>? _newsItems;
-  Object? _error;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final newsItems = await widget.api.courseNews(widget.base);
-      if (!mounted) return;
-      setState(() => _newsItems = newsItems);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
-  }
+  final List<CourseNews>? data;
+  final Object? error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final l10n = context.l10n;
 
-    final error = _error;
+    final error = this.error;
     if (error != null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
           const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          FilledButton.tonal(onPressed: onRetry, child: Text(l10n.retryButton)),
         ],
       );
     }
-    final newsItems = _newsItems;
+    final newsItems = data;
     if (newsItems == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -92,7 +63,7 @@ class _ClassNewsTabState extends State<ClassNewsTab>
             context,
             MaterialPageRoute(
               builder: (_) =>
-                  ClassNewsDetailScreen(api: widget.api, newsItem: newsItem),
+                  ClassNewsDetailScreen(api: api, newsItem: newsItem),
             ),
           ),
         );

@@ -34,7 +34,7 @@ enum ClassicDataStatus {
 }
 
 class ClassicDataController extends ChangeNotifier
-    implements ClassicHtmlSource {
+    implements ClassicHtmlSource, ClassicSessionHost {
   ClassicDataController({Uri? origin}) : origin = origin ?? _defaultOrigin;
 
   static final Uri _defaultOrigin = Uri.parse('https://sigaa.ifsc.edu.br');
@@ -51,22 +51,78 @@ class ClassicDataController extends ChangeNotifier
   static const Duration _autoRelinkTimeout = Duration(seconds: 45);
   static const Duration _autoRelinkPollInterval = Duration(milliseconds: 400);
 
+  /// Platform calls are bounded independently of the whole-request deadline:
+  /// a hung `evaluateJavascript` must not strand the transport serializer.
+  static const Duration _platformCallTimeout = Duration(seconds: 15);
+  static const Duration _pollTimeout = Duration(seconds: 10);
+
   /// Base64 characters pulled per poll (multiple of 4 so chunks re-join
   /// cleanly); keeps each `evaluateJavascript` round-trip small even for
   /// multi-megabyte attachments.
   static const int _chunkChars = 512 * 1000;
 
-  /// Sentinel protocol shared by the HTML and byte pollers: `@@WAIT@` keeps
-  /// polling, `@@ERR@` carries the in-page error message.
-  static const String _htmlPollJs =
+  /// Each request owns a unique result slot. A late response from a timed-out
+  /// fetch can therefore never be read as the result of a later operation.
+  String _nextRequestKey() => '__sigReq${++_requestSequence}';
+
+  String _htmlStartJs(String expr, String key) =>
       '(function(){'
-      'if (window.__sigE) return "@@ERR@" + window.__sigE;'
-      'if (window.__sigR === null || window.__sigR === undefined)'
-      ' return "@@WAIT@";'
-      'return window.__sigR;'
-      '})()';
+      'window.__sigRequests = window.__sigRequests || {};'
+      'var key = ${jsonEncode(key)};'
+      'window.__sigRequests[key] = {r:null,e:null};'
+      '($expr)'
+      '.then(function(t){var s=window.__sigRequests[key]; if(s) s.r=t;})'
+      '.catch(function(e){var s=window.__sigRequests[key]; if(s) s.e=String(e);});'
+      'return true;})()';
+
+  String _htmlPollJs(String key) =>
+      '(function(){'
+      'var key = ${jsonEncode(key)};'
+      'var s = window.__sigRequests && window.__sigRequests[key];'
+      'if(!s) return "@@ERR@result slot missing";'
+      'if(s.e){var e=s.e; delete window.__sigRequests[key]; return "@@ERR@"+e;}'
+      'if(s.r === null || s.r === undefined) return "@@WAIT@";'
+      'var r=s.r; delete window.__sigRequests[key]; return r;})()';
+
+  String _bytesStartJs(String fetchRequest, String key) =>
+      '(function(){'
+      'window.__sigByteRequests = window.__sigByteRequests || {};'
+      'var key = ${jsonEncode(key)};'
+      'window.__sigByteRequests[key] = {r:null,e:null,off:0};'
+      '$fetchRequest'
+      '.then(function(r){ return r.arrayBuffer(); })'
+      '.then(function(buf){'
+      ' var b = new Uint8Array(buf); var s = "";'
+      ' for (var i = 0; i < b.length; i += 32768)'
+      '  s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));'
+      ' var slot = window.__sigByteRequests[key]; if(slot) slot.r = btoa(s);'
+      '})'
+      '.catch(function(e){var s=window.__sigByteRequests[key]; if(s) s.e=String(e);});'
+      'return true;})()';
+
+  String _bytesPollJs(String key) =>
+      '(function(){'
+      'var key = ${jsonEncode(key)};'
+      'var s = window.__sigByteRequests && window.__sigByteRequests[key];'
+      'if(!s) return "@@ERR@result slot missing";'
+      'if(s.e){var e=s.e; delete window.__sigByteRequests[key]; return "@@ERR@"+e;}'
+      'if(s.r === null || s.r === undefined) return "@@WAIT@";'
+      'var off = s.off;'
+      'var end = Math.min(off + $_chunkChars, s.r.length);'
+      's.off = end;'
+      'var tag = end >= s.r.length ? "@@END@" : "@@CHN@";'
+      'var chunk = s.r.slice(off, end);'
+      'if(tag === "@@END@") delete window.__sigByteRequests[key];'
+      'return tag + "|" + s.r.length + "|" + chunk;})()';
 
   final Uri origin;
+
+  /// Shared by every `ClassicApi` built from this controller. Individual
+  /// fetches are serialized below by [_serializeRequests]; this queue
+  /// serializes complete stateful workflows on top of that.
+  @override
+  final ClassicSessionCoordinator sessionCoordinator =
+      ClassicSessionCoordinator();
 
   WebViewController? _controller;
   ClassicDataStatus status = ClassicDataStatus.idle;
@@ -84,6 +140,12 @@ class ClassicDataController extends ChangeNotifier
   int _autoRelinkClicks = 0;
   final _cache = <String, _Entry>{};
   Future<void> _requestsBusy = Future<void>.value();
+  int _inFlight = 0;
+  int _requestSequence = 0;
+
+  /// Set when a request ended without proof that the WebView finished it. The
+  /// session must not be reused until a fresh warm/relink reaches the portal.
+  bool _sessionInvalid = false;
 
   WebViewController? get webViewController => _controller;
   bool get attached => _controller != null;
@@ -91,44 +153,70 @@ class ClassicDataController extends ChangeNotifier
 
   /// Creates and warms the platform view. Idempotent; called by the host
   /// widget while the app is linked.
-  Future<void> ensureAttached() async {
+  Future<void> ensureAttached() => sessionCoordinator.run(
+    'classic attach',
+    (_) => _ensureAttached(),
+    priority: ClassicOperationPriority.high,
+  );
+
+  Future<void> _ensureAttached() async {
     if (_controller != null) return;
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0x00000000))
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageStarted: _onPageStarted,
-          onPageFinished: _onPageFinished,
-          onProgress: (progress) {
-            if (progress == 0 ||
-                progress == 25 ||
-                progress == 50 ||
-                progress == 75 ||
-                progress == 100) {
-              appLog('classicData: page load progress=$progress%');
-            }
-          },
-          onWebResourceError: (error) {
-            if (error.isForMainFrame ?? true) {
-              final path = error.url == null
-                  ? '(unknown path)'
-                  : Uri.tryParse(error.url!)?.path ?? '(unknown path)';
-              appLog(
-                'classicData: main-frame load error code=${error.errorCode} '
-                'path=$path',
-              );
-            }
-          },
-        ),
-      );
+      ..setBackgroundColor(const Color(0x00000000));
+    // A platform view can finish navigating after it was detached. Ignore
+    // those callbacks so they cannot change the state of a replacement view.
+    controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageStarted: (url) {
+          if (identical(_controller, controller)) _onPageStarted(url);
+        },
+        onPageFinished: (url) {
+          if (identical(_controller, controller)) _onPageFinished(url);
+        },
+        onProgress: (progress) {
+          if (progress == 0 ||
+              progress == 25 ||
+              progress == 50 ||
+              progress == 75 ||
+              progress == 100) {
+            appLog('classicData: page load progress=$progress%');
+          }
+        },
+        onWebResourceError: (error) {
+          if (!identical(_controller, controller)) return;
+          if (error.isForMainFrame ?? true) {
+            final path = error.url == null
+                ? '(unknown path)'
+                : Uri.tryParse(error.url!)?.path ?? '(unknown path)';
+            appLog(
+              'classicData: main-frame load error code=${error.errorCode} '
+              'path=$path',
+            );
+          }
+        },
+      ),
+    );
     _controller = controller;
     status = ClassicDataStatus.warming;
     if (!_attached.isCompleted) _attached.complete();
     notifyListeners();
     appLog('classicData: attaching WebView and warming the portal');
     await _installJavaScriptDialogHandlers(controller);
-    await controller.loadRequest(origin.replace(path: portalPath));
+    // The host can unmount (and detach) while a platform call is pending. A
+    // late attach must not revive timers or invalidation after logout.
+    if (!identical(_controller, controller)) return;
+    try {
+      await controller
+          .loadRequest(origin.replace(path: portalPath))
+          .timeout(_platformCallTimeout);
+    } on TimeoutException {
+      if (identical(_controller, controller)) {
+        _markNeedsRelink('portal attach navigation timed out');
+      }
+      return;
+    }
+    if (!identical(_controller, controller)) return;
     _warmTimer?.cancel();
     _warmTimer = Timer(_warmTimeout, _onWarmTimeout);
   }
@@ -173,6 +261,15 @@ class ClassicDataController extends ChangeNotifier
   Future<bool> relinkWithCredentials({
     required String username,
     required String password,
+  }) => sessionCoordinator.run(
+    'classic relink',
+    (_) => _relinkWithCredentials(username: username, password: password),
+    priority: ClassicOperationPriority.high,
+  );
+
+  Future<bool> _relinkWithCredentials({
+    required String username,
+    required String password,
   }) async {
     final controller = _controller;
     if (controller == null || _autoRelinkResult != null) return false;
@@ -192,9 +289,9 @@ class ClassicDataController extends ChangeNotifier
 
     final result = _autoRelinkResult!;
     try {
-      await controller.loadRequest(
-        origin.replace(path: '/sigaa/verTelaLogin.do'),
-      );
+      await controller
+          .loadRequest(origin.replace(path: '/sigaa/verTelaLogin.do'))
+          .timeout(_platformCallTimeout);
       return await result.future.timeout(
         _autoRelinkTimeout,
         onTimeout: () {
@@ -204,7 +301,11 @@ class ClassicDataController extends ChangeNotifier
       );
     } catch (error) {
       appLog('classicData: automatic relink failed (${error.runtimeType})');
-      _markNeedsRelink('automatic login request failed');
+      // A detach during navigation already tore down this view; do not raise
+      // a relink prompt for a session that was deliberately discarded.
+      if (identical(_controller, controller)) {
+        _markNeedsRelink('automatic login request failed');
+      }
       return false;
     } finally {
       _autoRelinkPoll?.cancel();
@@ -235,6 +336,19 @@ class ClassicDataController extends ChangeNotifier
   /// Drops the platform view on host unmount without clearing the WebView's
   /// cookies. Logout uses [clearSession] instead.
   void detach() {
+    // Dropping the platform view does not stop an in-page fetch already sent
+    // to SIGAA. Treat the server-side session as untrusted until a new view is
+    // warmed, and cancel work that has not acquired the lease yet.
+    // Dropping the platform view ends this SIGAA session even when no request
+    // is in flight. Always drop deferred work (it must not run against the
+    // next login) and bump the cache generation.
+    sessionCoordinator.invalidateSession();
+    // A workflow can hold a lease while it is between requests (`_inFlight`
+    // is zero then). Without invalidating that case it would wait forever for
+    // a re-attach that cannot be scheduled behind its own lease.
+    if (_inFlight > 0 || sessionCoordinator.isBusy) {
+      _sessionInvalid = true;
+    }
     _warmTimer?.cancel();
     _autoRelinkPoll?.cancel();
     _autoRelinkPoll = null;
@@ -274,9 +388,32 @@ class ClassicDataController extends ChangeNotifier
     status = ClassicDataStatus.warming;
     _warmed = Completer<void>();
     notifyListeners();
-    unawaited(controller.loadRequest(origin.replace(path: portalPath)));
-    _warmTimer?.cancel();
-    _warmTimer = Timer(_warmTimeout, _onWarmTimeout);
+    unawaited(
+      sessionCoordinator.run(
+        'classic re-warm',
+        (_) async {
+          final current = _controller;
+          if (current == null || !identical(current, controller)) return;
+          try {
+            await current
+                .loadRequest(origin.replace(path: portalPath))
+                .timeout(_platformCallTimeout);
+          } on TimeoutException {
+            if (identical(_controller, current)) {
+              _markNeedsRelink('portal re-warm navigation timed out');
+            }
+            return;
+          }
+          if (!identical(_controller, current)) return;
+          _warmTimer?.cancel();
+          _warmTimer = Timer(_warmTimeout, _onWarmTimeout);
+        },
+        // A re-warm navigates the shared WebView. It must not jump ahead of
+        // an active quiz/delivery context, so it is ordinary user work rather
+        // than a high-priority quiz action.
+        priority: ClassicOperationPriority.normal,
+      ),
+    );
   }
 
   // ----------------------------------------------------------------- requests
@@ -319,7 +456,7 @@ class ClassicDataController extends ChangeNotifier
     final pairs = [
       for (final field in fields) [field.key, field.value],
     ];
-    return _request(
+    final html = await _request(
       'fetch(${jsonEncode(action.toString())}, {method: "POST",'
       ' credentials: "include",'
       ' headers: {"Content-Type": "application/x-www-form-urlencoded"},'
@@ -327,17 +464,23 @@ class ClassicDataController extends ChangeNotifier
       '.then(function(r){ return r.text(); })',
       label: 'POST ${redactLogPath(action.path)}',
     );
+    // A POST advances JSF/session state; cached GETs from before it may no
+    // longer describe the current portal or class list.
+    _cache.clear();
+    return html;
   }
 
   @override
   Future<Uint8List> postBytes(Uri action, Map<String, String> fields) async {
-    return _requestBytes(
+    final bytes = await _requestBytes(
       'fetch(${jsonEncode(action.toString())}, {method: "POST",'
       ' credentials: "include",'
       ' headers: {"Content-Type": "application/x-www-form-urlencoded"},'
       ' body: new URLSearchParams(${jsonEncode(fields)}).toString()})',
       label: 'POST_BYTES ${redactLogPath(action.path)}',
     );
+    _cache.clear();
+    return bytes;
   }
 
   @override
@@ -365,10 +508,12 @@ class ClassicDataController extends ChangeNotifier
         '{method:"POST", credentials:"include", body:data})'
         '.then(function(r){return r.text();});'
         '})()';
-    return _request(
+    final html = await _request(
       request,
       label: 'POST_MULTIPART ${redactLogPath(action.path)}',
     );
+    _cache.clear();
+    return html;
   }
 
   @override
@@ -391,8 +536,13 @@ class ClassicDataController extends ChangeNotifier
     _requestsBusy = gate.future;
     try {
       await previous;
+      _inFlight++;
       return await request();
     } finally {
+      if (_inFlight > 0) _inFlight--;
+      // The gate closes only after the body Future settles. On timeout that
+      // means the session is invalidated first, so the next request cannot
+      // accidentally inherit a late response.
       gate.complete();
     }
   }
@@ -418,19 +568,13 @@ class ClassicDataController extends ChangeNotifier
       rethrow;
     }
     final controller = _controller!;
+    final key = _nextRequestKey();
     try {
-      await controller.runJavaScript(
-        '(function(){'
-        'window.__sigR = null; window.__sigE = null;'
-        '($expr)'
-        '.then(function(t){ window.__sigR = t; })'
-        '.catch(function(e){ window.__sigE = String(e); });'
-        'return true;'
-        '})()',
-      );
+      await _runJs(controller, _htmlStartJs(expr, key), label);
       final result = await _signal(
-        _htmlPollJs,
+        _htmlPollJs(key),
         DateTime.now().add(_requestTimeout),
+        label,
       );
       if (result.startsWith('@@ERR@')) {
         final error = ClassicException(result.substring('@@ERR@'.length));
@@ -456,6 +600,21 @@ class ClassicDataController extends ChangeNotifier
     }
   }
 
+  /// Bounds the platform call that starts an in-page fetch. A timeout here
+  /// invalidates the session because JS may still be executing.
+  Future<void> _runJs(
+    WebViewController controller,
+    String js,
+    String label,
+  ) async {
+    try {
+      await controller.runJavaScript(js).timeout(_platformCallTimeout);
+    } on TimeoutException {
+      _markNeedsRelink('$label JavaScript start timed out');
+      throw const ClassicTimeoutException();
+    }
+  }
+
   /// Reads a fetch response back as bytes: the page converts it to base64
   /// once, then Dart collects slices so a whole file needn't fit in one
   /// `evaluateJavascript` call.
@@ -472,42 +631,15 @@ class ClassicDataController extends ChangeNotifier
   }) async {
     await _ensureReady();
     final controller = _controller!;
-    await controller.runJavaScript(
-      '(function(){'
-      'window.__sigBR = null; window.__sigBE = null; window.__sigBO = null;'
-      '$fetchRequest'
-      '.then(function(r){ return r.arrayBuffer(); })'
-      '.then(function(buf){'
-      ' var b = new Uint8Array(buf); var s = "";'
-      ' for (var i = 0; i < b.length; i += 32768)'
-      '  s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));'
-      ' window.__sigBR = btoa(s);'
-      '})'
-      '.catch(function(e){ window.__sigBE = String(e); });'
-      'return true;'
-      '})()',
-    );
+    final key = _nextRequestKey();
+    await _runJs(controller, _bytesStartJs(fetchRequest, key), label);
 
-    const pollJs =
-        '(function(){'
-        ' if (window.__sigBE) return "@@ERR@" + window.__sigBE;'
-        ' if (window.__sigBR === null || window.__sigBR === undefined)'
-        '  return "@@WAIT@";'
-        ' if (window.__sigBO === null || window.__sigBO === undefined)'
-        '  window.__sigBO = 0;'
-        ' var off = window.__sigBO;'
-        ' var end = Math.min(off + $_chunkChars, window.__sigBR.length);'
-        ' window.__sigBO = end;'
-        ' var tag = end >= window.__sigBR.length ? "@@END@" : "@@CHN@";'
-        ' return tag + "|" + window.__sigBR.length + "|"'
-        '  + window.__sigBR.slice(off, end);'
-        '})()';
-
+    final pollJs = _bytesPollJs(key);
     final buffer = StringBuffer();
     var total = -1;
     final deadline = DateTime.now().add(_downloadTimeout);
     while (true) {
-      final result = await _signal(pollJs, deadline);
+      final result = await _signal(pollJs, deadline, label);
       if (result.startsWith('@@ERR@')) {
         throw ClassicException(result.substring('@@ERR@'.length));
       }
@@ -538,24 +670,39 @@ class ClassicDataController extends ChangeNotifier
   }
 
   /// Polls [pollJs] (150 ms apart) until it yields something other than
-  /// `@@WAIT@`; one shared deadline covers the whole transfer.
-  Future<String> _signal(String pollJs, DateTime deadline) async {
+  /// `@@WAIT@`; one shared deadline covers the whole transfer. Each platform
+  /// poll is bounded too, and a timeout invalidates the session rather than
+  /// letting a late response be mistaken for a later operation's result.
+  Future<String> _signal(
+    String pollJs,
+    DateTime deadline,
+    String label,
+  ) async {
     while (DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 150));
       final controller = _controller;
       if (controller == null) {
         throw const ClassicException('WebView desanexada');
       }
-      final result = decodeJsString(
-        await controller.runJavaScriptReturningResult(pollJs),
-      );
+      late final String result;
+      try {
+        result = decodeJsString(
+          await controller
+              .runJavaScriptReturningResult(pollJs)
+              .timeout(_pollTimeout),
+        );
+      } on TimeoutException {
+        _markNeedsRelink('$label JavaScript poll timed out');
+        throw const ClassicTimeoutException();
+      }
       if (!result.startsWith('@@WAIT@')) return result;
     }
+    _markNeedsRelink('$label exceeded its response deadline');
     throw const ClassicTimeoutException();
   }
 
   Future<void> _ensureReady() async {
-    if (status == ClassicDataStatus.needsRelink) {
+    if (_sessionInvalid || status == ClassicDataStatus.needsRelink) {
       throw const ClassicNeedsRelinkException();
     }
     if (_controller == null) {
@@ -565,7 +712,7 @@ class ClassicDataController extends ChangeNotifier
         throw const ClassicTimeoutException();
       }
     }
-    if (status == ClassicDataStatus.needsRelink) {
+    if (_sessionInvalid || status == ClassicDataStatus.needsRelink) {
       throw const ClassicNeedsRelinkException();
     }
     if (!ready) {
@@ -575,7 +722,7 @@ class ClassicDataController extends ChangeNotifier
         throw const ClassicTimeoutException();
       }
     }
-    if (status == ClassicDataStatus.needsRelink) {
+    if (_sessionInvalid || status == ClassicDataStatus.needsRelink) {
       throw const ClassicNeedsRelinkException();
     }
   }
@@ -588,6 +735,8 @@ class ClassicDataController extends ChangeNotifier
     appLog('classicData: page finished path=$path');
     if (isClassicPortalUrl(url)) {
       _warmTimer?.cancel();
+      // A fresh portal navigation supersedes any earlier timed-out request.
+      _sessionInvalid = false;
       status = ClassicDataStatus.ready;
       if (!_warmed.isCompleted) _warmed.complete();
       appLog('classicData: portal ready (path=${_safePath(url)})');
@@ -674,6 +823,12 @@ class ClassicDataController extends ChangeNotifier
   }
 
   void _markNeedsRelink(String why) {
+    // A dead/unknown session must not serve cached HTML or let queued jobs
+    // navigate it. `needsRelink` is the single invalidation signal shared with
+    // AppState and the hidden host.
+    _sessionInvalid = true;
+    _cache.clear();
+    sessionCoordinator.invalidateSession();
     if (status == ClassicDataStatus.needsRelink) {
       final result = _autoRelinkResult;
       if (result != null && !result.isCompleted) result.complete(false);

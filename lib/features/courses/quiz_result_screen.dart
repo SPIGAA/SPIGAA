@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../core/models/quiz.dart';
+import '../../data/classic/classic.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 
@@ -13,6 +14,7 @@ class QuizResultScreen extends StatefulWidget {
     this.load,
     this.result,
     this.fromSubmission = false,
+    this.coordinator,
   }) : assert(
          load != null || result != null,
          'either load or result must be provided',
@@ -25,14 +27,35 @@ class QuizResultScreen extends StatefulWidget {
   /// True when this screen was opened right after the app sent the attempt.
   final bool fromSubmission;
 
+  /// Suppresses queued navigation while a fetched result is being read.
+  final ClassicSessionCoordinator? coordinator;
+
   @override
   State<QuizResultScreen> createState() => _QuizResultScreenState();
 }
 
 class _QuizResultScreenState extends State<QuizResultScreen> {
-  late Future<QuizResult> _future = widget.result != null
-      ? Future.value(widget.result)
-      : widget.load!();
+  late Future<QuizResult> _future;
+  ClassicBackgroundGuard? _backgroundGuard;
+
+  @override
+  void initState() {
+    super.initState();
+    _backgroundGuard = widget.coordinator?.suppressBackground(
+      'quiz result',
+      blockNormal: true,
+    );
+    widget.coordinator?.cancelPendingNonInteractive();
+    _future = widget.result != null
+        ? Future.value(widget.result)
+        : widget.load!();
+  }
+
+  @override
+  void dispose() {
+    _backgroundGuard?.release();
+    super.dispose();
+  }
 
   void _retry() {
     setState(() {

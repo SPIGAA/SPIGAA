@@ -6,6 +6,7 @@ library;
 
 export 'classic_api.dart';
 export 'classic_errors.dart';
+export 'classic_session_queue.dart';
 export 'absence_parser.dart';
 export 'course_parser.dart';
 export 'html_text.dart';

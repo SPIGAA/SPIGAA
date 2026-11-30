@@ -30,9 +30,16 @@ class AppState extends ChangeNotifier {
     AuthService? auth,
     http.Client? client,
     ClassicCredentialsStore? classicCredentials,
-    this.classicSourceOverride,
+    ClassicHtmlSource? classicSourceOverride,
   }) : _client = client ?? http.Client(),
-       _classicCredentials = classicCredentials ?? ClassicCredentialsStore() {
+       _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
+       classicSourceOverride = classicSourceOverride {
+    if (classicSourceOverride != null &&
+        classicSourceOverride is! ClassicSessionHost) {
+      throw ArgumentError(
+        'a classic source override must own its session coordinator',
+      );
+    }
     _auth = auth ?? AuthService(client: _client);
     classicData.addListener(classicDataStateChanged);
   }
@@ -71,7 +78,8 @@ class AppState extends ChangeNotifier {
   final ClassicHtmlSource? classicSourceOverride;
 
   /// Where classic pages are fetched from: the live WebView, or the
-  /// override supplied at construction (tests).
+  /// override supplied at construction (tests). Both must be session hosts so
+  /// every `ClassicApi` in this app shares one queue for this session.
   ClassicHtmlSource get classicSource => classicSourceOverride ?? classicData;
 
   /// Forwards WebView state changes (warming → ready → needsRelink) to the
@@ -477,6 +485,15 @@ class AppState extends ChangeNotifier {
   Future<void> refreshGrades() async {
     if (_api == null || !classicLinked) return;
     if (classicSourceOverride == null && !classicData.ready) return;
+
+    // A new automatic refresh supersedes any not-yet-started grade job. The
+    // generation check below discards stale results; this avoids also sending
+    // their requests later. Screens with active interactions can still defer
+    // this refresh through the shared coordinator.
+    final source = classicSource;
+    if (source is ClassicSessionHost) {
+      (source as ClassicSessionHost).sessionCoordinator.cancelPendingBackground();
+    }
 
     final request = ++_gradesRequest;
     gradesLoading = true;

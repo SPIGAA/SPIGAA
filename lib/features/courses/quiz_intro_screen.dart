@@ -27,11 +27,31 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
   QuizIntro? _intro;
   Object? _error;
   bool _loading = true;
+  bool _starting = false;
+  ClassicBackgroundGuard? _backgroundGuard;
+  ClassicOperationHandle<QuizIntro>? _introHandle;
+  ClassicOperationHandle<QuizAttempt>? _startHandle;
 
   @override
   void initState() {
     super.initState();
+    // The instructions screen is the start of a sensitive flow. Suppress all
+    // non-quiz work for its lifetime without holding a session lease while the
+    // user reads or answers the risk disclosure.
+    _backgroundGuard = widget.api.coordinator.suppressBackground(
+      'quiz intro',
+      blockNormal: true,
+    );
+    widget.api.coordinator.cancelPendingNonInteractive();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _introHandle?.cancel();
+    _startHandle?.cancel();
+    _backgroundGuard?.release();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -40,7 +60,12 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
       _error = null;
     });
     try {
-      final intro = await widget.api.quizIntro(widget.quiz);
+      _introHandle = widget.api.coordinator.schedule(
+        'quiz intro load',
+        (lease) => widget.api.quizIntro(widget.quiz, lease: lease),
+        priority: ClassicOperationPriority.high,
+      );
+      final intro = await _introHandle!.future;
       if (!mounted) return;
       setState(() {
         _intro = intro;
@@ -76,15 +101,36 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
     );
     if (accepted != true || !mounted) return;
 
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => QuizAttemptScreen(
-          api: widget.api,
-          intro: intro,
-          title: widget.quiz.title,
+    setState(() => _starting = true);
+    try {
+      // Re-read the instructions and start in one high-priority lease: the
+      // disclosed form can be stale after any earlier navigation or retry.
+      _startHandle = widget.api.coordinator.schedule(
+        'quiz disclosed start',
+        (lease) => widget.api.startQuizFrom(widget.quiz, lease: lease),
+        priority: ClassicOperationPriority.high,
+      );
+      final attempt = await _startHandle!.future;
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => QuizAttemptScreen(
+            api: widget.api,
+            quiz: widget.quiz,
+            intro: intro,
+            attempt: attempt,
+            title: widget.quiz.title,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(classicErrorText(error, l10n))),
+      );
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
     if (mounted) _load();
   }
 
@@ -93,6 +139,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
       MaterialPageRoute<void>(
         builder: (_) => QuizResultScreen(
           title: widget.quiz.title,
+          coordinator: widget.api.coordinator,
           load: () => widget.api.quizResultFromForm(form),
         ),
       ),
@@ -197,7 +244,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
                 const SizedBox(height: 24),
                 if (intro.accessForm != null)
                   FilledButton.icon(
-                    onPressed: () => _start(intro),
+                    onPressed: _starting ? null : () => _start(intro),
                     icon: const Icon(Icons.play_arrow),
                     label: Text(
                       intro.hasActiveAttempt

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:html/dom.dart' hide Text;
 
@@ -17,14 +19,14 @@ import 'quizzes_tab.dart';
 import 'tasks_tab.dart';
 import 'frequency_tab.dart';
 
-/// One class with the classic-site tabs: Principal, Participants, News,
+/// One class with the classic-SIGAA tabs: Principal, Participants, News,
 /// Frequency, Tasks, and Quizzes. Attendance is read-only; quiz attempts are
 /// opened here but start and send only after explicit user confirmation.
 ///
-/// The base page is fetched once (portal command link → JSF POST); each tab
-/// then opens its submenu from it. Reopening the flow after an expired
-/// session is offered through [ClassicLinkPrompt]. The TabBar is scrollable so
-/// all six labels remain accessible.
+/// Opening the class and loading the selected tab is one exclusive session
+/// operation. The remaining tabs are loaded lazily when selected and cached,
+/// so opening a subject no longer fires six competing submenu POSTs. While
+/// this screen is alive, automatic background grade fetching is deferred.
 class ClassDetailScreen extends StatefulWidget {
   const ClassDetailScreen({
     super.key,
@@ -39,19 +41,51 @@ class ClassDetailScreen extends StatefulWidget {
   State<ClassDetailScreen> createState() => _ClassDetailScreenState();
 }
 
+class _TabSlot {
+  Object? data;
+  Object? error;
+  bool loaded = false;
+  bool loading = false;
+
+  /// The subject whose content this slot belongs to. A widget reused for a
+  /// different class must never display a previous class's cached tab.
+  String? courseSectionId;
+
+  _TabSlot({this.courseSectionId});
+}
+
 class _ClassDetailScreenState extends State<ClassDetailScreen>
     with TickerProviderStateMixin {
   late final ClassicApi _api = ClassicApi(widget.state.classicSource);
   late final TabController _tab = TabController(length: 6, vsync: this);
 
+  final List<_TabSlot> _slots = List.generate(6, (_) => _TabSlot());
+  ClassicBackgroundGuard? _backgroundGuard;
+
   Document? _base;
   Object? _error;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
+    _tab.addListener(_onTabChanged);
+    _backgroundGuard = _api.coordinator.suppressBackground('class detail');
     _load();
+  }
+
+  @override
+  void didUpdateWidget(ClassDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.courseSection.courseSectionId !=
+        widget.courseSection.courseSectionId) {
+      _base = null;
+      for (var index = 0; index < _slots.length; index++) {
+        _slots[index] = _TabSlot();
+      }
+      unawaited(_load());
+    }
   }
 
   void _onStateChanged() {
@@ -63,9 +97,16 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     }
   }
 
+  void _onTabChanged() {
+    if (_tab.indexIsChanging || _base == null) return;
+    unawaited(_ensureTab(_tab.index));
+  }
+
   @override
   void dispose() {
+    _tab.removeListener(_onTabChanged);
     widget.state.removeListener(_onStateChanged);
+    _backgroundGuard?.release();
     _tab.dispose();
     super.dispose();
   }
@@ -76,16 +117,77 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
       return;
     }
     setState(() => _error = null);
+    final generation = ++_loadGeneration;
+    final sectionId = widget.courseSection.courseSectionId;
     try {
-      final doc = await _api.openCourseSection(
-        widget.courseSection.courseSectionId,
-      );
-      if (!mounted) return;
-      setState(() => _base = doc);
+      final result = await _api.openCourseSectionAndTab(sectionId, _tab.index);
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _base = result.course;
+        for (var index = 0; index < _slots.length; index++) {
+          _slots[index] = _TabSlot(courseSectionId: sectionId);
+        }
+        final slot = _slots[_tab.index];
+        slot.data = result.tab;
+        slot.loaded = true;
+      });
+      // A tab change during the initial load had no base document to load
+      // from; pick up the currently selected tab now.
+      unawaited(_ensureTab(_tab.index));
     } catch (e) {
-      if (!mounted) return;
+      // A late failure from a class the user already left must not replace the
+      // newly selected class's state with a stale error.
+      if (!mounted || generation != _loadGeneration) return;
       setState(() => _error = e);
     }
+  }
+
+  Future<void> _ensureTab(int index) async {
+    final base = _base;
+    if (base == null || !mounted) return;
+    final slot = _slots[index];
+    final sectionId = widget.courseSection.courseSectionId;
+    // Defensive check in addition to didUpdateWidget: a slot from another
+    // subject must never be rendered, even if a widget reuse was missed.
+    if (slot.courseSectionId != null &&
+        slot.courseSectionId != sectionId &&
+        !slot.loading) {
+      _slots[index] = _TabSlot(courseSectionId: sectionId);
+      return _ensureTab(index);
+    }
+    if (slot.loaded || slot.loading) return;
+    final generation = _loadGeneration;
+    slot.loading = true;
+    try {
+      final data = await _api.loadClassTab(base, sectionId, index);
+      if (!mounted ||
+          generation != _loadGeneration ||
+          !identical(_slots[index], slot)) {
+        return;
+      }
+      slot.data = data;
+      slot.courseSectionId = sectionId;
+      slot.error = null;
+      slot.loaded = true;
+    } catch (e) {
+      if (!mounted ||
+          generation != _loadGeneration ||
+          !identical(_slots[index], slot)) {
+        return;
+      }
+      slot.error = e;
+    } finally {
+      if (identical(_slots[index], slot)) slot.loading = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _retryTab(int index) {
+    if (!mounted) return;
+    _slots[index] = _TabSlot(
+      courseSectionId: widget.courseSection.courseSectionId,
+    );
+    unawaited(_ensureTab(index));
   }
 
   @override
@@ -118,12 +220,42 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             ? TabBarView(
                 controller: _tab,
                 children: [
-                  PrincipalTab(api: _api, base: base),
-                  ParticipantsTab(api: _api, base: base),
-                  ClassNewsTab(api: _api, base: base, state: widget.state),
-                  FrequencyTab(api: _api, base: base),
-                  TasksTab(state: widget.state, api: _api, base: base),
-                  QuizzesTab(api: _api, base: base),
+                  PrincipalTab(
+                    api: _api,
+                    data: _slots[0].data as List<LessonPlanEntry>?,
+                    error: _slots[0].error,
+                    onRetry: () => _retryTab(0),
+                  ),
+                  ParticipantsTab(
+                    data: _slots[1].data as ParticipantsPage?,
+                    error: _slots[1].error,
+                    onRetry: () => _retryTab(1),
+                  ),
+                  ClassNewsTab(
+                    api: _api,
+                    data: _slots[2].data as List<CourseNews>?,
+                    error: _slots[2].error,
+                    onRetry: () => _retryTab(2),
+                  ),
+                  FrequencyTab(
+                    data: _slots[3].data as AbsenceList?,
+                    unavailable: _slots[3].loaded && _slots[3].data == null,
+                    error: _slots[3].error,
+                    onRetry: () => _retryTab(3),
+                  ),
+                  TasksTab(
+                    state: widget.state,
+                    api: _api,
+                    data: _slots[4].data as List<Task>?,
+                    error: _slots[4].error,
+                    onRetry: () => _retryTab(4),
+                  ),
+                  QuizzesTab(
+                    api: _api,
+                    data: _slots[5].data as List<Quiz>?,
+                    error: _slots[5].error,
+                    onRetry: () => _retryTab(5),
+                  ),
                 ],
               )
             : _body(l10n),

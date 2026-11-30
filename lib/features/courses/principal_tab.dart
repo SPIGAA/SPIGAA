@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
@@ -11,58 +10,38 @@ import 'attachment_chip.dart';
 /// "Principal" tab: the class's lesson plan (`.topico-aula` entries) with
 /// date ranges, body text and attachments (files download and open; links
 /// jump out to the browser).
-class PrincipalTab extends StatefulWidget {
-  const PrincipalTab({super.key, required this.api, required this.base});
+///
+/// Data is loaded by the class-detail screen inside a single session lease,
+/// so this widget only renders it.
+class PrincipalTab extends StatelessWidget {
+  const PrincipalTab({
+    super.key,
+    required this.api,
+    required this.data,
+    required this.error,
+    required this.onRetry,
+  });
 
   final ClassicApi api;
-  final Document base;
-
-  @override
-  State<PrincipalTab> createState() => _PrincipalTabState();
-}
-
-class _PrincipalTabState extends State<PrincipalTab>
-    with AutomaticKeepAliveClientMixin {
-  List<LessonPlanEntry>? _lessons;
-  Object? _error;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final lessons = await widget.api.lessons(widget.base);
-      if (!mounted) return;
-      setState(() => _lessons = lessons);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
-  }
+  final List<LessonPlanEntry>? data;
+  final Object? error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final l10n = context.l10n;
-    final error = _error;
+    final error = this.error;
     if (error != null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
           const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          FilledButton.tonal(onPressed: onRetry, child: Text(l10n.retryButton)),
         ],
       );
     }
-    final lessons = _lessons;
+    final lessons = data;
     if (lessons == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -76,7 +55,7 @@ class _PrincipalTabState extends State<PrincipalTab>
       padding: const EdgeInsets.all(8),
       itemCount: lessons.length,
       itemBuilder: (context, index) =>
-          _LessonCard(api: widget.api, lesson: lessons[index]),
+          _LessonCard(api: api, lesson: lessons[index]),
     );
   }
 }

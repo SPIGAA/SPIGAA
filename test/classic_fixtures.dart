@@ -13,7 +13,24 @@ String fixture(String name) =>
 /// Serves one queued response per (method, path); the queue advances on each
 /// call so a single path can answer differently across a flow (e.g. the
 /// paginated Principal page first, the list view after the toggle POST).
-class FakeClassicSource implements ClassicHtmlSource {
+class FakeClassicSource implements ClassicHtmlSource, ClassicSessionHost {
+  FakeClassicSource({
+    ClassicSessionCoordinator? coordinator,
+    bool seedClassList = true,
+  }) : sessionCoordinator = coordinator ?? ClassicSessionCoordinator() {
+    // Opening a class now validates against the canonical class list. Most
+    // fixtures only care about the selected class, so provide the shared list
+    // by default; tests can disable it to exercise listing failures.
+    if (seedClassList) {
+      onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+    }
+  }
+
+  /// Shared with every `ClassicApi` built from this fake, just like the real
+  /// WebView controller shares one session with its APIs.
+  @override
+  final ClassicSessionCoordinator sessionCoordinator;
+
   final _gets = <String, List<String>>{};
   final _getBytes = <String, List<Uint8List>>{};
   final _posts = <String, List<String>>{};

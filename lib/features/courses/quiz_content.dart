@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/l10n.dart';
 import '../../core/models/quiz.dart';
 import '../../data/classic/classic_api.dart';
+import '../../data/classic/classic_session_queue.dart';
 
 /// Renders the text/image/link blocks of a quiz question in document order.
 class QuizContentView extends StatelessWidget {
@@ -80,14 +81,33 @@ class _QuizImage extends StatefulWidget {
 }
 
 class _QuizImageState extends State<_QuizImage> {
-  static final Map<String, Future<Uint8List>> _cache = {};
+  /// Auth images are session-scoped: two signed-in sessions must never share
+  /// cached bytes, even for the same URI.
+  static final Map<
+    ({ClassicSessionCoordinator coordinator, int generation, String uri}),
+    Future<Uint8List>
+  >
+  _cache = {};
 
   late final Future<Uint8List> _bytes = _load();
 
-  Future<Uint8List> _load() => _cache.putIfAbsent(
-    widget.uri.toString(),
-    () => widget.api.quizImage(widget.uri),
-  );
+  Future<Uint8List> _load() {
+    final key = (
+      coordinator: widget.api.coordinator,
+      generation: widget.api.coordinator.sessionGeneration,
+      uri: widget.uri.toString(),
+    );
+    final future = _cache.putIfAbsent(
+      key,
+      () => widget.api.quizImage(widget.uri),
+    );
+    // A transient failure must not be cached forever; the next image build
+    // gets a fresh high-priority request.
+    return future.catchError((Object error, StackTrace stack) {
+      if (identical(_cache[key], future)) _cache.remove(key);
+      throw error;
+    }, test: (Object error) => true);
+  }
 
   @override
   Widget build(BuildContext context) {

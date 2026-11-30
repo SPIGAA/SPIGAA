@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
@@ -11,67 +10,40 @@ import 'task_delivery_screen.dart';
 import 'task_tile.dart';
 import 'task_submission_screen.dart';
 
-/// Tasks tab: assignments are view-only. Already-submitted rows can open
-/// their existing submission/correction; pending tasks have no tap action.
-class TasksTab extends StatefulWidget {
+/// Tasks tab: assignments and their submitted work. Data is loaded by the
+/// class-detail screen inside a single session lease.
+class TasksTab extends StatelessWidget {
   const TasksTab({
     super.key,
     required this.state,
     required this.api,
-    required this.base,
+    required this.data,
+    required this.error,
+    required this.onRetry,
   });
 
   final AppState state;
   final ClassicApi api;
-  final Document base;
-
-  @override
-  State<TasksTab> createState() => _TasksTabState();
-}
-
-class _TasksTabState extends State<TasksTab>
-    with AutomaticKeepAliveClientMixin {
-  List<Task>? _tarefas;
-  Object? _error;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final tasks = await widget.api.tasks(widget.base);
-      if (!mounted) return;
-      setState(() => _tarefas = tasks);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
-  }
+  final List<Task>? data;
+  final Object? error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final l10n = context.l10n;
 
-    final error = _error;
+    final error = this.error;
     if (error != null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
           const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          FilledButton.tonal(onPressed: onRetry, child: Text(l10n.retryButton)),
         ],
       );
     }
-    final tasks = _tarefas;
+    final tasks = data;
     if (tasks == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -101,8 +73,8 @@ class _TasksTabState extends State<TasksTab>
                 ? () => Navigator.of(context).push<void>(
                     MaterialPageRoute<void>(
                       builder: (_) => TaskSubmissionScreen(
-                        state: widget.state,
-                        api: widget.api,
+                        state: state,
+                        api: api,
                         task: task,
                       ),
                     ),
@@ -111,7 +83,7 @@ class _TasksTabState extends State<TasksTab>
                 ? () => Navigator.of(context).push<void>(
                     MaterialPageRoute<void>(
                       builder: (_) =>
-                          TaskDeliveryScreen(task: task, api: widget.api),
+                          TaskDeliveryScreen(task: task, api: api),
                     ),
                   )
                 : null,

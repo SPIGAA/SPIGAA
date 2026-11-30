@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -104,4 +105,66 @@ void main() {
       state.dispose();
     },
   );
+
+  test('each AppState owns its classic session queue', () {
+    final first = AppState(classicSourceOverride: FakeClassicSource());
+    final second = AppState(classicSourceOverride: FakeClassicSource());
+    final firstApi = ClassicApi(first.classicSource);
+    final secondApi = ClassicApi(second.classicSource);
+
+    expect(
+      firstApi.coordinator,
+      isNot(same(secondApi.coordinator)),
+      reason: 'authenticated sessions must not share a queue',
+    );
+    expect(
+      firstApi.coordinator,
+      same(
+        ClassicApi(first.classicSource).coordinator,
+      ),
+      reason: 'APIs in one session must share that session queue',
+    );
+
+    first.dispose();
+    second.dispose();
+  });
+
+  test('an override without a session host is rejected', () {
+    expect(
+      () => AppState(classicSourceOverride: _SourceWithoutHost()),
+      throwsArgumentError,
+    );
+  });
+}
+
+class _SourceWithoutHost implements ClassicHtmlSource {
+  @override
+  Future<String> get(String path) async => '';
+
+  @override
+  Future<Uint8List> getBytes(Uri url) async => Uint8List(0);
+
+  @override
+  Future<String> post(Uri action, Map<String, String> fields) async => '';
+
+  @override
+  Future<String> postFields(
+    Uri action,
+    List<MapEntry<String, String>> fields,
+  ) async => '';
+
+  @override
+  Future<Uint8List> postBytes(
+    Uri action,
+    Map<String, String> fields,
+  ) async => Uint8List(0);
+
+  @override
+  Future<String> postMultipart(
+    Uri action,
+    Map<String, String> fields, {
+    required String fileField,
+    required String fileName,
+    required Uint8List fileBytes,
+  }) async => '';
 }
