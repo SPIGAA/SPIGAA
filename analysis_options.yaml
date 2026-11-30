@@ -17,6 +17,7 @@ analyzer:
     - linux/**
     - tool/**   # diagnostic scripts whose whole purpose is printing
     - ios/**
+    - windows/**
 
 linter:
   # The lint rules applied to this project can be customized in the
