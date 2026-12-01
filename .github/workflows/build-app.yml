@@ -1,3 +1,4 @@
+
 name: Build App
 
 on:
@@ -47,6 +48,19 @@ jobs:
     timeout-minutes: 30
     needs: analyze-and-test
     steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: true
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          swap-storage: true
+          large-packages: true
+
+      - name: Show free space
+        run: df -h /
+
       - name: Check out repository
         uses: actions/checkout@v6
 
@@ -130,6 +144,25 @@ jobs:
     timeout-minutes: 30
     needs: analyze-and-test
     steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: false
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          swap-storage: true
+          large-packages: true
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          swapon --show
+
       - name: Check out repository
         uses: actions/checkout@v6
 
@@ -139,6 +172,34 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+
+      - name: Limit Gradle memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' \
+            'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            'kotlin.daemon.jvmargs=-Xmx1536m' \
+            'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Configure Android signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p "$HOME/.android"
+
+          echo "$KEYSTORE_BASE64" | base64 --decode \
+            > "$HOME/.android/release-key.jks"
+
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=$HOME/.android/release-key.jks
+          EOF
 
       - name: Provide Android SDK platform 37
         run: |
