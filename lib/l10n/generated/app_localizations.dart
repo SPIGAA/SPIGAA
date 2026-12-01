@@ -876,7 +876,7 @@ abstract class AppLocalizations {
   /// Arquivo salvo na pasta Documentos exposta para Arquivos e compartilhamento
   ///
   /// In pt, this message translates to:
-  /// **'Arquivo salvo nos Documentos do Student Portal (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir {ext}. Instale um leitor e tente novamente.'**
+  /// **'Arquivo salvo nos Documentos do SPIGAA (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir {ext}. Instale um leitor e tente novamente.'**
   String attachmentSavedInDocuments(String ext);
 
   /// Nenhum app do aparelho sabe abrir o tipo do arquivo

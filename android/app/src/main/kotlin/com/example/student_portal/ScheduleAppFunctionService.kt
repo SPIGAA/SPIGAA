@@ -25,7 +25,7 @@ abstract class BaseScheduleAppFunctionService : AppFunctionService() {
      * Retrieves the signed-in student's weekly class schedule.
      *
      * Returns each weekday, class name, start and end time, and classroom. Only
-     * active classes are included. The user's existing Student Portal session
+     * active classes are included. The user's existing SPIGAA session
      * is required; this function does not accept credentials or change data.
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
@@ -35,10 +35,10 @@ abstract class BaseScheduleAppFunctionService : AppFunctionService() {
             Context.MODE_PRIVATE,
         )
         val session = preferences.getString("flutter.session_json", null)
-            ?: throw IllegalStateException("Sign in to Student Portal to access your class schedule.")
+            ?: throw IllegalStateException("Sign in to SPIGAA to access your class schedule.")
         val sessionParts = session.split('|')
         if (sessionParts.size != 3 || sessionParts[0].isBlank() || sessionParts[1].isBlank()) {
-            throw IllegalStateException("Your Student Portal session is unavailable. Open the app and sign in again.")
+            throw IllegalStateException("Your SPIGAA session is unavailable. Open the app and sign in again.")
         }
 
         var accessToken = sessionParts[0]
@@ -89,14 +89,14 @@ abstract class BaseScheduleAppFunctionService : AppFunctionService() {
         if (response.first !in 200..299) {
             throw IllegalStateException(
                 if (response.first == HttpURLConnection.HTTP_UNAUTHORIZED || response.first == HttpURLConnection.HTTP_FORBIDDEN)
-                    "Your Student Portal session expired. Open the app and sign in again."
-                else "Student Portal could not load your schedule (HTTP ${response.first}). Try again later."
+                    "Your SPIGAA session expired. Open the app and sign in again."
+                else "SPIGAA could not load your schedule (HTTP ${response.first}). Try again later."
             )
         }
         return try {
             org.json.JSONTokener(response.second).nextValue()
         } catch (_: Exception) {
-            throw IllegalStateException("Student Portal returned an unreadable schedule response.")
+            throw IllegalStateException("SPIGAA returned an unreadable schedule response.")
         }
     }
 
@@ -113,14 +113,14 @@ abstract class BaseScheduleAppFunctionService : AppFunctionService() {
             "Basic ${android.util.Base64.encodeToString("$CLIENT_ID:$CLIENT_SECRET".toByteArray(), android.util.Base64.NO_WRAP)}",
         )
         if (response.first !in 200..299) {
-            throw IllegalStateException("Your Student Portal session expired. Open the app and sign in again.")
+            throw IllegalStateException("Your SPIGAA session expired. Open the app and sign in again.")
         }
         val body = JSONObject(response.second)
         val accessToken = body.optString("access_token")
         val newRefreshToken = body.optString("refresh_token")
         val expiresIn = body.optLong("expires_in", 0)
         if (accessToken.isBlank() || newRefreshToken.isBlank() || expiresIn <= 0) {
-            throw IllegalStateException("Could not renew your Student Portal session. Open the app and sign in again.")
+            throw IllegalStateException("Could not renew your SPIGAA session. Open the app and sign in again.")
         }
         val expiresAt = System.currentTimeMillis() + expiresIn * 1000
         preferences.edit()
@@ -131,10 +131,10 @@ abstract class BaseScheduleAppFunctionService : AppFunctionService() {
 
     private fun refreshCurrentSession(preferences: android.content.SharedPreferences): String {
         val current = preferences.getString("flutter.session_json", null)
-            ?: throw IllegalStateException("Your Student Portal session expired. Open the app and sign in again.")
+            ?: throw IllegalStateException("Your SPIGAA session expired. Open the app and sign in again.")
         val parts = current.split('|')
         if (parts.size != 3 || parts[1].isBlank()) {
-            throw IllegalStateException("Your Student Portal session expired. Open the app and sign in again.")
+            throw IllegalStateException("Your SPIGAA session expired. Open the app and sign in again.")
         }
         return refreshSession(preferences, parts[1])
     }

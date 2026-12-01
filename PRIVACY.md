@@ -2,7 +2,7 @@
 
 **Last updated: October 28, 2026**
 
-This notice describes the current Student Portal app. The app is an independent, unofficial client
+This notice describes the current SPIGAA app. The app is an independent, unofficial client
 and is not affiliated with or endorsed by IFSC or SIGAA. IFSC's own privacy notices and terms also
 apply to information sent to its services. Review this notice before relying on it for a public or
 store release.
