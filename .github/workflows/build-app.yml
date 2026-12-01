@@ -224,15 +224,35 @@ jobs:
         run: flutter pub get
 
       - name: Build Android release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --split-per-abi
 
-      - name: Rename APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk student-portal-android.apk
+      - name: Rename APKs
+        run: |
+          cd build/app/outputs/flutter-apk
+          cp app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/student-portal-android-armeabi-v7a.apk"
+          cp app-arm64-v8a-release.apk   "$GITHUB_WORKSPACE/student-portal-android-arm64-v8a.apk"
+          cp app-x86_64-release.apk      "$GITHUB_WORKSPACE/student-portal-android-x86_64.apk"
 
-      - name: Upload Android artifact
+      - name: Upload Android artifact (armeabi-v7a)
         uses: actions/upload-artifact@v7
         with:
-          path: student-portal-android.apk
+          path: student-portal-android-armeabi-v7a.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Android artifact (arm64-v8a)
+        uses: actions/upload-artifact@v7
+        with:
+          path: student-portal-android-arm64-v8a.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Android artifact (x86_64)
+        uses: actions/upload-artifact@v7
+        with:
+          path: student-portal-android-x86_64.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
