@@ -11,10 +11,8 @@ SIGAA do IFSC. É um projeto independente e **não é afiliado nem endossado pel
 - Informações do SIGAA clássico, incluindo frequência, atividades, notícias e arquivos das turmas;
   o envio de tarefas e questionários exige uma ação explícita do usuário; responder um questionário exige aceitar um aviso de risco antes de iniciar a tentativa e confirmar o envio
 
-O aplicativo se comunica diretamente com os serviços de autenticação, API e SIGAA clássico do IFSC.
-O uso está sujeito aos termos e à disponibilidade desses serviços. O cliente OAuth aprovado pelo
-provedor está integrado ao aplicativo; como os binários móveis podem ser inspecionados, seus valores
-são públicos e não devem ser considerados confidenciais.
+O aplicativo se comunica diretamente com os serviços de autenticação, API e SIGAA do IFSC.
+O uso está sujeito aos termos e à disponibilidade desses serviços.
 
 ## Desenvolvimento
 
@@ -29,11 +27,6 @@ flutter run
 
 Os testes comuns usam dados sintéticos e não fazem login no SIGAA. Os diagnósticos opcionais em
 `tool/` exigem as variáveis de ambiente `SIGAA_USERNAME` e `SIGAA_PASSWORD` e se conectam ao IFSC.
-
-O Android é o alvo mais completo. O app oferece widgets nativos no Android e iOS; as App Functions
-são específicas do Android. Outros alvos Flutter podem ter funcionalidades limitadas. O ID do
-aplicativo Android e a configuração de assinatura de lançamento ainda são valores de desenvolvimento,
-portanto este repositório não contém um pacote assinado para publicação em lojas.
 
 ## Documentação
 
