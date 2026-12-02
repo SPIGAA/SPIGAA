@@ -48,6 +48,3 @@ Este projeto está licenciado sob a [Licença Pública Geral GNU, versão 3 some
 Archivo Black incluída no projeto tem um aviso OFL próprio em `licenses/`. A GPL exige que obras
 derivadas distribuídas cumpram seus termos; um aplicativo oficial proprietário precisaria de uma
 licença separada dos detentores dos direitos autorais pertinentes para incorporar este código.
-
-O script `install.sh` é apenas um auxiliar para instalar o aplicativo em um emulador local; não é um
-processo de assinatura ou lançamento para produção.
