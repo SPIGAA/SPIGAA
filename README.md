@@ -1,4 +1,4 @@
-# Student Portal
+# SPIGAA
 
 Um cliente Flutter não oficial para consultar informações estudantis disponíveis pelos serviços do
 SIGAA do IFSC. É um projeto independente e **não é afiliado nem endossado pelo IFSC ou pelo SIGAA**.

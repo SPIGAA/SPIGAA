@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Student Portal</string>
+    <string name="app_name" translatable="false">SPIGAA</string>
     <string name="today_widget_label">Aulas de hoje</string>
     <string name="today_widget_description">Veja as próximas aulas da sua grade.</string>
     <string name="today_widget_preview_title">Aulas de hoje</string>

@@ -1,6 +1,6 @@
 {
   "@@locale": "en",
-  "appTitle": "Student Portal",
+  "appTitle": "SPIGAA",
 
   "loginTagline": "The revolution starts here",
   "loginSubtitle": "Use your SIGAA username and password",
@@ -215,7 +215,7 @@
     "description": "File is in Downloads, but no app can open this type",
     "placeholders": {"ext": {"type": "String"}}
   },
-  "attachmentSavedInDocuments": "File saved in Student Portal Documents (available in Files under On My iPhone), but no app can open {ext}. Install a reader and try again.",
+  "attachmentSavedInDocuments": "File saved in SPIGAA Documents (available in Files under On My iPhone), but no app can open {ext}. Install a reader and try again.",
   "@attachmentSavedInDocuments": {
     "description": "File is saved in the app Documents folder exposed to Files and file sharing",
     "placeholders": {"ext": {"type": "String"}}

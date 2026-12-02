@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
 
     <application
-        android:label="Student Portal"
+        android:label="SPIGAA"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -81,7 +81,7 @@
             android:label="@string/next_class_widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.example.student_portal.action.NEXT_CLASS_BOUNDARY" />
+                <action android:name="com.SPIGAA.SPIGAA.action.NEXT_CLASS_BOUNDARY" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

@@ -1,4 +1,4 @@
-package com.example.student_portal
+package com.SPIGAA.SPIGAA
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -492,7 +492,7 @@ class NextClassWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_CLASS_BOUNDARY =
-            "com.example.student_portal.action.NEXT_CLASS_BOUNDARY"
+            "com.SPIGAA.SPIGAA.action.NEXT_CLASS_BOUNDARY"
         private const val NEXT_CLASS_DATA_KEY = "next_class_widget_json"
         private const val COMPACT_WIDTH_DP = 180
         private const val DEFAULT_FULL_WIDTH_DP = 250

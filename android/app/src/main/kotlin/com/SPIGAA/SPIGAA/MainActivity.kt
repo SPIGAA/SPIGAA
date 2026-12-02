@@ -1,4 +1,4 @@
-package com.example.student_portal
+package com.SPIGAA.SPIGAA
 
 import android.content.Intent
 import android.os.Bundle
@@ -44,7 +44,7 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
-        const val ACTION_OPEN_SCHEDULE = "com.example.student_portal.OPEN_SCHEDULE"
+        const val ACTION_OPEN_SCHEDULE = "com.SPIGAA.SPIGAA.OPEN_SCHEDULE"
         private const val NAVIGATION_CHANNEL = "student_portal/widget_navigation"
     }
 }

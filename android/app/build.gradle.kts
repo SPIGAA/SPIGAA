@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.student_portal"
+    namespace = "com.SPIGAA.SPIGAA"
     // Current AppFunctions alpha requires Android API 37 at compile time.
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
@@ -17,8 +17,8 @@ android {
     }
 
     defaultConfig {
-        // Temporary neutral development ID. Choose a permanent owned ID before release.
-        applicationId = "com.example.student_portal"
+        // SPIGAA app ID. Must stay stable after the first published release.
+        applicationId = "com.SPIGAA.SPIGAA"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

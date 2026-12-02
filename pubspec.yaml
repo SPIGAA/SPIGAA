@@ -1,5 +1,5 @@
 name: student_portal
-description: "Student Portal — view your academic schedule and grades."
+description: "SPIGAA — view your academic schedule and grades."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -36,6 +36,7 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   assets:

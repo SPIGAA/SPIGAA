@@ -1,4 +1,4 @@
-package com.example.student_portal
+package com.SPIGAA.SPIGAA
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider

@@ -12,7 +12,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitle => 'Student Portal';
+  String get appTitle => 'SPIGAA';
 
   @override
   String get loginTagline => 'The revolution starts here';
@@ -449,7 +449,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String attachmentSavedInDocuments(String ext) {
-    return 'File saved in Student Portal Documents (available in Files under On My iPhone), but no app can open $ext. Install a reader and try again.';
+    return 'File saved in SPIGAA Documents (available in Files under On My iPhone), but no app can open $ext. Install a reader and try again.';
   }
 
   @override

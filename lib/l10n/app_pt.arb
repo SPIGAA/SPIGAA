@@ -215,7 +215,7 @@
     "description": "Arquivo está em Downloads, mas faltou app para abrir o tipo",
     "placeholders": {"ext": {"type": "String"}}
   },
-  "attachmentSavedInDocuments": "Arquivo salvo nos Documentos do Student Portal (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir {ext}. Instale um leitor e tente novamente.",
+  "attachmentSavedInDocuments": "Arquivo salvo nos Documentos do SPIGAA (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir {ext}. Instale um leitor e tente novamente.",
   "@attachmentSavedInDocuments": {
     "description": "Arquivo salvo na pasta Documentos exposta para Arquivos e compartilhamento",
     "placeholders": {"ext": {"type": "String"}}

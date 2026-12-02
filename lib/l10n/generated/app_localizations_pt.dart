@@ -452,7 +452,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String attachmentSavedInDocuments(String ext) {
-    return 'Arquivo salvo nos Documentos do Student Portal (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir $ext. Instale um leitor e tente novamente.';
+    return 'Arquivo salvo nos Documentos do SPIGAA (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir $ext. Instale um leitor e tente novamente.';
   }
 
   @override
