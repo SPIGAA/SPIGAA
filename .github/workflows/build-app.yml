@@ -182,21 +182,17 @@ jobs:
             'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
 
       - name: Configure Android signing
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
         run: |
           set -euo pipefail
 
           if [ -z "$KEYSTORE_BASE64" ]; then
-            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-              echo "::warning::No release keystore is available for this pull request; using the debug key."
-              rm -f android/key.properties
-              exit 0
-            fi
             echo "::error::ANDROID_KEYSTORE_BASE64 is required for $GITHUB_EVENT_NAME builds."
             exit 1
           fi
@@ -223,6 +219,17 @@ jobs:
           keyAlias=$KEY_ALIAS
           storeFile=$HOME/.android/release-key.jks
           EOF
+
+      - name: Use debug signing for pull requests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Pull requests must never use the permanent release key, even when the
+          # repository secrets would otherwise be available (same-repository PRs).
+          rm -f android/key.properties
+          echo "::warning::Pull request build: using the debug signing key."
 
       - name: Provide Android SDK platform 37
         run: |
@@ -257,18 +264,15 @@ jobs:
           cp app-x86_64-release.apk      "$GITHUB_WORKSPACE/spigaa-android-x86_64.apk"
 
       - name: Verify release signing
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          EXPECTED_CERT_SHA256: ${{ github.event_name != 'pull_request' && vars.ANDROID_CERT_SHA256 || '' }}
         run: |
           set -euo pipefail
 
           if [ -z "$KEYSTORE_BASE64" ]; then
-            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-              echo "::warning::Skipping release-signature verification: no keystore is available for this pull request."
-              exit 0
-            fi
             echo "::error::ANDROID_KEYSTORE_BASE64 is required for $GITHUB_EVENT_NAME builds."
             exit 1
           fi
@@ -317,18 +321,36 @@ jobs:
               exit 1
             fi
 
-            ACTUAL="$(awk '/^Signer #1 certificate SHA-256 digest: / {print $NF; exit}' <<< "$CERTS")"
-            ACTUAL="$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+            # Older apksigner prints "Signer #1 certificate SHA-256 digest: ...",
+            # while newer build-tools print "V2 Signer: certificate SHA-256 digest: ...".
+            # Match any scheme prefix and collect every reported signer digest.
+            DIGESTS="$(
+              grep -E 'certificate SHA-256 digest:' <<< "$CERTS" \
+                | sed -E 's/.*certificate SHA-256 digest:[[:space:]]*//' \
+                | tr '[:upper:]' '[:lower:]' \
+                | tr -d ':' \
+                | sed -E 's/[[:space:]]+//g' \
+                | sed '/^$/d' \
+                | sort -u \
+                || true
+            )"
 
-            if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "::error::Could not read a valid signing certificate SHA-256 from $APK."
+            if [ -z "$DIGESTS" ]; then
+              echo "::error::Could not read a signing certificate SHA-256 from $APK."
               exit 1
             fi
 
-            if [ "$ACTUAL" != "$EXPECTED" ]; then
-              echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
-              exit 1
-            fi
+            while IFS= read -r ACTUAL; do
+              if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::Invalid signing certificate SHA-256 '$ACTUAL' in $APK."
+                exit 1
+              fi
+
+              if [ "$ACTUAL" != "$EXPECTED" ]; then
+                echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
+                exit 1
+              fi
+            done <<< "$DIGESTS"
 
             echo "$APK is signed with the expected release certificate."
           done
