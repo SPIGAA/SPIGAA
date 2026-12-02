@@ -189,10 +189,33 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          mkdir -p "$HOME/.android"
+          set -euo pipefail
 
-          echo "$KEYSTORE_BASE64" | base64 --decode \
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "::warning::No release keystore is available for this pull request; using the debug key."
+              rm -f android/key.properties
+              exit 0
+            fi
+            echo "::error::ANDROID_KEYSTORE_BASE64 is required for $GITHUB_EVENT_NAME builds."
+            exit 1
+          fi
+
+          for name in KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not configured for this build."
+              exit 1
+            fi
+          done
+
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode \
             > "$HOME/.android/release-key.jks"
+
+          if [ ! -s "$HOME/.android/release-key.jks" ]; then
+            echo "::error::Decoded release keystore is empty."
+            exit 1
+          fi
 
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
@@ -232,6 +255,83 @@ jobs:
           cp app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/spigaa-android-armeabi-v7a.apk"
           cp app-arm64-v8a-release.apk   "$GITHUB_WORKSPACE/spigaa-android-arm64-v8a.apk"
           cp app-x86_64-release.apk      "$GITHUB_WORKSPACE/spigaa-android-x86_64.apk"
+
+      - name: Verify release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "::warning::Skipping release-signature verification: no keystore is available for this pull request."
+              exit 0
+            fi
+            echo "::error::ANDROID_KEYSTORE_BASE64 is required for $GITHUB_EVENT_NAME builds."
+            exit 1
+          fi
+
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::ANDROID_CERT_SHA256 repository variable is required for signed builds."
+            exit 1
+          fi
+
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::ANDROID_CERT_SHA256 must be a 64-character hexadecimal SHA-256 fingerprint."
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "::error::Android SDK build-tools were not found."
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner was not found under $SDK_ROOT/build-tools."
+            exit 1
+          fi
+
+          for APK in \
+            spigaa-android-armeabi-v7a.apk \
+            spigaa-android-arm64-v8a.apk \
+            spigaa-android-x86_64.apk
+          do
+            if [ ! -f "$APK" ]; then
+              echo "::error::Missing APK: $APK"
+              exit 1
+            fi
+
+            if ! CERTS="$("$APKSIGNER" verify --print-certs "$APK")"; then
+              echo "::error::apksigner failed to verify $APK."
+              exit 1
+            fi
+            echo "$CERTS"
+
+            if grep -q "CN=Android Debug" <<< "$CERTS"; then
+              echo "::error::$APK is signed with the Android debug key."
+              exit 1
+            fi
+
+            ACTUAL="$(awk '/^Signer #1 certificate SHA-256 digest: / {print $NF; exit}' <<< "$CERTS")"
+            ACTUAL="$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+
+            if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not read a valid signing certificate SHA-256 from $APK."
+              exit 1
+            fi
+
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
+              exit 1
+            fi
+
+            echo "$APK is signed with the expected release certificate."
+          done
 
       - name: Upload Android artifact (armeabi-v7a)
         uses: actions/upload-artifact@v7

@@ -1,8 +1,31 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("com.google.devtools.ksp")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing is read from android/key.properties, which CI creates from repository
+// secrets. A local build without the file keeps using the debug key so `flutter run
+// --release` still works; CI verifies the finished APK's certificate.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+val requiredSigningProperties = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+val hasReleaseSigning =
+    keystorePropertiesFile.exists() &&
+        requiredSigningProperties.all {
+            !keystoreProperties.getProperty(it).isNullOrBlank()
+        }
+if (keystorePropertiesFile.exists() && !hasReleaseSigning) {
+    logger.warn(
+        "android/key.properties exists but is incomplete; release builds will use the debug key.",
+    )
 }
 
 android {
@@ -31,11 +54,28 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                // Resolve relative paths against android/, where key.properties lives.
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile")!!)
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig =
+                if (hasReleaseSigning) {
+                    signingConfigs.getByName("release")
+                } else {
+                    // Local-only fallback. CI is expected to provide key.properties and
+                    // fails the build if the APK is still signed with this key.
+                    signingConfigs.getByName("debug")
+                }
         }
     }
 }
