@@ -92,12 +92,12 @@ jobs:
         run: flutter build linux --release
 
       - name: Package Linux bundle
-        run: tar -czf student-portal-linux-x64.tar.gz -C build/linux/x64/release bundle
+        run: tar -czf spigaa-linux-x64.tar.gz -C build/linux/x64/release bundle
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v7
         with:
-          path: student-portal-linux-x64.tar.gz
+          path: spigaa-linux-x64.tar.gz
           archive: false
           retention-days: 14
           if-no-files-found: error
@@ -128,12 +128,12 @@ jobs:
         run: flutter build windows --release
 
       - name: Package Windows bundle
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath student-portal-windows-x64.zip
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath spigaa-windows-x64.zip
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
         with:
-          path: student-portal-windows-x64.zip
+          path: spigaa-windows-x64.zip
           archive: false
           retention-days: 14
           if-no-files-found: error
@@ -229,14 +229,14 @@ jobs:
       - name: Rename APKs
         run: |
           cd build/app/outputs/flutter-apk
-          cp app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/student-portal-android-armeabi-v7a.apk"
-          cp app-arm64-v8a-release.apk   "$GITHUB_WORKSPACE/student-portal-android-arm64-v8a.apk"
-          cp app-x86_64-release.apk      "$GITHUB_WORKSPACE/student-portal-android-x86_64.apk"
+          cp app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/spigaa-android-armeabi-v7a.apk"
+          cp app-arm64-v8a-release.apk   "$GITHUB_WORKSPACE/spigaa-android-arm64-v8a.apk"
+          cp app-x86_64-release.apk      "$GITHUB_WORKSPACE/spigaa-android-x86_64.apk"
 
       - name: Upload Android artifact (armeabi-v7a)
         uses: actions/upload-artifact@v7
         with:
-          path: student-portal-android-armeabi-v7a.apk
+          path: spigaa-android-armeabi-v7a.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
@@ -244,7 +244,7 @@ jobs:
       - name: Upload Android artifact (arm64-v8a)
         uses: actions/upload-artifact@v7
         with:
-          path: student-portal-android-arm64-v8a.apk
+          path: spigaa-android-arm64-v8a.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
@@ -252,7 +252,7 @@ jobs:
       - name: Upload Android artifact (x86_64)
         uses: actions/upload-artifact@v7
         with:
-          path: student-portal-android-x86_64.apk
+          path: spigaa-android-x86_64.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
