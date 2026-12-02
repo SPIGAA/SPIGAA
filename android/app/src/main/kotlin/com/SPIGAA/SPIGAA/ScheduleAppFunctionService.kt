@@ -1,4 +1,4 @@
-package com.example.student_portal
+package com.SPIGAA.SPIGAA
 
 import android.content.Context
 import androidx.annotation.RequiresApi
