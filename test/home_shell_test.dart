@@ -1,4 +1,4 @@
-// Shell: the four destinations and the off-screen classic host staying out
+// Shell: the five destinations and the off-screen classic host staying out
 // of the way while unlinked.
 
 import 'package:material_ui/material_ui.dart';
@@ -6,13 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_all/webview_all.dart';
 
 import 'package:student_portal/features/home/home_shell.dart';
+import 'package:student_portal/app/navigation.dart';
 import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/widgets/user_avatar.dart';
 
 import 'localized_app.dart';
 
 void main() {
-  testWidgets('renders the four icon-only navigation destinations', (
+  testWidgets('renders the five icon-only navigation destinations', (
     tester,
   ) async {
     final state = AppState();
@@ -21,12 +22,13 @@ void main() {
     final nav = find.byType(NavigationBar);
     expect(
       find.descendant(of: nav, matching: find.byType(NavigationDestination)),
-      findsNWidgets(4),
+      findsNWidgets(5),
     );
     for (final icon in [
       Icons.home,
       Icons.schedule_outlined,
       Icons.grading_outlined,
+      Icons.fact_check_outlined,
       Icons.school_outlined,
     ]) {
       expect(
@@ -91,6 +93,48 @@ void main() {
       1,
     );
   });
+
+  testWidgets('the Attendance destination opens its unlinked prompt', (
+    tester,
+  ) async {
+    final state = AppState();
+    await pumpLocalized(tester, HomeShell(state: state));
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.byIcon(Icons.fact_check_outlined),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Vincule o site clássico para ver sua frequência.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'selectHomeTab accepts Attendance and ignores out-of-range values',
+    (tester) async {
+      final state = AppState();
+      await pumpLocalized(tester, HomeShell(state: state));
+
+      state.selectHomeTab(HomeTabs.attendance);
+      await tester.pump();
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        HomeTabs.attendance,
+      );
+
+      state.selectHomeTab(HomeTabs.count);
+      await tester.pump();
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        HomeTabs.attendance,
+      );
+    },
+  );
 
   testWidgets('the phone bar floats inset from the screen edges', (
     tester,

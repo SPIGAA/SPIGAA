@@ -148,7 +148,7 @@ void main() {
     );
   });
 
-  testWidgets('class detail shows classic SIGAA frequency data', (
+  testWidgets('class detail shows classic SIGAA attendance data', (
     tester,
   ) async {
     final fake = FakeClassicSource()
@@ -163,7 +163,7 @@ void main() {
       )
       ..onPost(
         '/sigaa/ensino/turma/consultar_turma.jsf',
-        fixture('frequency.html'),
+        fixture('attendance.html'),
       );
     final state = linkedState(fake);
     final courseSection = fixtureCourseSection();
