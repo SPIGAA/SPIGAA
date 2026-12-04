@@ -14,7 +14,7 @@ import 'html_text.dart';
 AbsenceList parseAbsences(Document doc) {
   final table = doc.querySelector('.listing');
   if (table == null) {
-    throw const ClassicFormatException('frequency page has no absence list');
+    throw const ClassicFormatException('attendance page has no absence list');
   }
 
   final summary = cellText(doc.querySelector('.botoes-show'));
@@ -30,7 +30,7 @@ AbsenceList parseAbsences(Document doc) {
     ),
   );
   if (totalAbsences == null || maxAbsences == null) {
-    throw const ClassicFormatException('frequency totals were not found');
+    throw const ClassicFormatException('attendance totals were not found');
   }
 
   final absences = <AbsenceDay>[];

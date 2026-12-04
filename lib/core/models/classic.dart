@@ -67,6 +67,57 @@ class AbsenceList {
       maxAbsences <= 0 ? 0 : (totalAbsences / maxAbsences).clamp(0.0, 1.0);
 }
 
+/// Attendance for one enrolled class on the app-wide Attendance summary.
+///
+/// A class without a "Frequência" submenu has neither [absences] nor [error]
+/// (see [unavailable]); a class whose page could not be read carries the
+/// failure in [error] so the summary can isolate it and still show the others.
+class SubjectAttendance {
+  const SubjectAttendance({
+    required this.courseSection,
+    this.absences,
+    this.error,
+  });
+
+  final CourseSection courseSection;
+  final AbsenceList? absences;
+  final Object? error;
+
+  /// The class exposes no attendance page at all.
+  bool get unavailable => absences == null && error == null;
+
+  /// The absence limit was reached (or the page reports zero allowed).
+  bool get isAtLimit =>
+      absences != null && absences!.totalAbsences >= absences!.maxAbsences;
+}
+
+/// Progress of a whole-subject attendance load, so the screen can show which
+/// subject is currently being read instead of an indefinite spinner.
+class AttendanceLoadProgress {
+  const AttendanceLoadProgress({
+    required this.completed,
+    required this.total,
+    this.currentSubject,
+  });
+
+  /// Subjects processed in this load.
+  final int completed;
+
+  /// Subjects this load will process.
+  final int total;
+
+  /// Subject whose page is currently being opened, or null between subjects.
+  final String? currentSubject;
+
+  /// Display fraction in `0..1`; the subject being read counts as the current
+  /// step. Null while [total] is still unknown.
+  double? get fraction {
+    if (total == 0) return null;
+    final step = currentSubject == null ? completed : completed + 1;
+    return (step / total).clamp(0.0, 1.0).toDouble();
+  }
+}
+
 /// One academic index shown in the classic portal (MC, IRA, IECH, IEPL, IEA,
 /// or CAA). The title is SIGAA's expanded acronym description.
 class AcademicIndex {

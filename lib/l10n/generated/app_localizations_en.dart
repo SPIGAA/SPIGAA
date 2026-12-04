@@ -122,6 +122,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navGrades => 'Grades';
 
   @override
+  String get navAttendance => 'Attendance';
+
+  @override
   String get overviewTitle => 'Home';
 
   @override
@@ -408,7 +411,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get classTabNews => 'News';
 
   @override
-  String get classTabFrequency => 'Frequency';
+  String get classTabAttendance => 'Attendance';
 
   @override
   String get classTabTasks => 'Tasks';
@@ -464,13 +467,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get classNewsEmpty => 'No news in this class.';
 
   @override
-  String get frequencyTotalAbsences => 'Absences recorded';
+  String get attendanceTotalAbsences => 'Absences recorded';
 
   @override
-  String get frequencyMaxAbsences => 'Maximum allowed';
+  String get attendanceMaxAbsences => 'Maximum allowed';
 
   @override
-  String frequencyRemainingAbsences(int count) {
+  String attendanceRemainingAbsences(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -481,13 +484,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get frequencyLimitReached => 'Absence limit reached';
+  String get attendanceLimitReached => 'Absence limit reached';
 
   @override
-  String get frequencyPresent => 'Present';
+  String get attendancePresent => 'Present';
 
   @override
-  String frequencyAbsenceCount(int count) {
+  String attendanceAbsenceCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -498,11 +501,35 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get frequencyUnavailable =>
-      'Frequency is not available for this class.';
+  String get attendanceUnavailable =>
+      'Attendance is not available for this class.';
 
   @override
-  String get frequencyEmpty => 'No absences recorded.';
+  String get attendanceEmpty => 'No absences recorded.';
+
+  @override
+  String get attendanceTitle => 'Attendance';
+
+  @override
+  String get attendanceUnlinked =>
+      'Link the classic SIGAA site to see your attendance.';
+
+  @override
+  String get attendanceLoadingTitle => 'Loading attendance';
+
+  @override
+  String attendanceLoadingSubject(String subject, int current, int total) {
+    return 'Loading attendance for $subject ($current of $total)';
+  }
+
+  @override
+  String attendanceLoadingCount(int completed, int total) {
+    return 'Subjects loaded: $completed of $total';
+  }
+
+  @override
+  String get attendanceSubjectLoadFailed =>
+      'Couldn\'t load attendance for this class.';
 
   @override
   String get activitiesCardTitle => 'My activities';

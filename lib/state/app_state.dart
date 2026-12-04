@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app/navigation.dart';
 import '../app/theme.dart';
 import '../models.dart';
 import '../data/classic/classic.dart';
@@ -87,7 +88,7 @@ class AppState extends ChangeNotifier {
   int homeTabIndex = 0;
 
   void selectHomeTab(int index) {
-    if (index < 0 || index > 3 || homeTabIndex == index) return;
+    if (index < 0 || index >= HomeTabs.count || homeTabIndex == index) return;
     homeTabIndex = index;
     notifyListeners();
   }

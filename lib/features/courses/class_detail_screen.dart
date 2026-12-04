@@ -15,10 +15,10 @@ import 'participants_tab.dart';
 import 'principal_tab.dart';
 import 'quizzes_tab.dart';
 import 'tasks_tab.dart';
-import 'frequency_tab.dart';
+import 'attendance_tab.dart';
 
 /// One class with the classic-site tabs: Principal, Participants, News,
-/// Frequency, Tasks, and Quizzes. Attendance is read-only; quiz attempts are
+/// Attendance, Tasks, and Quizzes. Attendance is read-only; quiz attempts are
 /// opened here but start and send only after explicit user confirmation.
 ///
 /// The base page is fetched once (portal command link → JSF POST); each tab
@@ -30,10 +30,20 @@ class ClassDetailScreen extends StatefulWidget {
     super.key,
     required this.state,
     required this.courseSection,
+    this.initialTab = 0,
   });
+
+  /// Number of tabs in the class detail.
+  static const int tabCount = 6;
+
+  /// Position of the Attendance tab in the class detail's TabBar.
+  static const int attendanceTabIndex = 3;
 
   final AppState state;
   final CourseSection courseSection;
+
+  /// Tab shown when the screen opens; used by the app-wide Attendance summary.
+  final int initialTab;
 
   @override
   State<ClassDetailScreen> createState() => _ClassDetailScreenState();
@@ -42,7 +52,13 @@ class ClassDetailScreen extends StatefulWidget {
 class _ClassDetailScreenState extends State<ClassDetailScreen>
     with TickerProviderStateMixin {
   late final ClassicApi _api = ClassicApi(widget.state.classicSource);
-  late final TabController _tab = TabController(length: 6, vsync: this);
+  late final TabController _tab = TabController(
+    length: ClassDetailScreen.tabCount,
+    vsync: this,
+    initialIndex: widget.initialTab
+        .clamp(0, ClassDetailScreen.tabCount - 1)
+        .toInt(),
+  );
 
   Document? _base;
   Object? _error;
@@ -105,7 +121,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                   Tab(text: l10n.classTabLessons),
                   Tab(text: l10n.classTabParticipants),
                   Tab(text: l10n.classTabNews),
-                  Tab(text: l10n.classTabFrequency),
+                  Tab(text: l10n.classTabAttendance),
                   Tab(text: l10n.classTabTasks),
                   Tab(text: l10n.classTabQuizzes),
                 ],
@@ -121,7 +137,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                   PrincipalTab(api: _api, base: base),
                   ParticipantsTab(api: _api, base: base),
                   ClassNewsTab(api: _api, base: base, state: widget.state),
-                  FrequencyTab(api: _api, base: base),
+                  AttendanceTab(api: _api, base: base),
                   TasksTab(state: widget.state, api: _api, base: base),
                   QuizzesTab(api: _api, base: base),
                 ],
