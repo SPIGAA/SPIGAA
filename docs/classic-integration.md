@@ -8,6 +8,7 @@ requests; pure-Dart parsers under `lib/data/classic/` produce the models consume
 ## Current features
 
 - Course list and detail tabs for lessons, participants, course news, and attendance
+- App-wide attendance summary with absence totals and limits for every current class
 - Portal news and activity cards
 - Grade reports from each current course's **Ver Notas** page
 - Lesson attachment downloads and existing task-submission file viewing
