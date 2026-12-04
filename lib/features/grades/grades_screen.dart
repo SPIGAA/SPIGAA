@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../app/navigation.dart';
 import '../../features/classic/classic_error_text.dart';
 import '../../features/classic/classic_data_controller.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
+import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
 import 'period_card.dart';
 import 'subject_card.dart';
@@ -25,7 +27,7 @@ class GradesScreen extends StatefulWidget {
 }
 
 class _GradesScreenState extends State<GradesScreen> {
-  static const int _gradesTabIndex = 2;
+  static const int _gradesTabIndex = HomeTabs.grades;
 
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _progressSnackBar;
   bool _snackBarPending = false;
@@ -216,9 +218,6 @@ class _GradesProgressSnackBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final baseStyle = DefaultTextStyle.of(context).style;
-
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
@@ -238,27 +237,10 @@ class _GradesProgressSnackBar extends StatelessWidget {
           label = l10n.gradesLoadingCount(completed, total);
         }
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.gradesLoadingTitle,
-              style: baseStyle.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(label, style: baseStyle),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: progress?.fraction,
-              minHeight: 4,
-              borderRadius: BorderRadius.circular(4),
-              color: theme.colorScheme.inversePrimary,
-              backgroundColor: theme.colorScheme.onInverseSurface.withValues(
-                alpha: 0.2,
-              ),
-            ),
-          ],
+        return LoadProgressSnackBar(
+          title: l10n.gradesLoadingTitle,
+          label: label,
+          value: progress?.fraction,
         );
       },
     );

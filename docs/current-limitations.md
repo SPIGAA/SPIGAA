@@ -5,6 +5,8 @@
   optional and require local `SIGAA_USERNAME` and `SIGAA_PASSWORD` environment variables.
 - The classic-site link depends on the provider's WebView session and network availability. Logout
   attempts to clear its cookies; platform cookie cleanup is best-effort.
+- The app-wide attendance summary opens each current class in sequence, so it can take longer on a
+  slow connection; attendance is not cached for offline use.
 - Android is the most complete target. Native launcher widgets are implemented on Android and iOS;
   Android App Functions and background widget refresh are not available on every Flutter target.
 - The Android application ID and release signing configuration are development placeholders. The

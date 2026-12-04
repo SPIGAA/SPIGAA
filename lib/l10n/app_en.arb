@@ -43,6 +43,7 @@
   "navHome": "Home",
   "navSchedule": "Schedule",
   "navGrades": "Grades",
+  "navAttendance": "Attendance",
 
   "overviewTitle": "Home",
   "overviewGreeting": "Hello, {firstName}",
@@ -196,7 +197,7 @@
   "classTabLessons": "Overview",
   "classTabParticipants": "Participants",
   "classTabNews": "News",
-  "classTabFrequency": "Frequency",
+  "classTabAttendance": "Attendance",
   "classTabTasks": "Tasks",
   "classTabQuizzes": "Quizzes",
   "participantsTeachers": "Teachers",
@@ -227,20 +228,39 @@
   },
   "attachmentFileType": "this file",
   "classNewsEmpty": "No news in this class.",
-  "frequencyTotalAbsences": "Absences recorded",
-  "frequencyMaxAbsences": "Maximum allowed",
-  "frequencyRemainingAbsences": "{count, plural, =1{1 absence remains} other{{count} absences remain}}",
-  "@frequencyRemainingAbsences": {
+  "attendanceTotalAbsences": "Absences recorded",
+  "attendanceMaxAbsences": "Maximum allowed",
+  "attendanceRemainingAbsences": "{count, plural, =1{1 absence remains} other{{count} absences remain}}",
+  "@attendanceRemainingAbsences": {
     "placeholders": { "count": { "type": "int" } }
   },
-  "frequencyLimitReached": "Absence limit reached",
-  "frequencyPresent": "Present",
-  "frequencyAbsenceCount": "{count, plural, =1{1 absence} other{{count} absences}}",
-  "@frequencyAbsenceCount": {
+  "attendanceLimitReached": "Absence limit reached",
+  "attendancePresent": "Present",
+  "attendanceAbsenceCount": "{count, plural, =1{1 absence} other{{count} absences}}",
+  "@attendanceAbsenceCount": {
     "placeholders": { "count": { "type": "int" } }
   },
-  "frequencyUnavailable": "Frequency is not available for this class.",
-  "frequencyEmpty": "No absences recorded.",
+  "attendanceUnavailable": "Attendance is not available for this class.",
+  "attendanceEmpty": "No absences recorded.",
+  "attendanceTitle": "Attendance",
+  "attendanceUnlinked": "Link the classic SIGAA site to see your attendance.",
+  "attendanceLoadingTitle": "Loading attendance",
+  "attendanceLoadingSubject": "Loading attendance for {subject} ({current} of {total})",
+  "@attendanceLoadingSubject": {
+    "placeholders": {
+      "subject": { "type": "String" },
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "attendanceLoadingCount": "Subjects loaded: {completed} of {total}",
+  "@attendanceLoadingCount": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "attendanceSubjectLoadFailed": "Couldn't load attendance for this class.",
 
   "activitiesCardTitle": "My activities",
   "activitiesEmpty": "No activities registered.",

@@ -46,6 +46,27 @@ ScheduleDay scheduleDayWithClasses(int weekday, List<ClassSession> classes) =>
 /// whatever day the suite runs on).
 int get _otherWeekday => _todayWeekday == 2 ? 3 : 2;
 
+/// Scrolls the recurring strip until [label] is visible, then taps it.
+///
+/// The strip only builds the tabs near the current scroll offset, so a
+/// weekday such as Saturday may not exist in the tree after an arbitrary
+/// drag. The strip repeats every seven tabs, so scrolling forward always
+/// reaches the requested day.
+Future<void> tapDayTab(WidgetTester tester, String label) async {
+  final strip = find.byKey(const ValueKey('schedule-day-strip'));
+  for (var attempt = 0; attempt < 10; attempt++) {
+    final visible = find.text(label).hitTestable();
+    if (visible.evaluate().isNotEmpty) {
+      await tester.tap(visible.first);
+      await tester.pumpAndSettle();
+      return;
+    }
+    await tester.drag(strip, const Offset(-100, 0));
+    await tester.pumpAndSettle();
+  }
+  fail('Could not find the $label day tab');
+}
+
 void main() {
   AppState stateWith(List<ScheduleDay> days) => AppState()..schedule = days;
 
@@ -98,14 +119,7 @@ void main() {
     ]);
     await pumpLocalized(tester, ScheduleScreen(state: state));
 
-    await tester.drag(
-      find.byKey(const ValueKey('schedule-day-strip')),
-      const Offset(300, 0),
-    );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text(weekdayName(7)).first);
-    await tester.tap(find.text(weekdayName(7)).first);
-    await tester.pumpAndSettle();
+    await tapDayTab(tester, weekdayName(7));
     expect(find.text('Aula 7'), findsOneWidget);
 
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
@@ -128,17 +142,8 @@ void main() {
     ]);
     await pumpLocalized(tester, ScheduleScreen(state: state));
 
-    await tester.drag(
-      find.byKey(const ValueKey('schedule-day-strip')),
-      const Offset(300, 0),
-    );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text(weekdayName(7)).first);
-    await tester.tap(find.text(weekdayName(7)).first);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text(weekdayName(1)).first);
-    await tester.tap(find.text(weekdayName(1)).first);
-    await tester.pumpAndSettle();
+    await tapDayTab(tester, weekdayName(7));
+    await tapDayTab(tester, weekdayName(1));
     expect(find.text('Aula 1'), findsOneWidget);
   });
 
