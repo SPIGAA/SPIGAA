@@ -4,8 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
+# Validation is read-only. This workflow must never create releases or access
+# the production Android signing key.
 permissions:
   contents: read
 
@@ -44,11 +47,15 @@ jobs:
       - name: Test
         run: flutter test
 
+  # Desktop and Android smoke builds validate pull requests and manual runs.
+  # A push to main intentionally runs only analyze-and-test: successful main
+  # validation is what triggers the Experimental release workflow.
   linux:
     name: Linux (x64)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: analyze-and-test
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.2.0
@@ -112,6 +119,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     needs: analyze-and-test
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     defaults:
       run:
         shell: pwsh
@@ -147,22 +155,23 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android (${{ matrix.flavor }})
+    name: Android (${{ matrix.flavor }}, arm64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: analyze-and-test
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - flavor: stable
             applicationId: com.SPIGAA.SPIGAA
-            outputPrefix: spigaa-android-
+            outputName: spigaa-android-arm64-v8a.apk
             manifestUrl: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
             otherManifestUrl: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
           - flavor: experimental
             applicationId: com.SPIGAA.SPIGAA.dev
-            outputPrefix: spigaa-android-dev-
+            outputName: spigaa-android-dev-arm64-v8a.apk
             manifestUrl: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
             otherManifestUrl: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
     steps:
@@ -203,55 +212,14 @@ jobs:
             'kotlin.daemon.jvmargs=-Xmx1536m' \
             'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
 
-      - name: Configure Android signing
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 is required for $GITHUB_EVENT_NAME builds."
-            exit 1
-          fi
-
-          for name in KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
-            if [ -z "${!name:-}" ]; then
-              echo "::error::$name is not configured for this build."
-              exit 1
-            fi
-          done
-
-          mkdir -p "$HOME/.android"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode \
-            > "$HOME/.android/release-key.jks"
-
-          if [ ! -s "$HOME/.android/release-key.jks" ]; then
-            echo "::error::Decoded release keystore is empty."
-            exit 1
-          fi
-
-          cat > android/key.properties <<EOF
-          storePassword=$KEYSTORE_PASSWORD
-          keyPassword=$KEY_PASSWORD
-          keyAlias=$KEY_ALIAS
-          storeFile=$HOME/.android/release-key.jks
-          EOF
-
-      - name: Use debug signing for pull requests
-        if: github.event_name == 'pull_request'
+      # Validation builds are always debug-signed. The permanent release key is
+      # only available to the two release workflows.
+      - name: Force debug signing for validation builds
         shell: bash
         run: |
           set -euo pipefail
-
-          # Pull requests must never use the permanent release key, even when the
-          # repository secrets would otherwise be available (same-repository PRs).
           rm -f android/key.properties
-          echo "::warning::Pull request build: using the debug signing key."
+          echo "::warning::Validation build: APK is debug-signed; release secrets are not used."
 
       - name: Provide Android SDK platform 37
         run: |
@@ -278,15 +246,15 @@ jobs:
       - name: Generate l10n
         run: flutter gen-l10n
 
-      - name: Build Android release APK (${{ matrix.flavor }})
+      - name: Build Android arm64 smoke APK (${{ matrix.flavor }})
         run: |
-          flutter build apk --release --split-per-abi --flavor ${{ matrix.flavor }} \
+          flutter build apk --release --target-platform android-arm64 --split-per-abi \
+            --flavor ${{ matrix.flavor }} \
             --dart-define=UPDATE_MANIFEST_URL=${{ matrix.manifestUrl }} \
-            --build-name=${{ github.event_name == 'pull_request' && 'PR' || github.ref_name }} \
+            --build-name=${{ github.event_name == 'pull_request' && 'PR' || 'manual' }} \
             --build-number=${{ github.run_number }}
 
-      - name: Verify APK package IDs and versionCodes (${{ matrix.flavor }})
-        id: apk_codes
+      - name: Verify arm64 package ID and versionCode (${{ matrix.flavor }})
         shell: bash
         run: |
           set -euo pipefail
@@ -295,35 +263,29 @@ jobs:
           AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
           test -n "$AAPT"
 
-          BASE_CODE=${{ github.run_number }}
-          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          APK="build/app/outputs/flutter-apk/app-arm64-v8a-${{ matrix.flavor }}-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "::error::Missing arm64 APK: $APK"
+            exit 1
+          fi
 
-          for ABI in armeabi-v7a arm64-v8a x86_64; do
-            APK="build/app/outputs/flutter-apk/app-${ABI}-${{ matrix.flavor }}-release.apk"
-            if [ ! -f "$APK" ]; then
-              echo "::error::Missing APK: $APK"
-              exit 1
-            fi
+          BADGING="$("$AAPT" dump badging "$APK")"
+          PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
+          VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
+          VERSION_NAME="$(grep -oP "versionName='\\K[^']+" <<< "$BADGING")"
 
-            BADGING="$("$AAPT" dump badging "$APK")"
-            PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
-            VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
-            VERSION_NAME="$(grep -oP "versionName='\\K[^']+" <<< "$BADGING")"
+          if [ "$PACKAGE" != "${{ matrix.applicationId }}" ]; then
+            echo "::error::$APK package is $PACKAGE, expected ${{ matrix.applicationId }}"
+            exit 1
+          fi
 
-            if [ "$PACKAGE" != "${{ matrix.applicationId }}" ]; then
-              echo "::error::$APK package is $PACKAGE, expected ${{ matrix.applicationId }}"
-              exit 1
-            fi
+          EXPECTED=$(( ${{ github.run_number }} + 2000 ))
+          if [ "$VERSION_CODE" != "$EXPECTED" ]; then
+            echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED (base + arm64 offset 2000)"
+            exit 1
+          fi
 
-            EXPECTED=$((BASE_CODE + OFFSETS[$ABI]))
-            if [ "$VERSION_CODE" != "$EXPECTED" ]; then
-              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED (base $BASE_CODE + $ABI offset)"
-              exit 1
-            fi
-
-            echo "$ABI=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-            echo "$APK: package=$PACKAGE versionName=$VERSION_NAME versionCode=$VERSION_CODE"
-          done
+          echo "$APK: package=$PACKAGE versionName=$VERSION_NAME versionCode=$VERSION_CODE"
 
       - name: Verify compiled manifest URL (${{ matrix.flavor }})
         shell: bash
@@ -344,114 +306,20 @@ jobs:
           echo "Embedded manifest URL verified: ${{ matrix.manifestUrl }}"
           echo "Other channel URL correctly absent."
 
-      - name: Verify release signing (${{ matrix.flavor }})
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 is required for $GITHUB_EVENT_NAME builds."
-            exit 1
-          fi
-
-          if [ -z "$EXPECTED_CERT_SHA256" ]; then
-            echo "::error::ANDROID_CERT_SHA256 repository variable is required for signed builds."
-            exit 1
-          fi
-
-          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
-          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "::error::ANDROID_CERT_SHA256 must be a 64-character hexadecimal SHA-256 fingerprint."
-            exit 1
-          fi
-
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          test -n "$APKSIGNER"
-
-          for ABI in armeabi-v7a arm64-v8a x86_64; do
-            APK="build/app/outputs/flutter-apk/app-${ABI}-${{ matrix.flavor }}-release.apk"
-            if ! CERTS="$("$APKSIGNER" verify --print-certs "$APK")"; then
-              echo "::error::apksigner failed to verify $APK."
-              exit 1
-            fi
-
-            if grep -q "CN=Android Debug" <<< "$CERTS"; then
-              echo "::error::$APK is signed with the Android debug key."
-              exit 1
-            fi
-
-            DIGESTS="$(
-              grep -E 'certificate SHA-256 digest:' <<< "$CERTS" \
-                | sed -E 's/.*certificate SHA-256 digest:[[:space:]]*//' \
-                | tr '[:upper:]' '[:lower:]' \
-                | tr -d ':' \
-                | sed -E 's/[[:space:]]+//g' \
-                | sed '/^$/d' \
-                | sort -u
-            )"
-
-            if [ -z "$DIGESTS" ]; then
-              echo "::error::Could not read a signing certificate SHA-256 from $APK."
-              exit 1
-            fi
-
-            while IFS= read -r ACTUAL; do
-              if [ "$ACTUAL" != "$EXPECTED" ]; then
-                echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
-                exit 1
-              fi
-            done <<< "$DIGESTS"
-          done
-          echo "All ${{ matrix.flavor }} APKs use the expected release certificate."
-
-      - name: Stage APKs (${{ matrix.flavor }})
+      - name: Stage arm64 APK (${{ matrix.flavor }})
         run: |
           set -euo pipefail
           cd build/app/outputs/flutter-apk
-          for ABI in armeabi-v7a arm64-v8a x86_64; do
-            SRC="app-${ABI}-${{ matrix.flavor }}-release.apk"
-            if [ "${{ matrix.flavor }}" = "stable" ]; then
-              DEST="$GITHUB_WORKSPACE/${{ matrix.outputPrefix }}${ABI}.apk"
-            else
-              case "$ABI" in
-                armeabi-v7a) CODE="${{ steps.apk_codes.outputs['armeabi-v7a'] }}" ;;
-                arm64-v8a) CODE="${{ steps.apk_codes.outputs['arm64-v8a'] }}" ;;
-                x86_64) CODE="${{ steps.apk_codes.outputs['x86_64'] }}" ;;
-              esac
-              DEST="$GITHUB_WORKSPACE/${{ matrix.outputPrefix }}${ABI}-${CODE}.apk"
-            fi
-            cp "$SRC" "$DEST"
-            echo "Staged $DEST"
-          done
+          SRC="app-arm64-v8a-${{ matrix.flavor }}-release.apk"
+          DEST="$GITHUB_WORKSPACE/${{ matrix.outputName }}"
+          cp "$SRC" "$DEST"
+          echo "Staged $DEST"
 
-      - name: Upload Android artifact (${{ matrix.flavor }}, armeabi-v7a)
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-${{ matrix.flavor }}-armeabi-v7a
-          path: ${{ matrix.outputPrefix }}armeabi-v7a*.apk
-          archive: false
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Upload Android artifact (${{ matrix.flavor }}, arm64-v8a)
+      - name: Upload Android arm64 artifact (${{ matrix.flavor }})
         uses: actions/upload-artifact@v7
         with:
           name: android-${{ matrix.flavor }}-arm64-v8a
-          path: ${{ matrix.outputPrefix }}arm64-v8a*.apk
-          archive: false
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Upload Android artifact (${{ matrix.flavor }}, x86_64)
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-${{ matrix.flavor }}-x86_64
-          path: ${{ matrix.outputPrefix }}x86_64*.apk
+          path: ${{ matrix.outputName }}
           archive: false
           retention-days: 14
           if-no-files-found: error

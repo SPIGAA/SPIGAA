@@ -1,15 +1,21 @@
 name: Release Experimental
 
+# Experimental is a continuously updated channel: every successful Build App
+# run for a push/merge to main publishes a new Experimental build. Stable is
+# published separately from v* tags.
 on:
-  push:
-    tags:
-      - 'experimental-v*'
+  workflow_run:
+    workflows: ["Build App"]
+    types: [completed]
+    branches: [main]
 
+# Release publication needs write access. Validation never runs here: this
+# workflow only starts after the trusted main-branch workflow succeeds.
 permissions:
   contents: write
 
-# One Experimental release at a time. Combined with the monotonic guard below,
-# a stale run can never replace a newer Experimental manifest.
+# Serialize Experimental publishing. A newer run may wait, but an in-flight
+# publication must never be interrupted after assets have been uploaded.
 concurrency:
   group: release-experimental
   cancel-in-progress: false
@@ -25,50 +31,133 @@ jobs:
     name: Build and Release Experimental
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # Defense in depth: the trigger filters Build App/main, but every relevant
+    # field is checked explicitly before any signing secret is used.
+    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Validate trigger tag
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF#refs/tags/}"
-          if [[ ! "$TAG" =~ ^experimental-v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Experimental releases require an experimental-v<semver> tag, got: $TAG"
-            exit 1
-          fi
-          VERSION="${TAG#experimental-v}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Releasing Experimental $VERSION from $TAG"
-
-      - name: Refuse to replace a newer Experimental manifest
+      - name: Validate workflow_run provenance
+        id: provenance
         shell: bash
         env:
-          NEW_VERSION: ${{ steps.version.outputs.version }}
+          TRIGGER_NAME: ${{ github.event.workflow_run.name }}
+          TRIGGER_EVENT: ${{ github.event.workflow_run.event }}
+          TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TRIGGER_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TRIGGER_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          CURRENT_JSON="$(curl -fsSL "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json" || true)"
-          if [ -z "$CURRENT_JSON" ]; then
-            echo "No existing Experimental manifest; starting the channel."
-            exit 0
+
+          if [ "$TRIGGER_NAME" != "Build App" ]; then
+            echo "::error::Refusing to publish: triggering workflow is '$TRIGGER_NAME', not 'Build App'."
+            exit 1
           fi
-          CURRENT_JSON="$CURRENT_JSON" python3 - "$NEW_VERSION" <<'PY'
-          import json, os, re, sys
-          data = json.loads(os.environ['CURRENT_JSON'])
-          current = data.get('versionName', '')
-          new = sys.argv[1]
-          def parts(v):
-              m = re.match(r'^(\d+)\.(\d+)\.(\d+)', v)
-              return tuple(int(x) for x in m.groups()) if m else None
-          cur, nxt = parts(current), parts(new)
-          if cur is not None and nxt is not None and nxt < cur:
-              sys.exit(f'refusing to publish {new}: Experimental is already {current}')
-          PY
+          if [ "$TRIGGER_EVENT" != "push" ]; then
+            echo "::error::Refusing to publish: triggering event is '$TRIGGER_EVENT', not 'push'."
+            exit 1
+          fi
+          if [ "$TRIGGER_CONCLUSION" != "success" ]; then
+            echo "::error::Refusing to publish: triggering workflow concluded '$TRIGGER_CONCLUSION'."
+            exit 1
+          fi
+          if [ "$TRIGGER_BRANCH" != "main" ]; then
+            echo "::error::Refusing to publish: triggering branch is '$TRIGGER_BRANCH', not 'main'."
+            exit 1
+          fi
+          if [ "$TRIGGER_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::Refusing to publish: triggering repository is '$TRIGGER_REPO', not '$GITHUB_REPOSITORY'."
+            exit 1
+          fi
+          if ! [[ "$TRIGGER_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Refusing to publish: invalid source commit SHA '$TRIGGER_SHA'."
+            exit 1
+          fi
+          if ! [[ "$TRIGGER_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Refusing to publish: invalid Build App run number '$TRIGGER_RUN_NUMBER'."
+            exit 1
+          fi
+
+          {
+            echo "head_sha=$TRIGGER_SHA"
+            echo "candidate_base=$TRIGGER_RUN_NUMBER"
+            echo "run_id=$TRIGGER_RUN_ID"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Publishing Experimental from Build App run $TRIGGER_RUN_ID ($TRIGGER_SHA)."
+
+      - name: Check out the exact validated commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.provenance.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Verify checked-out commit is the validated commit
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL="$(git rev-parse HEAD)"
+          if [ "$ACTUAL" != "$HEAD_SHA" ]; then
+            echo "::error::Checked out $ACTUAL, expected validated commit $HEAD_SHA."
+            exit 1
+          fi
+          echo "Checked out validated commit $HEAD_SHA."
+
+      - name: Verify main still points at the validated commit
+        id: stale_before_build
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          REMOTE_MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -z "$REMOTE_MAIN" ]; then
+            echo "::error::Could not read origin/main."
+            exit 1
+          fi
+          if [ "$REMOTE_MAIN" != "$HEAD_SHA" ]; then
+            echo "::error::main advanced to $REMOTE_MAIN while this run was queued; refusing to build stale commit $HEAD_SHA."
+            exit 1
+          fi
+          echo "main still points at $HEAD_SHA."
+
+      - name: Resolve monotonic Experimental version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          CANDIDATE_BASE: ${{ steps.provenance.outputs.candidate_base }}
+        run: |
+          set -euo pipefail
+
+          APP_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n1)"
+          if [ -z "$APP_VERSION" ]; then
+            echo "::error::Could not read a semantic app version from pubspec.yaml."
+            exit 1
+          fi
+
+          MANIFEST_FILE="$(mktemp)"
+          ASSETS_FILE="$(mktemp)"
+          python3 tool/fetch_experimental_state.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$EXPERIMENTAL_TAG" \
+            --manifest-url "$MANIFEST_URL" \
+            --manifest-output "$MANIFEST_FILE" \
+            --assets-output "$ASSETS_FILE"
+
+          python3 tool/experimental_release_version.py \
+            --app-version "$APP_VERSION" \
+            --head-sha "$HEAD_SHA" \
+            --candidate-base "$CANDIDATE_BASE" \
+            --manifest-file "$MANIFEST_FILE" \
+            --assets-file "$ASSETS_FILE" \
+            --github-output "$GITHUB_OUTPUT"
+
+          echo "Resolved the Experimental version (see JSON above)."
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.2.0
@@ -165,16 +254,21 @@ jobs:
         run: flutter gen-l10n
 
       - name: Build Experimental APKs (all ABIs)
+        env:
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           flutter build apk --release --split-per-abi --flavor experimental \
             --dart-define=UPDATE_MANIFEST_URL="$MANIFEST_URL" \
-            --build-name=${{ steps.version.outputs.version }} \
-            --build-number=${{ github.run_number }}
+            --build-name="$VERSION_NAME" \
+            --build-number="$BASE_CODE"
 
-      - name: Verify package IDs, ABI offsets, and signing
+      - name: Verify package IDs, ABI offsets, versionName, and signing
         shell: bash
         env:
           EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -192,7 +286,6 @@ jobs:
             exit 1
           fi
 
-          BASE_CODE=${{ github.run_number }}
           declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
           cd build/app/outputs/flutter-apk
 
@@ -201,13 +294,18 @@ jobs:
             BADGING="$("$AAPT" dump badging "$APK")"
             PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
             VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
+            ACTUAL_NAME="$(grep -oP "versionName='\\K[^']+" <<< "$BADGING")"
             if [ "$PACKAGE" != "$APPLICATION_ID" ]; then
               echo "::error::$APK package is $PACKAGE, expected $APPLICATION_ID"
               exit 1
             fi
+            if [ "$ACTUAL_NAME" != "$VERSION_NAME" ]; then
+              echo "::error::$APK versionName is $ACTUAL_NAME, expected $VERSION_NAME"
+              exit 1
+            fi
             EXPECTED_CODE=$((BASE_CODE + OFFSETS[$ABI]))
             if [ "$VERSION_CODE" != "$EXPECTED_CODE" ]; then
-              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED_CODE"
+              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED_CODE (base $BASE_CODE + $ABI offset)"
               exit 1
             fi
 
@@ -251,10 +349,11 @@ jobs:
 
       - name: Stage version-qualified APK assets
         shell: bash
+        env:
+          BASE_CODE: ${{ steps.version.outputs.base }}
         run: |
           set -euo pipefail
           cd build/app/outputs/flutter-apk
-          BASE_CODE=${{ github.run_number }}
           declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
           for ABI in armeabi-v7a arm64-v8a x86_64; do
             CODE=$((BASE_CODE + OFFSETS[$ABI]))
@@ -265,27 +364,27 @@ jobs:
 
       - name: Generate version-qualified SHA-256 checksums
         shell: bash
+        env:
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           set -euo pipefail
-          BASE_CODE=${{ github.run_number }}
           declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
           FILES=()
           for ABI in armeabi-v7a arm64-v8a x86_64; do
             FILES+=("spigaa-android-dev-${ABI}-$((BASE_CODE + OFFSETS[$ABI])).apk")
           done
-          sha256sum "${FILES[@]}" > "SHA256SUMS-${{ steps.version.outputs.version }}.txt"
-          cat "SHA256SUMS-${{ steps.version.outputs.version }}.txt"
-
-      - name: Get source commit
-        id: source_commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          sha256sum "${FILES[@]}" > "SHA256SUMS-${VERSION_NAME}.txt"
+          cat "SHA256SUMS-${VERSION_NAME}.txt"
 
       - name: Generate Experimental manifest from real APKs
+        shell: bash
         env:
-          SOURCE_COMMIT: ${{ steps.source_commit.outputs.sha }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           set -euo pipefail
-          BASE_CODE=${{ github.run_number }}
           declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
           APK_ARGS=()
           CODE_ARGS=()
@@ -297,13 +396,13 @@ jobs:
 
           dart run tool/generate_update_manifest.dart \
             --application-id "$APPLICATION_ID" \
-            --version-name "${{ steps.version.outputs.version }}" \
+            --version-name "$VERSION_NAME" \
             --base-version-code "$BASE_CODE" \
             --min-sdk 24 \
             --base-asset-url "https://github.com/SPIGAA/SPIGAA/releases/download/${EXPERIMENTAL_TAG}/" \
             --release-url "https://github.com/SPIGAA/SPIGAA/releases/tag/${EXPERIMENTAL_TAG}" \
-            --notes "Experimental release ${{ steps.version.outputs.version }}" \
-            --source-commit "$SOURCE_COMMIT" \
+            --notes "Experimental build $VERSION_NAME" \
+            --source-commit "$HEAD_SHA" \
             "${APK_ARGS[@]}" "${CODE_ARGS[@]}" \
             --output update-android.json
           cat update-android.json
@@ -311,17 +410,19 @@ jobs:
       - name: Validate manifest and uploaded files
         shell: bash
         env:
-          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
-          SOURCE_COMMIT: ${{ steps.source_commit.outputs.sha }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os
           data = json.load(open('update-android.json'))
           assert data['schemaVersion'] == 1
           assert data['applicationId'] == 'com.SPIGAA.SPIGAA.dev'
-          assert data['versionName'] == os.environ['EXPECTED_VERSION']
-          assert data['sourceCommit'] == os.environ['SOURCE_COMMIT']
+          assert data['versionName'] == os.environ['VERSION_NAME']
+          assert data['sourceCommit'] == os.environ['HEAD_SHA']
           assert isinstance(data['versionCode'], int) and data['versionCode'] > 0
+          assert data['versionCode'] == int(os.environ['BASE_CODE'])
           assert len(data['apks']) == 3
           offsets = {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}
           seen = set()
@@ -343,39 +444,57 @@ jobs:
           print('Manifest validation passed')
           PY
 
-      # Re-check after the build so a stale run that was queued behind a newer
-      # one cannot replace the newer manifest.
-      - name: Re-check Experimental manifest version before publishing
+      # Final gate: main must still be the validated commit, and no other
+      # publication may have advanced the Experimental version while we built.
+      - name: Re-check commit and release state before publishing
         shell: bash
         env:
-          NEW_VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          CANDIDATE_BASE: ${{ steps.provenance.outputs.candidate_base }}
+          EXPECTED_BASE: ${{ steps.version.outputs.base }}
+          EXPECTED_VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           set -euo pipefail
-          CURRENT_JSON="$(curl -fsSL "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json" || true)"
-          if [ -z "$CURRENT_JSON" ]; then exit 0; fi
-          CURRENT_JSON="$CURRENT_JSON" python3 - "$NEW_VERSION" <<'PY'
-          import json, os, re, sys
-          data = json.loads(os.environ['CURRENT_JSON'])
-          current = data.get('versionName', '')
-          new = sys.argv[1]
-          def parts(v):
-              m = re.match(r'^(\d+)\.(\d+)\.(\d+)', v)
-              return tuple(int(x) for x in m.groups()) if m else None
-          cur, nxt = parts(current), parts(new)
-          if cur is not None and nxt is not None and nxt < cur:
-              sys.exit(f'refusing to publish {new}: Experimental is already {current}')
-          PY
+
+          REMOTE_MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$REMOTE_MAIN" != "$HEAD_SHA" ]; then
+            echo "::error::main advanced to $REMOTE_MAIN; refusing to publish stale commit $HEAD_SHA."
+            exit 1
+          fi
+
+          APP_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n1)"
+          MANIFEST_FILE="$(mktemp)"
+          ASSETS_FILE="$(mktemp)"
+          python3 tool/fetch_experimental_state.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$EXPERIMENTAL_TAG" \
+            --manifest-url "$MANIFEST_URL" \
+            --manifest-output "$MANIFEST_FILE" \
+            --assets-output "$ASSETS_FILE"
+
+          python3 tool/experimental_release_version.py \
+            --app-version "$APP_VERSION" \
+            --head-sha "$HEAD_SHA" \
+            --candidate-base "$CANDIDATE_BASE" \
+            --manifest-file "$MANIFEST_FILE" \
+            --assets-file "$ASSETS_FILE" \
+            --expect-base "$EXPECTED_BASE" \
+            --expect-version-name "$EXPECTED_VERSION_NAME"
+
+          echo "Final stale-run and monotonic checks passed."
 
       - name: Publish Experimental APKs and checksums
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.EXPERIMENTAL_TAG }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.provenance.outputs.head_sha }}
           name: SPIGAA Experimental
           body: |
-            Experimental release ${{ steps.version.outputs.version }}
+            Experimental build ${{ steps.version.outputs.version_name }}
 
-            Source commit: ${{ steps.source_commit.outputs.sha }}
+            Source commit: ${{ steps.provenance.outputs.head_sha }}
+            Build App run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.provenance.outputs.run_id }}
           draft: false
           prerelease: true
           make_latest: false
@@ -384,7 +503,7 @@ jobs:
             spigaa-android-dev-armeabi-v7a-*.apk
             spigaa-android-dev-arm64-v8a-*.apk
             spigaa-android-dev-x86_64-*.apk
-            SHA256SUMS-${{ steps.version.outputs.version }}.txt
+            SHA256SUMS-${{ steps.version.outputs.version_name }}.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

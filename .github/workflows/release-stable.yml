@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 # Serialize all Stable releases. A stale run must never overwrite the
 # `latest` release with an older manifest.
@@ -44,6 +45,30 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Releasing Stable $VERSION from $TAG"
+
+      - name: Verify Stable tag points at a validated main commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$TAG_SHA" refs/remotes/origin/main; then
+            echo "::error::Stable tag points at $TAG_SHA, which is not part of main. Tag only commits that passed Build App on main."
+            exit 1
+          fi
+
+          RUN_COUNT="$(
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-app.yml/runs?head_sha=$TAG_SHA&event=push&status=success&per_page=1" \
+              --jq '.total_count'
+          )"
+          if [ "${RUN_COUNT:-0}" -lt 1 ]; then
+            echo "::error::No successful Build App push run exists for $TAG_SHA. Refusing to publish an unvalidated commit."
+            exit 1
+          fi
+          echo "Stable tag commit $TAG_SHA is on main and passed Build App."
 
       - name: Refuse to downgrade the latest Stable release
         shell: bash

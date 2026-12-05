@@ -73,13 +73,13 @@ changes this mapping at runtime.
 
 | Area | Today | Consequence |
 | --- | --- | --- |
-| Distribution | `.github/workflows/build-app.yml` builds APKs for pushes/PRs and uploads workflow artifacts only | No GitHub Release exists yet; the release workflows in this plan are still to be added |
-| Release signing | **Done and verified 2026-12-02.** `android/app/build.gradle.kts` reads `android/key.properties`; PRs are forced to debug signing; trusted builds verify the release certificate | Preserve this setup; extend verification to both flavors |
+| Distribution | `build-app.yml` validates PRs/manual runs with desktop and ARM64 smoke builds; main pushes run analysis/tests only. `release-experimental.yml` publishes automatically after a successful main `Build App` run. `release-stable.yml` publishes from `v*` tags. | Stable and Experimental publish through independent, serialized workflows; only release workflows receive the production key |
+| Release signing | **Done and verified 2026-12-02.** `android/app/build.gradle.kts` reads `android/key.properties`. Only `release-stable.yml` and `release-experimental.yml` configure the release keystore and verify the certificate. `build-app.yml` always forces debug signing and cannot read signing secrets. | Preserve this separation; never reintroduce release signing into validation jobs |
 | Signing evidence | `main` push run [`46983029521`](https://github.com/SPIGAA/SPIGAA/actions/runs/46983029521): all three split APKs report `CN=SPIGAA, O=SPIGAA, C=BR`, SHA-256 `08caf4624b32afa461faaeb8e29279d67cbb9a78f6598c5abb24b624836271b8` | Same key must sign Stable and Experimental |
 | App identity | One application, `com.SPIGAA.SPIGAA`, label `SPIGAA` | Add an `experimental` flavor with `com.SPIGAA.SPIGAA.dev`; do not change the Stable ID |
 | Version | `pubspec.yaml` = `1.0.0+1`; Gradle uses `flutter.versionCode` / `flutter.versionName` | Base version is shared by the build; each application keeps its own published sequence |
-| APK splits | CI runs `flutter build apk --release --split-per-abi` and renames outputs to `spigaa-android-*` | Keep three ABIs per application; add the flavor to build and artifact names |
-| ABI versionCode mechanism | Flutter 3.50.1's Gradle plugin applies the ABI offsets when `--split-per-abi` sets the `split-per-abi` Gradle property. The project has no custom `onVariants`/`versionCodeOverride`, and `android/app/build.gradle.kts` sets the base code from `flutter.versionCode`. CI currently verifies signing but not versionCode | No custom Gradle offset is required for the observed values; CI must still assert each APK's actual versionCode and reject `force-version-code-ignoring-abi` builds |
+| APK splits | PR/manual CI builds one ARM64 smoke APK per flavor. Release workflows build all three ABIs per flavor with `--split-per-abi`. | Ordinary PR validation is cheap; the three-ABI artifacts are built only when publishing |
+| ABI versionCode mechanism | Flutter 3.50.1's Gradle plugin applies the ABI offsets when `--split-per-abi` sets the `split-per-abi` Gradle property. The project has no custom `onVariants`/`versionCodeOverride`, and `android/app/build.gradle.kts` sets the base code from `flutter.versionCode`. Every workflow asserts the resulting per-ABI codes. | No custom Gradle offset is required; release CI rejects incorrect offsets and `force-version-code-ignoring-abi` builds |
 | Install permission | No `REQUEST_INSTALL_PACKAGES`, no `FileProvider`, no install intent in the original state | Required for APK installation on Android 8+ |
 | Update core | Manifest fetching/validation, version comparison, SHA-256 verification, APK download, native installer, signature verification, permission flow, and unit tests were implemented in the working branch | Keep and adapt only where the two-application model requires it |
 | Per-ABI selection | Manifest model and download path were refactored to select by `Build.SUPPORTED_ABIS` | Extend to per-ABI `versionCode`; do not reintroduce a shared top-level code |
@@ -102,21 +102,19 @@ The following work is already implemented or has been verified and must not be d
 - install-unknown-apps permission detection and settings flow;
 - the update controller state machine and the update card/dialog skeleton;
 - the per-ABI manifest model and ABI selection logic;
-- update unit tests and the localized strings already added.
+- update unit tests and the localized strings already added;
+- separate Stable and Experimental release workflows with manifests, checksums, provenance, and
+  manifest-last publishing;
+- automatic Experimental publishing after a successful main `Build App` run;
+- CI assertions for package IDs, ABI `versionCode` offsets, signing certificates, and compiled
+  channel URLs;
+- the manifest generator and the Experimental monotonic version resolver.
 
 ### 3.3 Pending or requiring targeted adjustment
 
-- Android product flavors for Stable and Experimental;
-- flavor-specific application IDs, names, and launcher icons;
-- fixed, flavor-specific update configuration and manifest URLs;
-- per-ABI `versionCode` in the manifest and comparison against the installed code;
-- CI assertions that each built APK has the expected base + ABI offset and that no build uses
-  `force-version-code-ignoring-abi`;
-- explicit validation of manifest/APK original URLs and GitHub CDN redirect destinations;
-- removal of all runtime release-source selection code, preferences, UI, and tests;
-- a native signature-verification fallback for API 24–27;
-- separate Stable and Experimental release workflows, manifests, checksums, and releases;
-- end-to-end validation that both applications install and update independently;
+- end-to-end validation that both applications install and update independently on a device;
+- verification of real `workflow_run` behavior and release publication after this PR is merged
+  (the trigger cannot run from an unmerged branch);
 - the separate update-dialog visibility bug.
 
 ## 4. Key design decisions
@@ -867,169 +865,193 @@ Additional rules:
 
 ## 9. CI/CD and release workflows
 
-### 9.1 Signing is completed work
+### 9.1 Signing and secret isolation
 
-Release signing must not be redesigned. The existing implementation is already wired and verified:
+Release signing must not be redesigned. The current separation is deliberate:
 
-- `.github/workflows/build-app.yml` decodes `secrets.ANDROID_KEYSTORE_BASE64` and writes
-  `android/key.properties` only for trusted non-PR events;
-- pull requests delete `android/key.properties` and build debug-signed without release secrets;
 - `android/app/build.gradle.kts` selects the release signing config only when the keystore path,
   alias, and passwords are present;
-- the existing `Verify release signing` step runs `apksigner verify --print-certs`, rejects
-  `CN=Android Debug`, and requires the SHA-256 to match `vars.ANDROID_CERT_SHA256`;
-- the verified certificate is `CN=SPIGAA, O=SPIGAA, C=BR`, SHA-256
+- **only** `release-stable.yml` and `release-experimental.yml` decode
+  `secrets.ANDROID_KEYSTORE_BASE64`, write `android/key.properties`, and run
+  `apksigner verify --print-certs`;
+- release workflows reject `CN=Android Debug` and require the SHA-256 to match
+  `vars.ANDROID_CERT_SHA256`;
+- `.github/workflows/build-app.yml` has `permissions: contents: read`, never references a signing
+  secret, deletes any stale `android/key.properties`, and always produces debug-signed smoke APKs
+  even though the build variant is Release;
+- manual `workflow_dispatch` validation runs follow the same debug-signed path as pull requests;
+- the verified release certificate is `CN=SPIGAA, O=SPIGAA, C=BR`, SHA-256
   `08caf4624b32afa461faaeb8e29279d67cbb9a78f6598c5abb24b624836271b8`;
 - `main` push run [`46983029521`](https://github.com/SPIGAA/SPIGAA/actions/runs/46983029521)
   confirmed the setup on all three split APKs.
 
-The only required extension is to run the same verification for the six APKs across both flavors.
 Keep the keystore backed up; losing it prevents in-place updates for both applications.
 
-### 9.2 Workflow isolation
+### 9.2 Workflow responsibilities and triggers
 
-Use either two workflows (`release-stable.yml`, `release-experimental.yml`) or one reusable
-workflow called by two thin workflows. The important requirements are:
+Three workflows, three distinct responsibilities:
 
-- Stable and Experimental jobs are independent; a failed Experimental release cannot block,
-  modify, or delete Stable assets, and vice versa.
-- Each workflow has its own `concurrency` group so publishing operations for the same application
-  are serialized.
-- Both have `contents: write`.
-- Both reuse the existing base64 keystore setup and certificate verification.
-- PR builds never receive release secrets and remain debug-signed.
-
-Suggested triggers (illustrative; the final Experimental trigger/cadence is an open decision in
-section 15):
+| Workflow | Trigger | Responsibility |
+| --- | --- | --- |
+| `build-app.yml` | `push` to `main`; `pull_request` targeting `main`; `workflow_dispatch` | Validation only. Main pushes run analysis/tests; PR/manual runs add desktop and ARM64 smoke builds. |
+| `release-experimental.yml` | `workflow_run` completion of **Build App**, filtered to `main`, with explicit job guards | Automatically build and publish Experimental after a successful main validation. |
+| `release-stable.yml` | `push` tags matching `v*` | Manually tagged Stable production release. |
 
 ```yaml
-# Stable
+# Build App
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Experimental (automatic, after successful main CI)
+on:
+  workflow_run:
+    workflows: ['Build App']
+    types: [completed]
+    branches: [main]
+
+# Stable (manual tag only)
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-
-# Experimental
-on:
-  push:
-    tags: ['experimental-*']
-  workflow_dispatch:
 ```
 
-Stable release tags are normal version tags (`vX.Y.Z`) and use GitHub's latest-release behavior.
-Experimental builds publish to the fixed `experimental` prerelease; do not create a separate
-release per experimental tag and do not mark it as latest.
+The Experimental publishing job explicitly requires all of:
 
-### 9.3 Build and verification steps
+- triggering workflow name is exactly `Build App`;
+- triggering event is `push` (not `pull_request` or `workflow_dispatch`);
+- triggering branch is exactly `main`;
+- triggering conclusion is `success`;
+- the head repository is this repository;
+- `head_sha` is a valid 40-character commit SHA.
 
-For each application:
+The `experimental-v*` tag trigger was removed. There is exactly one automatic Experimental
+publishing path, and creating an `experimental-v*` tag does nothing.
 
-1. Check out the exact source commit, record its full 40-character SHA, set up Java 21 + Flutter
-   3.50.1, and run `flutter pub get`.
-2. Configure release signing from the existing keystore secret.
-3. Build only that flavor with `--split-per-abi` and without
-   `force-version-code-ignoring-abi`:
-   - `flutter build apk --release --flavor stable --split-per-abi`
-   - `flutter build apk --release --flavor experimental --split-per-abi`
-4. Locate the three outputs and rename them using the artifact convention in section 4.2.
-5. For each APK, verify:
-   - package/application ID matches the flavor;
-   - `versionName` matches the intended release;
-   - `versionCode` is the actual APK code, including the ABI offset, and equals
-     `base + 1000` / `base + 2000` / `base + 4000` for the three ABIs;
-   - native ABI matches the filename;
-   - `apksigner verify --print-certs` reports the existing release certificate
-     `08caf4624b32afa461faaeb8e29279d67cbb9a78f6598c5abb24b624836271b8`;
-   - the APK is not debuggable and is zip-aligned as before.
-6. Generate `SHA256SUMS` for that application.
-7. Generate that application's `update-android.json` from the actual APK metadata, not from
-   pubspec guesses. Include `schemaVersion`, `applicationId`, `versionName`, `minSdk`, and the
-   per-ABI entries with `abi`, `versionCode`, `name`, `url`, `size`, and `sha256`; include
-   `releaseUrl`, `notes`, and `sourceCommit` (mandatory for Experimental, recommended for Stable)
-   set to the exact checked-out commit SHA.
-8. Re-open the generated manifest and assert every URL, size, checksum, ABI, and versionCode
-   matches the corresponding APK. Fail the job on any mismatch.
-9. Fetch the previous manifest for **this application only** (handle a first-release 404) and
-   assert each ABI's new versionCode is greater than the corresponding ABI entry in the previous
-   manifest. Do not compare Stable against Experimental.
-10. Publish.
+Stable tags are normal version tags (`vX.Y.Z`) and use GitHub's latest-release behavior.
+Experimental publishes to the fixed `experimental` prerelease; it never creates a release per
+commit and never becomes GitHub's latest release.
 
-Prefer a small testable script such as `tool/release_manifest.py --flavor ... --tag ... --repo ...`
-over inline shell.
+### 9.3 Build App validation steps
+
+**Pull request or manual run** (`build-app.yml`):
+
+1. `flutter pub get`, `flutter gen-l10n`, `flutter analyze`, and full `flutter test`.
+2. In parallel after analysis/tests pass: Linux Release build, Windows Release build, and one
+   ARM64 smoke build per Android flavor.
+3. Android smoke builds use `--release --target-platform android-arm64 --split-per-abi`,
+   `--flavor stable|experimental`, debug signing, and never receive signing secrets.
+4. Each smoke APK is verified for:
+   - application ID (`com.SPIGAA.SPIGAA` or `com.SPIGAA.SPIGAA.dev`);
+   - arm64 `versionCode = github.run_number + 2000`;
+   - the correct production manifest URL embedded in `libapp.so`, with the other channel's URL
+     absent.
+5. The two ARM64 APKs are uploaded as temporary artifacts (14-day retention).
+
+The PR pipeline deliberately builds only **one ABI per flavor**. The three-ABI Release builds are
+release-workflow work.
+
+**Push or merge to `main`** (`build-app.yml`):
+
+1. `flutter pub get`, `flutter gen-l10n`, `flutter analyze`, and full `flutter test`.
+2. No Linux build, no Windows build, and no Android APK build.
+3. A successful conclusion triggers `release-experimental.yml`.
+
+**Release workflows** build all three ABIs, configure release signing, verify certificates, generate
+checksums and the manifest, and publish. See sections 9.4 and 9.5.
 
 ### 9.4 Stable release publishing
 
 - Publish a normal, non-prerelease GitHub Release for tag `vX.Y.Z`.
+- Refuse to publish unless the tag commit is an ancestor of `main` **and** a successful
+  `Build App` `push` run exists for that exact SHA. This blocks tagging an unvalidated local
+  commit or a branch commit that never passed main CI.
 - Attach three Stable APKs, `SHA256SUMS`, and `update-android.json`.
 - Mark it as GitHub "latest" (`gh release create ... --latest --verify-tag`).
 - The stable manifest URL must resolve to this release.
 - Stable releases use immutable versioned tags; no asset replacement is expected.
+- Stable never publishes automatically from a push to `main`.
 
-### 9.5 Experimental release publishing and provenance
+### 9.5 Experimental automatic publishing and provenance
 
-Use the fixed `experimental` prerelease so the manifest URL never changes. The tag is a stable
-download location, **not** a claim that the tag points at the latest built commit. CI may update
-the release assets without moving the tag, so the tag can point at an older commit than the
-binaries.
+Experimental is a continuously updated channel. Every successful `Build App` push run on `main`
+publishes a new Experimental build automatically. No `experimental-v*` tag is needed.
 
-The manifest's `sourceCommit` is authoritative build provenance. It must contain the full
-40-character SHA of the commit actually checked out and built:
+**Exact commit provenance.** A `workflow_run` event does **not** guarantee that `github.sha` is the
+commit that passed CI: it can point at the current default-branch tip. The workflow therefore:
 
-- set it from `github.sha` / the verified checkout SHA, never from a branch name or tag;
-- fail the job if the checkout SHA cannot be determined or does not match the expected value;
-- include the same SHA in the release notes and, if useful, a workflow-run link;
-- do not infer provenance from the fixed `experimental` tag;
-- do not force-move the tag as part of a normal asset update.
+- reads the validated commit from `github.event.workflow_run.head_sha`;
+- checks out that exact SHA with `actions/checkout` and verifies `git rev-parse HEAD` matches;
+- writes that SHA into the manifest's `sourceCommit`, the release notes, and
+  `target_commitish`;
+- refuses to run at all when the triggering workflow is not `Build App`, the event is not `push`,
+  the branch is not `main`, the conclusion is not `success`, the repository differs, or the SHA is
+  invalid.
 
-If strict tag-to-commit identity is ever required, use per-build tags and a separate stable
-pointer/manifest URL. That adds URL/release management complexity and is not the recommended
-default; the fixed tag plus `sourceCommit` is simpler and sufficient for provenance.
+It never downloads or executes artifacts from PR runs. It independently compiles the trusted
+validated source.
 
-To avoid a partially updated release:
+**Monotonic versionCode strategy.** The Build App `run_number` is the candidate base because it
+increases for new main pushes. The resolver (`tool/experimental_release_version.py`) also reads the
+currently published Experimental manifest and the version-qualified release asset names:
 
-1. Build and verify all three Experimental APKs from the recorded source commit.
-2. If the fixed `experimental` release does not exist, create it as a prerelease targeting that
-   commit. It may initially have no assets or manifest; do not publish a manifest until all assets
-   are ready.
-3. Upload the new APKs under **new, version-qualified filenames** (for example
-   `spigaa-android-dev-arm64-v8a-2002.apk`) so old assets are never deleted before the new ones
-   exist.
-4. Upload the new checksum file (preferably version-qualified, for example
-   `SHA256SUMS-experimental-2002`).
-5. Re-download or otherwise verify the uploaded APK assets' size and SHA-256 before publishing
-   the manifest.
-6. Generate the manifest with `sourceCommit` set to the exact built commit.
-7. Only after all assets are present and verified, upload the new `update-android.json` last.
-   The manifest is the switch point for clients.
-8. Keep old assets until the new manifest is confirmed; never delete the last working assets
-   before the replacement manifest and all referenced assets are live. Clean up old assets later,
-   if desired.
+- no published Experimental version: use the candidate base;
+- same `sourceCommit` as the published manifest: reuse the published base exactly, so a retry is
+  idempotent and is not treated as a newer release;
+- different source commit: use `max(candidate base, published base + 1)`, so a late or older run
+  can never publish lower codes;
+- orphaned assets from a failed publication raise the floor, preventing a downgrade even when no
+  manifest was uploaded;
+- Flutter adds `+1000`/`+2000`/`+4000`, so the base comparison protects every per-ABI code.
 
-GitHub asset replacement is not transactional. The chosen order guarantees that clients never see
-a manifest pointing at incomplete or mixed assets; a brief manifest-upload gap is preferable to a
-partially updated release. If a zero-gap switch is required, use a versioned manifest URL plus a
-separate stable pointer (for example a Git ref or a redirect service) rather than replacing the
-release asset in place.
+The Experimental `versionName` is `<pubspec version>-experimental.<base>`, for example
+`1.0.0-experimental.42`. The updater compares actual `versionCode`s, not the display name.
 
-Serialization:
+**Stale publication protection.** The workflow checks `origin/main` twice:
 
-- Use a `concurrency` group dedicated to Experimental publishing.
-- Set `cancel-in-progress: false` for release workflows so a new run cannot cancel an in-flight
-  publish after some assets were uploaded.
-- Do not run two Experimental publish jobs concurrently.
-- Stable and Experimental concurrency groups are separate.
+1. before expensive builds, refusing to build a commit that is no longer the main tip;
+2. immediately before publishing, after the manifest is generated, refusing to publish if main
+   advanced.
+
+The second gate also re-runs the resolver with `--expect-base`/`--expect-version-name`; if another
+publication advanced the channel during the build, the run aborts instead of overwriting it.
+
+**Serialization.** Experimental publishing uses one fixed concurrency group with
+`cancel-in-progress: false`. An in-flight publication is never interrupted after assets have been
+uploaded. Stable uses a separate group.
+
+**Publishing order.** The fixed `experimental` prerelease is updated, never replaced:
+
+1. Upload the three version-qualified APKs.
+2. Upload version-qualified checksums (`SHA256SUMS-<versionName>.txt`).
+3. Upload `update-android.json` **last**, after all referenced assets exist.
+
+The release remains `prerelease: true` and `make_latest: false`. Old versioned assets are
+preserved. The manifest is generated from the real APK files (size, SHA-256, names, URLs,
+per-ABI codes) with the validated `sourceCommit`.
+
+**Recovery.** If a publication fails before the manifest upload, clients keep using the previous
+manifest. Re-run the `Build App` run (or push the same commit through main again); the resolver
+recognizes the same `sourceCommit` and reuses the published base, or raises the base past any
+orphaned assets. Never re-upload an older manifest or lower a versionCode by hand.
 
 ### 9.6 Version validation and release naming
 
 - Stable tag `vX.Y.Z` must match `versionName` from the build.
-- Experimental version names may carry a suffix such as `1.0.1-dev.3`; the displayed value is not
+- Experimental `versionName` is `<pubspec version>-experimental.<base>`; the displayed value is not
   used for update comparison.
+- Experimental `versionCode` base comes from the Build App `run_number`, adjusted by the resolver
+  so it never decreases and stays idempotent for the same commit.
 - Each application compares only against its own previous manifest.
 - Never publish a lower `versionCode` within an application. A Stable release may legitimately
   have a lower code than a newer Experimental release.
 - Never reuse a tag or re-upload a different APK under an existing Stable asset name.
-- If a release job fails after some assets were uploaded, do not publish the manifest; retry with
-  new version-qualified names or complete the missing assets first.
+- If a release job fails after some assets were uploaded, do not publish the manifest. Re-run the
+  same source build; the Experimental resolver reuses the published base or raises it above
+  orphaned assets.
 
 ## 10. Security
 
@@ -1139,14 +1161,20 @@ API level.
 ### 11.4 CI checks
 
 - `flutter analyze` and `flutter test` remain green.
+- Pull requests build exactly one ARM64 smoke APK per flavor, debug-signed, with the correct
+  package ID and channel URL isolation.
+- Main pushes build no APKs and no desktop artifacts; only analysis, localization, and tests.
+- A successful main `Build App` run is the only automatic trigger for Experimental publishing.
 - Both flavors build successfully with `--split-per-abi` and without
-  `force-version-code-ignoring-abi`.
+  `force-version-code-ignoring-abi` in the release workflows.
 - Each release workflow produces three APKs, a checksum file, and a manifest.
 - Each APK's actual `versionCode` equals the expected base + ABI offset, and the manifest matches
   it.
 - Every manifest entry matches the actual APK's package, ABI, versionName, versionCode, size, and
   SHA-256.
-- Experimental manifests contain `sourceCommit` equal to the checked-out build commit.
+- Experimental manifests contain `sourceCommit` equal to
+  `github.event.workflow_run.head_sha`, the exact commit that passed main CI.
+- The Experimental build refuses to publish when `main` has advanced past that commit.
 - Redirect tests cover approved GitHub CDN hosts and reject all unapproved destinations.
 - All six APKs are signed with the existing certificate.
 - Stable and Experimental manifests have different `applicationId` values and independent version
@@ -1235,12 +1263,11 @@ last.
 
 Remaining decisions:
 
-1. **Experimental version-name convention.** Recommended: `<base>-dev.<n>` (for example
-   `1.0.1-dev.3`) while still using the actual per-ABI `versionCode` for comparison. Confirm the
-   desired display convention.
-2. **Experimental cadence and trigger.** Decide whether Experimental publishes on every `main`
-   push, on `experimental-*` tags, or manually. The publishing safety rules above apply in all
-   cases.
+1. **Experimental version-name convention.** Resolved: `<pubspec version>-experimental.<base>`
+   (for example `1.0.1-experimental.42`). Update comparison always uses the actual per-ABI
+   `versionCode`.
+2. **Experimental cadence and trigger.** Resolved: Experimental publishes automatically after
+   every successful `Build App` push run on `main`. `experimental-v*` tags do not publish.
 3. **Experimental icon asset.** Select or commission the distinct icon and confirm adaptive-icon
    variants for API 26+.
 4. **Release-notes language.** Use one Markdown `notes` string per release, or add localized
