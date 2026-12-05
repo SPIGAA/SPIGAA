@@ -15,7 +15,8 @@
   app talks HTTPS only.
 -->
 <network-security-config>
-    <base-config>
+    <!-- TEMPORARY for updater local testing; remove before release. -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
             <certificates src="@raw/globalsign_root_r46" />

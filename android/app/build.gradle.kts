@@ -39,9 +39,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
+
     defaultConfig {
-        // SPIGAA app ID. Must stay stable after the first published release.
-        applicationId = "com.SPIGAA.SPIGAA"
+        // Base configuration shared by both flavors. The actual applicationId is set per-flavor.
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -52,6 +56,28 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    flavorDimensions += "channel"
+    productFlavors {
+        create("stable") {
+            dimension = "channel"
+            applicationId = "com.SPIGAA.SPIGAA"
+            // Manifest URL is passed via --dart-define at build time.
+            // Stable: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
+            buildConfigField("String", "UPDATE_MANIFEST_URL",
+                "\"https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json\"")
+            resValue("string", "app_name", "SPIGAA")
+        }
+        create("experimental") {
+            dimension = "channel"
+            applicationId = "com.SPIGAA.SPIGAA.dev"
+            // Experimental uses a fixed release asset URL (not /latest/).
+            buildConfigField("String", "UPDATE_MANIFEST_URL",
+                "\"https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json\"")
+            resValue("string", "app_name", "SPIGAA Dev")
+            // Distinct launcher icon for Experimental is provided via src/experimental/res/
+        }
     }
 
     signingConfigs {

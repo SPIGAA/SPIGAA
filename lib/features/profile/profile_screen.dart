@@ -9,6 +9,7 @@ import 'appearance_card.dart';
 import 'classic_card.dart';
 import 'language_card.dart';
 import 'logout_button.dart';
+import 'update_card.dart';
 
 /// Perfil: account date from /user + logout.
 class ProfileScreen extends StatelessWidget {
@@ -75,6 +76,8 @@ class ProfileScreen extends StatelessWidget {
             LanguageCard(state: state),
             const SizedBox(height: 24),
             ClassicCard(state: state),
+            const SizedBox(height: 24),
+            UpdateCard(state: state),
             const SizedBox(height: 24),
             FilledButton(
               onPressed: () {

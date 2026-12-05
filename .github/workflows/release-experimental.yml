@@ -1,0 +1,516 @@
+name: Release Experimental
+
+# Experimental is a continuously updated channel: every successful Build App
+# run for a push/merge to main publishes a new Experimental build. Stable is
+# published separately from v* tags.
+on:
+  workflow_run:
+    workflows: ["Build App"]
+    types: [completed]
+    branches: [main]
+
+# Release publication needs write access. Validation never runs here: this
+# workflow only starts after the trusted main-branch workflow succeeds.
+permissions:
+  contents: write
+
+# Serialize Experimental publishing. A newer run may wait, but an in-flight
+# publication must never be interrupted after assets have been uploaded.
+concurrency:
+  group: release-experimental
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.50.1
+  MANIFEST_URL: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
+  APPLICATION_ID: com.SPIGAA.SPIGAA.dev
+  EXPERIMENTAL_TAG: experimental
+
+jobs:
+  build-and-release:
+    name: Build and Release Experimental
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Defense in depth: the trigger filters Build App/main, but every relevant
+    # field is checked explicitly before any signing secret is used.
+    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
+    steps:
+      - name: Validate workflow_run provenance
+        id: provenance
+        shell: bash
+        env:
+          TRIGGER_NAME: ${{ github.event.workflow_run.name }}
+          TRIGGER_EVENT: ${{ github.event.workflow_run.event }}
+          TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TRIGGER_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TRIGGER_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+
+          if [ "$TRIGGER_NAME" != "Build App" ]; then
+            echo "::error::Refusing to publish: triggering workflow is '$TRIGGER_NAME', not 'Build App'."
+            exit 1
+          fi
+          if [ "$TRIGGER_EVENT" != "push" ]; then
+            echo "::error::Refusing to publish: triggering event is '$TRIGGER_EVENT', not 'push'."
+            exit 1
+          fi
+          if [ "$TRIGGER_CONCLUSION" != "success" ]; then
+            echo "::error::Refusing to publish: triggering workflow concluded '$TRIGGER_CONCLUSION'."
+            exit 1
+          fi
+          if [ "$TRIGGER_BRANCH" != "main" ]; then
+            echo "::error::Refusing to publish: triggering branch is '$TRIGGER_BRANCH', not 'main'."
+            exit 1
+          fi
+          if [ "$TRIGGER_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::Refusing to publish: triggering repository is '$TRIGGER_REPO', not '$GITHUB_REPOSITORY'."
+            exit 1
+          fi
+          if ! [[ "$TRIGGER_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Refusing to publish: invalid source commit SHA '$TRIGGER_SHA'."
+            exit 1
+          fi
+          if ! [[ "$TRIGGER_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Refusing to publish: invalid Build App run number '$TRIGGER_RUN_NUMBER'."
+            exit 1
+          fi
+
+          {
+            echo "head_sha=$TRIGGER_SHA"
+            echo "candidate_base=$TRIGGER_RUN_NUMBER"
+            echo "run_id=$TRIGGER_RUN_ID"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Publishing Experimental from Build App run $TRIGGER_RUN_ID ($TRIGGER_SHA)."
+
+      - name: Check out the exact validated commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.provenance.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Verify checked-out commit is the validated commit
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL="$(git rev-parse HEAD)"
+          if [ "$ACTUAL" != "$HEAD_SHA" ]; then
+            echo "::error::Checked out $ACTUAL, expected validated commit $HEAD_SHA."
+            exit 1
+          fi
+          echo "Checked out validated commit $HEAD_SHA."
+
+      - name: Verify main still points at the validated commit
+        id: stale_before_build
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          REMOTE_MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -z "$REMOTE_MAIN" ]; then
+            echo "::error::Could not read origin/main."
+            exit 1
+          fi
+          if [ "$REMOTE_MAIN" != "$HEAD_SHA" ]; then
+            echo "::error::main advanced to $REMOTE_MAIN while this run was queued; refusing to build stale commit $HEAD_SHA."
+            exit 1
+          fi
+          echo "main still points at $HEAD_SHA."
+
+      - name: Resolve monotonic Experimental version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          CANDIDATE_BASE: ${{ steps.provenance.outputs.candidate_base }}
+        run: |
+          set -euo pipefail
+
+          APP_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n1)"
+          if [ -z "$APP_VERSION" ]; then
+            echo "::error::Could not read a semantic app version from pubspec.yaml."
+            exit 1
+          fi
+
+          MANIFEST_FILE="$(mktemp)"
+          ASSETS_FILE="$(mktemp)"
+          python3 tool/fetch_experimental_state.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$EXPERIMENTAL_TAG" \
+            --manifest-url "$MANIFEST_URL" \
+            --manifest-output "$MANIFEST_FILE" \
+            --assets-output "$ASSETS_FILE"
+
+          python3 tool/experimental_release_version.py \
+            --app-version "$APP_VERSION" \
+            --head-sha "$HEAD_SHA" \
+            --candidate-base "$CANDIDATE_BASE" \
+            --manifest-file "$MANIFEST_FILE" \
+            --assets-file "$ASSETS_FILE" \
+            --github-output "$GITHUB_OUTPUT"
+
+          echo "Resolved the Experimental version (see JSON above)."
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: true
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          swap-storage: true
+          large-packages: true
+
+      - name: Show free space
+        run: df -h /
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          swapon --show
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Limit Gradle memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' \
+            'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            'kotlin.daemon.jvmargs=-Xmx1536m' \
+            'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Configure Android signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is required."
+            exit 1
+          fi
+          for name in KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not configured."
+              exit 1
+            fi
+          done
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/release-key.jks"
+          if [ ! -s "$HOME/.android/release-key.jks" ]; then
+            echo "::error::Decoded release keystore is empty."
+            exit 1
+          fi
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=$HOME/.android/release-key.jks
+          EOF
+
+      - name: Provide Android SDK platform 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+              echo "android-37.0 not found in $SDK_ROOT/platforms"
+              ls "$SDK_ROOT/platforms"
+              exit 1
+            fi
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build Experimental APKs (all ABIs)
+        env:
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          flutter build apk --release --split-per-abi --flavor experimental \
+            --dart-define=UPDATE_MANIFEST_URL="$MANIFEST_URL" \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BASE_CODE"
+
+      - name: Verify package IDs, ABI offsets, versionName, and signing
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$AAPT" && test -n "$APKSIGNER"
+
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::ANDROID_CERT_SHA256 repository variable is required."
+            exit 1
+          fi
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::ANDROID_CERT_SHA256 must be a 64-character hexadecimal SHA-256 fingerprint."
+            exit 1
+          fi
+
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          cd build/app/outputs/flutter-apk
+
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="app-${ABI}-experimental-release.apk"
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
+            VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
+            ACTUAL_NAME="$(grep -oP "versionName='\\K[^']+" <<< "$BADGING")"
+            if [ "$PACKAGE" != "$APPLICATION_ID" ]; then
+              echo "::error::$APK package is $PACKAGE, expected $APPLICATION_ID"
+              exit 1
+            fi
+            if [ "$ACTUAL_NAME" != "$VERSION_NAME" ]; then
+              echo "::error::$APK versionName is $ACTUAL_NAME, expected $VERSION_NAME"
+              exit 1
+            fi
+            EXPECTED_CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            if [ "$VERSION_CODE" != "$EXPECTED_CODE" ]; then
+              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED_CODE (base $BASE_CODE + $ABI offset)"
+              exit 1
+            fi
+
+            CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+            if grep -q "CN=Android Debug" <<< "$CERTS"; then
+              echo "::error::$APK is signed with the Android debug key."
+              exit 1
+            fi
+            DIGESTS="$(
+              grep -E 'certificate SHA-256 digest:' <<< "$CERTS" \
+                | sed -E 's/.*certificate SHA-256 digest:[[:space:]]*//' \
+                | tr '[:upper:]' '[:lower:]' | tr -d ':' \
+                | sed -E 's/[[:space:]]+//g' | sed '/^$/d' | sort -u
+            )"
+            if [ -z "$DIGESTS" ]; then
+              echo "::error::Could not read a signing certificate SHA-256 from $APK."
+              exit 1
+            fi
+            while IFS= read -r ACTUAL; do
+              if [ "$ACTUAL" != "$EXPECTED" ]; then
+                echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
+                exit 1
+              fi
+            done <<< "$DIGESTS"
+          done
+
+      - name: Verify Experimental manifest URL is compiled in
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-arm64-v8a-experimental-release.apk"
+          TMP="$(mktemp -d)"
+          unzip -q "$APK" 'lib/arm64-v8a/libapp.so' -d "$TMP"
+          LIB="$TMP/lib/arm64-v8a/libapp.so"
+          grep -a -q -F "$MANIFEST_URL" "$LIB"
+          if grep -a -q -F "https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json" "$LIB"; then
+            echo "::error::Experimental APK embeds the Stable manifest URL"
+            exit 1
+          fi
+          echo "Experimental manifest URL verified; Stable URL absent."
+
+      - name: Stage version-qualified APK assets
+        shell: bash
+        env:
+          BASE_CODE: ${{ steps.version.outputs.base }}
+        run: |
+          set -euo pipefail
+          cd build/app/outputs/flutter-apk
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            DEST="$GITHUB_WORKSPACE/spigaa-android-dev-${ABI}-${CODE}.apk"
+            cp "app-${ABI}-experimental-release.apk" "$DEST"
+            echo "Staged $DEST"
+          done
+
+      - name: Generate version-qualified SHA-256 checksums
+        shell: bash
+        env:
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          FILES=()
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            FILES+=("spigaa-android-dev-${ABI}-$((BASE_CODE + OFFSETS[$ABI])).apk")
+          done
+          sha256sum "${FILES[@]}" > "SHA256SUMS-${VERSION_NAME}.txt"
+          cat "SHA256SUMS-${VERSION_NAME}.txt"
+
+      - name: Generate Experimental manifest from real APKs
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          APK_ARGS=()
+          CODE_ARGS=()
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            APK_ARGS+=(--apk "${ABI}=spigaa-android-dev-${ABI}-${CODE}.apk")
+            CODE_ARGS+=(--apk-version-code "${ABI}=${CODE}")
+          done
+
+          dart run tool/generate_update_manifest.dart \
+            --application-id "$APPLICATION_ID" \
+            --version-name "$VERSION_NAME" \
+            --base-version-code "$BASE_CODE" \
+            --min-sdk 24 \
+            --base-asset-url "https://github.com/SPIGAA/SPIGAA/releases/download/${EXPERIMENTAL_TAG}/" \
+            --release-url "https://github.com/SPIGAA/SPIGAA/releases/tag/${EXPERIMENTAL_TAG}" \
+            --notes "Experimental build $VERSION_NAME" \
+            --source-commit "$HEAD_SHA" \
+            "${APK_ARGS[@]}" "${CODE_ARGS[@]}" \
+            --output update-android.json
+          cat update-android.json
+
+      - name: Validate manifest and uploaded files
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = json.load(open('update-android.json'))
+          assert data['schemaVersion'] == 1
+          assert data['applicationId'] == 'com.SPIGAA.SPIGAA.dev'
+          assert data['versionName'] == os.environ['VERSION_NAME']
+          assert data['sourceCommit'] == os.environ['HEAD_SHA']
+          assert isinstance(data['versionCode'], int) and data['versionCode'] > 0
+          assert data['versionCode'] == int(os.environ['BASE_CODE'])
+          assert len(data['apks']) == 3
+          offsets = {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}
+          seen = set()
+          for apk in data['apks']:
+              abi = apk['abi']
+              assert abi in offsets and abi not in seen
+              seen.add(abi)
+              code = data['versionCode'] + offsets[abi]
+              assert apk['versionCode'] == code
+              assert apk['name'] == f'spigaa-android-dev-{abi}-{code}.apk'
+              assert apk['url'] == (
+                  'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/'
+                  + apk['name'])
+              raw = open(apk['name'], 'rb').read()
+              assert apk['size'] == len(raw) == os.path.getsize(apk['name'])
+              assert apk['sha256'] == hashlib.sha256(raw).hexdigest()
+          assert seen == set(offsets)
+          assert data['releaseUrl'] == 'https://github.com/SPIGAA/SPIGAA/releases/tag/experimental'
+          print('Manifest validation passed')
+          PY
+
+      # Final gate: main must still be the validated commit, and no other
+      # publication may have advanced the Experimental version while we built.
+      - name: Re-check commit and release state before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          CANDIDATE_BASE: ${{ steps.provenance.outputs.candidate_base }}
+          EXPECTED_BASE: ${{ steps.version.outputs.base }}
+          EXPECTED_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+
+          REMOTE_MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$REMOTE_MAIN" != "$HEAD_SHA" ]; then
+            echo "::error::main advanced to $REMOTE_MAIN; refusing to publish stale commit $HEAD_SHA."
+            exit 1
+          fi
+
+          APP_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n1)"
+          MANIFEST_FILE="$(mktemp)"
+          ASSETS_FILE="$(mktemp)"
+          python3 tool/fetch_experimental_state.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$EXPERIMENTAL_TAG" \
+            --manifest-url "$MANIFEST_URL" \
+            --manifest-output "$MANIFEST_FILE" \
+            --assets-output "$ASSETS_FILE"
+
+          python3 tool/experimental_release_version.py \
+            --app-version "$APP_VERSION" \
+            --head-sha "$HEAD_SHA" \
+            --candidate-base "$CANDIDATE_BASE" \
+            --manifest-file "$MANIFEST_FILE" \
+            --assets-file "$ASSETS_FILE" \
+            --expect-base "$EXPECTED_BASE" \
+            --expect-version-name "$EXPECTED_VERSION_NAME"
+
+          echo "Final stale-run and monotonic checks passed."
+
+      - name: Publish Experimental APKs and checksums
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.EXPERIMENTAL_TAG }}
+          target_commitish: ${{ steps.provenance.outputs.head_sha }}
+          name: SPIGAA Experimental
+          body: |
+            Experimental build ${{ steps.version.outputs.version_name }}
+
+            Source commit: ${{ steps.provenance.outputs.head_sha }}
+            Build App run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.provenance.outputs.run_id }}
+          draft: false
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: |
+            spigaa-android-dev-armeabi-v7a-*.apk
+            spigaa-android-dev-arm64-v8a-*.apk
+            spigaa-android-dev-x86_64-*.apk
+            SHA256SUMS-${{ steps.version.outputs.version_name }}.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The manifest is uploaded last, after every APK and checksum it
+      # references is already available on the Experimental release.
+      - name: Publish Experimental manifest last
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$EXPERIMENTAL_TAG" update-android.json --clobber

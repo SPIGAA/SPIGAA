@@ -1,7 +1,6 @@
 {
   "@@locale": "pt",
   "appTitle": "Portal do Estudante",
-
   "loginTagline": "A revolução começa aqui",
   "loginSubtitle": "Use seu usuário e senha do SIGAA",
   "loginUsernameLabel": "Usuário",
@@ -20,14 +19,14 @@
   "loginSuccess": "Bem-vindo, {name}!",
   "@loginSuccess": {
     "placeholders": {
-      "name": { "type": "String" }
+      "name": {
+        "type": "String"
+      }
     }
   },
-
   "detailsShow": "Mais detalhes",
   "detailsHide": "Ocultar detalhes",
   "detailsLogcat": "Se precisar relatar um problema, envie esta mensagem.",
-
   "authNetwork": "Sem conexão com a internet. Verifique sua rede e tente novamente.",
   "authUnreachable": "Não foi possível conectar ao servidor. Verifique sua rede e tente novamente.",
   "authTimeout": "O servidor demorou para responder. Tente novamente em instantes.",
@@ -39,17 +38,17 @@
   "authApi": "O serviço de dados teve um problema. Tente novamente mais tarde.",
   "authSessionExpired": "Sua sessão terminou. Entre novamente.",
   "authUnknown": "Algo deu errado. Tente novamente.",
-
   "navHome": "Início",
   "navSchedule": "Horários",
   "navGrades": "Notas",
   "navAttendance": "Frequência",
-
   "overviewTitle": "Início",
   "overviewGreeting": "Olá, {firstName}",
   "@overviewGreeting": {
     "placeholders": {
-      "firstName": { "type": "String" }
+      "firstName": {
+        "type": "String"
+      }
     }
   },
   "academicSummaryTitle": "Resumo acadêmico",
@@ -58,7 +57,9 @@
   "integralizationComplete": "{percent}% integralizado",
   "@integralizationComplete": {
     "placeholders": {
-      "percent": { "type": "String" }
+      "percent": {
+        "type": "String"
+      }
     }
   },
   "integralizationPendingRequired": "CH obrigatória pendente",
@@ -67,15 +68,12 @@
   "profileTooltip": "Perfil",
   "todayClasses": "Aulas de hoje",
   "overviewEmptyToday": "Nenhuma aula hoje.",
-
   "labelEnrollment": "Matrícula",
   "labelCourse": "Curso",
   "labelPeriod": "Período",
   "labelUser": "Usuário",
-
   "scheduleTitle": "Horários",
   "scheduleEmpty": "Nenhuma aula neste dia.",
-
   "gradesTitle": "Notas",
   "gradesEmpty": "Nenhuma nota disponível.",
   "gradesUnlinked": "Vincule o SIGAA clássico para carregar suas notas.",
@@ -83,16 +81,26 @@
   "gradesLoadingSubject": "Carregando notas de {subject} ({current} de {total})",
   "@gradesLoadingSubject": {
     "placeholders": {
-      "subject": { "type": "String" },
-      "current": { "type": "int" },
-      "total": { "type": "int" }
+      "subject": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "gradesLoadingCount": "Disciplinas carregadas: {completed} de {total}",
   "@gradesLoadingCount": {
     "placeholders": {
-      "completed": { "type": "int" },
-      "total": { "type": "int" }
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "periodAverageTitle": "Média do período",
@@ -100,14 +108,20 @@
   "periodAverageOf": "Média de {graded} de {total} disciplinas com nota",
   "@periodAverageOf": {
     "placeholders": {
-      "graded": { "type": "int" },
-      "total": { "type": "int" }
+      "graded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "gradesComputedSubjects": "{count, plural, =1{1 disciplina calculada} other{{count} disciplinas calculadas}}",
   "@gradesComputedSubjects": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "periodSimpleMeanNote": "SIGAA não informa carga horária por disciplina, então a média é simples (disciplinas com peso igual).",
@@ -115,39 +129,54 @@
   "unitGradeLabel": "Unidade {index} — {grade}",
   "@unitGradeLabel": {
     "placeholders": {
-      "index": { "type": "int" },
-      "grade": { "type": "String" }
+      "index": {
+        "type": "int"
+      },
+      "grade": {
+        "type": "String"
+      }
     }
   },
   "recoveryGradeLabel": "Recuperação — {grade}",
   "@recoveryGradeLabel": {
     "placeholders": {
-      "grade": { "type": "String" }
+      "grade": {
+        "type": "String"
+      }
     }
   },
   "gradesEvalWeight": "{abbr} • peso {weight}",
   "@gradesEvalWeight": {
     "placeholders": {
-      "abbr": { "type": "String" },
-      "weight": { "type": "String" }
+      "abbr": {
+        "type": "String"
+      },
+      "weight": {
+        "type": "String"
+      }
     }
   },
   "computedUnitGrade": "Média calculada: {value} (Σ nota×peso ÷ Σ peso)",
   "@computedUnitGrade": {
     "placeholders": {
-      "value": { "type": "String" }
+      "value": {
+        "type": "String"
+      }
     }
   },
   "gradesBadgePartial": "parcial ({graded}/{total})",
   "@gradesBadgePartial": {
     "placeholders": {
-      "graded": { "type": "int" },
-      "total": { "type": "int" }
+      "graded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "gradesBadgeComputed": "calculada",
   "gradesOutOfTen": "/10",
-
   "profileTitle": "Perfil",
   "licensesButton": "Licenças de código aberto",
   "appearanceTitle": "Aparência",
@@ -171,7 +200,6 @@
   "logoutDialogTitle": "Sair da conta?",
   "logoutDialogMessage": "Você precisará entrar novamente.",
   "dialogCancel": "Cancelar",
-
   "classicCardTitle": "Site clássico",
   "classicCardDescription": "Vincula o app ao SIGAA clássico com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.",
   "classicLinkButton": "Vincular",
@@ -188,12 +216,10 @@
   "classicFetchError": "Não foi possível carregar do site clássico. Tente novamente.",
   "retryButton": "Tentar novamente",
   "loadingGeneric": "Carregando...",
-
   "navCourses": "Turmas",
   "coursesTitle": "Turmas",
   "coursesEmpty": "Nenhuma turma encontrada.",
   "coursesUnlinked": "Vincule o site clássico para ver suas turmas.",
-
   "classTabLessons": "Principal",
   "classTabParticipants": "Participantes",
   "classTabNews": "Notícias",
@@ -208,23 +234,39 @@
   "attachmentOpenError": "Não foi possível abrir o arquivo baixado.",
   "attachmentDownloaded": "Download concluído: {name}.",
   "@attachmentDownloaded": {
-    "placeholders": {"name": {"type": "String"}}
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "openButton": "Abrir",
   "attachmentSavedWithoutReader": "Arquivo salvo na pasta Downloads, mas nenhum app do aparelho pode abrir {ext}. Instale um leitor e tente novamente.",
   "@attachmentSavedWithoutReader": {
     "description": "Arquivo está em Downloads, mas faltou app para abrir o tipo",
-    "placeholders": {"ext": {"type": "String"}}
+    "placeholders": {
+      "ext": {
+        "type": "String"
+      }
+    }
   },
   "attachmentSavedInDocuments": "Arquivo salvo nos Documentos do SPIGAA (visível em Arquivos > No Meu iPhone), mas nenhum app pode abrir {ext}. Instale um leitor e tente novamente.",
   "@attachmentSavedInDocuments": {
     "description": "Arquivo salvo na pasta Documentos exposta para Arquivos e compartilhamento",
-    "placeholders": {"ext": {"type": "String"}}
+    "placeholders": {
+      "ext": {
+        "type": "String"
+      }
+    }
   },
   "attachmentWithoutReader": "Nenhum app do aparelho pode abrir {ext}. Instale um leitor e tente novamente.",
   "@attachmentWithoutReader": {
     "description": "Nenhum app do aparelho sabe abrir o tipo do arquivo",
-    "placeholders": {"ext": {"type": "String"}}
+    "placeholders": {
+      "ext": {
+        "type": "String"
+      }
+    }
   },
   "attachmentFileType": "este arquivo",
   "classNewsEmpty": "Nenhuma notícia nesta turma.",
@@ -232,13 +274,21 @@
   "attendanceMaxAbsences": "Máximo permitido",
   "attendanceRemainingAbsences": "{count, plural, =1{Resta 1 falta} other{Restam {count} faltas}}",
   "@attendanceRemainingAbsences": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "attendanceLimitReached": "Limite de faltas atingido",
   "attendancePresent": "Presente",
   "attendanceAbsenceCount": "{count, plural, =1{1 falta} other{{count} faltas}}",
   "@attendanceAbsenceCount": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "attendanceUnavailable": "A frequência não está disponível nesta turma.",
   "attendanceEmpty": "Nenhuma falta registrada.",
@@ -248,24 +298,32 @@
   "attendanceLoadingSubject": "Carregando frequência de {subject} ({current} de {total})",
   "@attendanceLoadingSubject": {
     "placeholders": {
-      "subject": { "type": "String" },
-      "current": { "type": "int" },
-      "total": { "type": "int" }
+      "subject": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "attendanceLoadingCount": "Turmas carregadas: {completed} de {total}",
   "@attendanceLoadingCount": {
     "placeholders": {
-      "completed": { "type": "int" },
-      "total": { "type": "int" }
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "attendanceSubjectLoadFailed": "Não foi possível carregar a frequência desta turma.",
-
   "activitiesCardTitle": "Minhas atividades",
   "activitiesEmpty": "Nenhuma atividade registrada.",
   "activitiesUnlinked": "Vincule o site clássico para ver suas atividades.",
-
   "tasksEmpty": "Nenhuma tarefa nesta turma.",
   "taskYourSubmission": "Sua entrega",
   "taskNoSubmissionContent": "O SIGAA não forneceu detalhes da entrega.",
@@ -273,7 +331,13 @@
   "taskCorrection": "Correção",
   "taskNoCorrection": "Esta entrega ainda não foi corrigida.",
   "taskGrade": "Nota: {grade}",
-  "@taskGrade": {"placeholders": {"grade": {"type": "String"}}},
+  "@taskGrade": {
+    "placeholders": {
+      "grade": {
+        "type": "String"
+      }
+    }
+  },
   "taskTeacherComments": "Comentários do professor",
   "taskDownloadFile": "Baixar arquivo",
   "taskDeliveryTitle": "Preparar entrega da tarefa",
@@ -306,7 +370,16 @@
   "quizDisclosureAccept": "Entendo e aceito",
   "quizCancel": "Cancelar",
   "quizQuestionProgress": "{answered} de {total} respondidas",
-  "@quizQuestionProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
+  "@quizQuestionProgress": {
+    "placeholders": {
+      "answered": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "quizUnsupportedQuestion": "Este tipo de questão não pode ser respondido pelo aplicativo.",
   "quizAnswerTextHint": "Digite sua resposta",
   "quizAnswerRequired": "Responda todas as questões antes de enviar.",
@@ -315,7 +388,16 @@
   "quizSubmitting": "Enviando…",
   "quizConfirmTitle": "Enviar questionário?",
   "quizConfirmBody": "Você respondeu {answered} de {total} questões. O envio é definitivo e consome esta tentativa. Continuar?",
-  "@quizConfirmBody": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
+  "@quizConfirmBody": {
+    "placeholders": {
+      "answered": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "quizConfirmSend": "Enviar",
   "quizSubmitError": "Não foi possível confirmar o envio. Confira no SIGAA antes de tentar novamente.",
   "quizSentNotice": "O SIGAA aceitou o envio.",
@@ -333,7 +415,6 @@
   "statusAvailable": "Disponível",
   "statusScheduled": "Agendado",
   "statusUnavailable": "Indisponível",
-
   "newsCardTitle": "Notícias",
   "newsSeeAll": "Ver todas",
   "newsUnlinked": "Vincule o site clássico para ver as notícias.",
@@ -341,9 +422,39 @@
   "newsCoordination": "Coordenação",
   "newsOpenLink": "Abrir link",
   "newsLinkError": "Não foi possível abrir o link.",
-
   "widgetTitle": "Aulas de hoje",
   "widgetLoginPrompt": "Faça login no app.",
   "widgetEmptyToday": "Nenhuma aula hoje.",
-  "widgetUpdatedPrefix": "Atualizado"
+  "widgetUpdatedPrefix": "Atualizado",
+  "updateTitle": "Atualizações",
+  "updateCurrentVersion": "Versão atual: {version} ({build})",
+  "updateCurrentVersionUnknown": "Versão atual indisponível",
+  "updateCheckButton": "Verificar atualizações",
+  "updateChecking": "Verificando atualizações…",
+  "updateUpToDate": "O SPIGAA está atualizado.",
+  "updateAvailableVersion": "Atualização disponível: {version}",
+  "updateAvailableTitle": "Atualização disponível",
+  "updateAvailableBody": "A versão {version} (build {build}) está disponível.",
+  "updateDownloadSize": "Tamanho do download: {size}",
+  "updateReleaseNotes": "Novidades",
+  "updateDownloadButton": "Baixar e instalar",
+  "updateDownloading": "Baixando atualização…",
+  "updateDownloadProgress": "Baixando: {percent}%",
+  "updateInstallButton": "Instalar",
+  "updateInstallReady": "Download concluído. Pronto para instalar.",
+  "updateInstalling": "Abrindo o instalador do Android…",
+  "updateLater": "Depois",
+  "updateSkipVersion": "Pular esta versão",
+  "updateReviewButton": "Ver atualização",
+  "updateOpenSettings": "Abrir configurações",
+  "updatePermissionRequired": "Permita a instalação de apps desta fonte para continuar.",
+  "updatePermissionDenied": "A permissão não foi concedida. Permita a instalação de apps desta fonte e tente novamente.",
+  "updatePermissionSettingsFailed": "Não foi possível abrir as configurações do Android. Permita instalações para este app nas configurações do sistema e tente novamente.",
+  "updateErrorNetwork": "Não foi possível verificar atualizações. Verifique sua conexão.",
+  "updateErrorInvalid": "O manifesto de atualização é inválido.",
+  "updateErrorChecksum": "O download falhou na verificação de integridade.",
+  "updateErrorStorage": "Não foi possível salvar a atualização.",
+  "updateErrorInstall": "Não foi possível iniciar a instalação.",
+  "updateErrorGeneric": "Não foi possível verificar atualizações.",
+  "updateInstallNowButton": "Instalar agora"
 }

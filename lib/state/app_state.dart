@@ -14,6 +14,7 @@ import '../features/classic/classic_data_controller.dart';
 import '../features/launcher/today_widget.dart';
 import '../features/launcher/today_widget_background.dart';
 import 'classic_credentials.dart';
+import 'update_controller.dart';
 
 enum AppStatus {
   restoring,
@@ -31,11 +32,14 @@ class AppState extends ChangeNotifier {
     AuthService? auth,
     http.Client? client,
     ClassicCredentialsStore? classicCredentials,
+    UpdateController? updateController,
     this.classicSourceOverride,
   }) : _client = client ?? http.Client(),
-       _classicCredentials = classicCredentials ?? ClassicCredentialsStore() {
+       _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
+       updateController = updateController ?? UpdateController() {
     _auth = auth ?? AuthService(client: _client);
     classicData.addListener(classicDataStateChanged);
+    this.updateController.addListener(notifyListeners);
   }
 
   bool _notificationPending = false;
@@ -67,6 +71,9 @@ class AppState extends ChangeNotifier {
   /// Hidden classic-session WebView: the production transport for classic
   /// pages (attached by `ClassicDataHost` while the site is linked).
   final ClassicDataController classicData = ClassicDataController();
+
+  /// Android in-app update checks/downloads from GitHub Releases.
+  final UpdateController updateController;
 
   /// Tests inject fixture-backed sources here instead of the WebView.
   final ClassicHtmlSource? classicSourceOverride;
@@ -574,6 +581,8 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     classicData.removeListener(classicDataStateChanged);
+    updateController.removeListener(notifyListeners);
+    updateController.dispose();
     classicData.dispose();
     super.dispose();
   }

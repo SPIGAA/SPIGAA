@@ -783,4 +783,112 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get widgetUpdatedPrefix => 'Updated';
+
+  @override
+  String get updateTitle => 'Updates';
+
+  @override
+  String updateCurrentVersion(Object build, Object version) {
+    return 'Current version: $version ($build)';
+  }
+
+  @override
+  String get updateCurrentVersionUnknown => 'Current version unavailable';
+
+  @override
+  String get updateCheckButton => 'Check for updates';
+
+  @override
+  String get updateChecking => 'Checking for updates…';
+
+  @override
+  String get updateUpToDate => 'SPIGAA is up to date.';
+
+  @override
+  String updateAvailableVersion(Object version) {
+    return 'Update available: $version';
+  }
+
+  @override
+  String get updateAvailableTitle => 'Update available';
+
+  @override
+  String updateAvailableBody(Object build, Object version) {
+    return 'Version $version (build $build) is available.';
+  }
+
+  @override
+  String updateDownloadSize(Object size) {
+    return 'Download size: $size';
+  }
+
+  @override
+  String get updateReleaseNotes => 'What\'s new';
+
+  @override
+  String get updateDownloadButton => 'Download and install';
+
+  @override
+  String get updateDownloading => 'Downloading update…';
+
+  @override
+  String updateDownloadProgress(Object percent) {
+    return 'Downloading: $percent%';
+  }
+
+  @override
+  String get updateInstallButton => 'Install';
+
+  @override
+  String get updateInstallReady => 'Download complete. Ready to install.';
+
+  @override
+  String get updateInstalling => 'Starting the Android installer…';
+
+  @override
+  String get updateLater => 'Later';
+
+  @override
+  String get updateSkipVersion => 'Skip this version';
+
+  @override
+  String get updateReviewButton => 'Review update';
+
+  @override
+  String get updateOpenSettings => 'Open settings';
+
+  @override
+  String get updatePermissionRequired =>
+      'Allow installing apps from this source to continue.';
+
+  @override
+  String get updatePermissionDenied =>
+      'Permission was not granted. Allow installing apps from this source, then try again.';
+
+  @override
+  String get updatePermissionSettingsFailed =>
+      'Could not open Android settings. Allow installs for this app in system settings, then try again.';
+
+  @override
+  String get updateErrorNetwork =>
+      'Could not check for updates. Check your connection.';
+
+  @override
+  String get updateErrorInvalid => 'The update manifest is invalid.';
+
+  @override
+  String get updateErrorChecksum =>
+      'The download failed integrity verification.';
+
+  @override
+  String get updateErrorStorage => 'Could not save the update.';
+
+  @override
+  String get updateErrorInstall => 'Could not start the installation.';
+
+  @override
+  String get updateErrorGeneric => 'Could not check for updates.';
+
+  @override
+  String get updateInstallNowButton => 'Install now';
 }

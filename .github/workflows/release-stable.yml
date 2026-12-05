@@ -1,0 +1,403 @@
+name: Release Stable
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  actions: read
+
+# Serialize all Stable releases. A stale run must never overwrite the
+# `latest` release with an older manifest.
+concurrency:
+  group: release-stable
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.50.1
+  MANIFEST_URL: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
+  APPLICATION_ID: com.SPIGAA.SPIGAA
+
+jobs:
+  build-and-release:
+    name: Build and Release Stable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validate trigger tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Stable releases require a v<semver> tag, got: $TAG"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing Stable $VERSION from $TAG"
+
+      - name: Verify Stable tag points at a validated main commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$TAG_SHA" refs/remotes/origin/main; then
+            echo "::error::Stable tag points at $TAG_SHA, which is not part of main. Tag only commits that passed Build App on main."
+            exit 1
+          fi
+
+          RUN_COUNT="$(
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-app.yml/runs?head_sha=$TAG_SHA&event=push&status=success&per_page=1" \
+              --jq '.total_count'
+          )"
+          if [ "${RUN_COUNT:-0}" -lt 1 ]; then
+            echo "::error::No successful Build App push run exists for $TAG_SHA. Refusing to publish an unvalidated commit."
+            exit 1
+          fi
+          echo "Stable tag commit $TAG_SHA is on main and passed Build App."
+
+      - name: Refuse to downgrade the latest Stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          CURRENT="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ -z "$CURRENT" ]; then
+            echo "No existing latest release; starting the Stable channel."
+            exit 0
+          fi
+          python3 - "$CURRENT" "$NEW_TAG" <<'PY'
+          import re, sys
+          current, new = sys.argv[1], sys.argv[2]
+          def parts(tag):
+              m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)', tag)
+              return tuple(int(x) for x in m.groups()) if m else None
+          cur, nxt = parts(current), parts(new)
+          if cur is not None and nxt is not None and nxt < cur:
+              sys.exit(f'refusing to publish {new}: latest Stable is {current}')
+          PY
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: true
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          swap-storage: true
+          large-packages: true
+
+      - name: Show free space
+        run: df -h /
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          swapon --show
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Limit Gradle memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' \
+            'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            'kotlin.daemon.jvmargs=-Xmx1536m' \
+            'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Configure Android signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is required."
+            exit 1
+          fi
+          for name in KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not configured."
+              exit 1
+            fi
+          done
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/release-key.jks"
+          if [ ! -s "$HOME/.android/release-key.jks" ]; then
+            echo "::error::Decoded release keystore is empty."
+            exit 1
+          fi
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=$HOME/.android/release-key.jks
+          EOF
+
+      - name: Provide Android SDK platform 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+              echo "android-37.0 not found in $SDK_ROOT/platforms"
+              ls "$SDK_ROOT/platforms"
+              exit 1
+            fi
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build Stable APKs (all ABIs)
+        run: |
+          flutter build apk --release --split-per-abi --flavor stable \
+            --dart-define=UPDATE_MANIFEST_URL="$MANIFEST_URL" \
+            --build-name=${{ steps.version.outputs.version }} \
+            --build-number=${{ github.run_number }}
+
+      - name: Verify Stable manifest URL is compiled in
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-arm64-v8a-stable-release.apk"
+          TMP="$(mktemp -d)"
+          unzip -q "$APK" 'lib/arm64-v8a/libapp.so' -d "$TMP"
+          LIB="$TMP/lib/arm64-v8a/libapp.so"
+          grep -a -q -F "$MANIFEST_URL" "$LIB"
+          if grep -a -q -F "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json" "$LIB"; then
+            echo "::error::Stable APK embeds the Experimental manifest URL"
+            exit 1
+          fi
+          echo "Stable manifest URL verified; Experimental URL absent."
+
+      - name: Stage APKs with Stable asset names
+        run: |
+          set -euo pipefail
+          cd build/app/outputs/flutter-apk
+          cp app-armeabi-v7a-stable-release.apk "$GITHUB_WORKSPACE/spigaa-android-armeabi-v7a.apk"
+          cp app-arm64-v8a-stable-release.apk "$GITHUB_WORKSPACE/spigaa-android-arm64-v8a.apk"
+          cp app-x86_64-stable-release.apk "$GITHUB_WORKSPACE/spigaa-android-x86_64.apk"
+
+      - name: Verify package IDs, ABI offsets, and signing
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$AAPT" && test -n "$APKSIGNER"
+
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::ANDROID_CERT_SHA256 repository variable is required."
+            exit 1
+          fi
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::ANDROID_CERT_SHA256 must be a 64-character hexadecimal SHA-256 fingerprint."
+            exit 1
+          fi
+
+          BASE_CODE=${{ github.run_number }}
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="spigaa-android-${ABI}.apk"
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
+            VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
+            if [ "$PACKAGE" != "$APPLICATION_ID" ]; then
+              echo "::error::$APK package is $PACKAGE, expected $APPLICATION_ID"
+              exit 1
+            fi
+            EXPECTED_CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            if [ "$VERSION_CODE" != "$EXPECTED_CODE" ]; then
+              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED_CODE"
+              exit 1
+            fi
+
+            CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+            if grep -q "CN=Android Debug" <<< "$CERTS"; then
+              echo "::error::$APK is signed with the Android debug key."
+              exit 1
+            fi
+            DIGESTS="$(
+              grep -E 'certificate SHA-256 digest:' <<< "$CERTS" \
+                | sed -E 's/.*certificate SHA-256 digest:[[:space:]]*//' \
+                | tr '[:upper:]' '[:lower:]' | tr -d ':' \
+                | sed -E 's/[[:space:]]+//g' | sed '/^$/d' | sort -u
+            )"
+            if [ -z "$DIGESTS" ]; then
+              echo "::error::Could not read a signing certificate SHA-256 from $APK."
+              exit 1
+            fi
+            while IFS= read -r ACTUAL; do
+              if [ "$ACTUAL" != "$EXPECTED" ]; then
+                echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
+                exit 1
+              fi
+            done <<< "$DIGESTS"
+          done
+
+      - name: Generate SHA-256 checksums
+        run: |
+          sha256sum \
+            spigaa-android-armeabi-v7a.apk \
+            spigaa-android-arm64-v8a.apk \
+            spigaa-android-x86_64.apk \
+          > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Get source commit
+        id: source_commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Stable manifest from real APKs
+        env:
+          SOURCE_COMMIT: ${{ steps.source_commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          dart run tool/generate_update_manifest.dart \
+            --application-id "$APPLICATION_ID" \
+            --version-name "${{ steps.version.outputs.version }}" \
+            --base-version-code "${{ github.run_number }}" \
+            --min-sdk 24 \
+            --base-asset-url "https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/" \
+            --release-url "https://github.com/SPIGAA/SPIGAA/releases/tag/${{ steps.version.outputs.tag }}" \
+            --notes "Stable release ${{ steps.version.outputs.version }}" \
+            --source-commit "$SOURCE_COMMIT" \
+            --apk "armeabi-v7a=spigaa-android-armeabi-v7a.apk" \
+            --apk "arm64-v8a=spigaa-android-arm64-v8a.apk" \
+            --apk "x86_64=spigaa-android-x86_64.apk" \
+            --apk-version-code "armeabi-v7a=$(( ${{ github.run_number }} + 1000 ))" \
+            --apk-version-code "arm64-v8a=$(( ${{ github.run_number }} + 2000 ))" \
+            --apk-version-code "x86_64=$(( ${{ github.run_number }} + 4000 ))" \
+            --output update-android.json
+          cat update-android.json
+
+      - name: Validate manifest and uploaded files
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.source_commit.outputs.sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, sys
+          data = json.load(open('update-android.json'))
+          assert data['schemaVersion'] == 1
+          assert data['applicationId'] == 'com.SPIGAA.SPIGAA'
+          assert data['versionName'] == os.environ['EXPECTED_VERSION']
+          assert data['sourceCommit'] == os.environ['SOURCE_COMMIT']
+          assert isinstance(data['versionCode'], int) and data['versionCode'] > 0
+          assert len(data['apks']) == 3
+          offsets = {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}
+          seen = set()
+          for apk in data['apks']:
+              abi = apk['abi']
+              assert abi in offsets and abi not in seen
+              seen.add(abi)
+              assert apk['versionCode'] == data['versionCode'] + offsets[abi]
+              assert apk['name'].startswith('spigaa-android-')
+              assert apk['url'].startswith('https://github.com/SPIGAA/SPIGAA/releases/download/')
+              raw = open(apk['name'], 'rb').read()
+              assert apk['size'] == len(raw) == os.path.getsize(apk['name'])
+              assert apk['sha256'] == hashlib.sha256(raw).hexdigest()
+              assert apk['url'].endswith('/' + apk['name'])
+          assert seen == set(offsets)
+          assert data['releaseUrl'].startswith('https://github.com/SPIGAA/SPIGAA/releases/tag/')
+          print('Manifest validation passed')
+          PY
+
+      # Re-check after the build: a newer Stable run may have finished while
+      # this job was compiling, and this older run must not win the race.
+      - name: Re-check latest Stable before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          CURRENT="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ -z "$CURRENT" ]; then exit 0; fi
+          python3 - "$CURRENT" "$NEW_TAG" <<'PY'
+          import re, sys
+          current, new = sys.argv[1], sys.argv[2]
+          def parts(tag):
+              m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)', tag)
+              return tuple(int(x) for x in m.groups()) if m else None
+          cur, nxt = parts(current), parts(new)
+          if cur is not None and nxt is not None and nxt < cur:
+              sys.exit(f'refusing to publish {new}: latest Stable is {current}')
+          if cur is not None and nxt is not None and nxt == cur and current != new:
+              sys.exit(f'refusing to publish {new}: latest Stable already has {current}')
+          PY
+
+      - name: Create Stable release with APKs and checksums
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: SPIGAA ${{ steps.version.outputs.version }}
+          body: |
+            Stable release ${{ steps.version.outputs.version }}
+
+            Source commit: ${{ steps.source_commit.outputs.sha }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          files: |
+            spigaa-android-armeabi-v7a.apk
+            spigaa-android-arm64-v8a.apk
+            spigaa-android-x86_64.apk
+            SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The manifest is uploaded last, after every APK and checksum it
+      # references is already available on the release.
+      - name: Publish Stable manifest last
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release upload "$TAG" update-android.json --clobber
