@@ -36,7 +36,9 @@ class _UpdateDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final update = state.updateController;
     final l10n = context.l10n;
-    final apk = manifest.apkForAbi(_defaultAbis());
+    final apk =
+        update.selectedApk ??
+        manifest.apkForAbi(UpdateService.defaultAbis);
 
     return ListenableBuilder(
       listenable: update,
@@ -58,7 +60,7 @@ class _UpdateDialog extends StatelessWidget {
                   Text(
                     l10n.updateAvailableBody(
                       manifest.versionName,
-                      manifest.versionCode,
+                      apk.versionCode,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -231,8 +233,6 @@ class _UpdateDialog extends StatelessWidget {
     };
   }
 }
-
-List<String> _defaultAbis() => ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
 
 String _formatBytes(int bytes) {
   const mb = 1024 * 1024;

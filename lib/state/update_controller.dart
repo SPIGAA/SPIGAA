@@ -38,6 +38,7 @@ class UpdateController extends ChangeNotifier {
       ? UpdateStatus.idle
       : UpdateStatus.unsupported;
   UpdateManifest? manifest;
+  UpdateApk? selectedApk;
   InstalledAppInfo? installed;
   double? downloadProgress;
   UpdateServiceError? error;
@@ -101,6 +102,7 @@ class UpdateController extends ChangeNotifier {
     errorDetail = null;
     if (manual) {
       manifest = null;
+      selectedApk = null;
       downloadedFile = null;
       downloadProgress = null;
     }
@@ -115,12 +117,15 @@ class UpdateController extends ChangeNotifier {
       );
       if (outcome.upToDate) {
         manifest = null;
+        selectedApk = null;
         status = UpdateStatus.upToDate;
       } else if (outcome.skipped) {
         manifest = outcome.manifest;
+        selectedApk = outcome.apk;
         status = UpdateStatus.idle;
       } else {
         manifest = outcome.manifest;
+        selectedApk = outcome.apk;
         status = UpdateStatus.available;
       }
       appLog('UpdateController.check: status set to $status');
@@ -314,7 +319,9 @@ class UpdateController extends ChangeNotifier {
   Future<void> skipCurrentVersion() async {
     final m = manifest;
     if (m == null) return;
-    await _service.skipVersion(m.versionCode);
+    // Skip the exact per-ABI APK that was offered; the manifest's top-level
+    // versionCode is only the shared base.
+    await _service.skipVersion(selectedApk?.versionCode ?? m.versionCode);
     status = UpdateStatus.idle;
     notifyListeners();
   }

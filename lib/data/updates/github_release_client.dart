@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/update_config.dart';
 import '../../data/logging.dart';
 import 'update_manifest.dart';
 import 'update_service.dart';
@@ -57,6 +58,25 @@ class GithubReleaseClient {
           'Manifest request failed: ${response.statusCode}',
           statusCode: response.statusCode,
         );
+      }
+
+      // Follow-up requests must stay on GitHub's release infrastructure.
+      // A redirect to an arbitrary host must not be accepted silently.
+      final finalUri = response.request?.url;
+      if (finalUri != null) {
+        final host = finalUri.host.toLowerCase();
+        final allowed =
+            host == 'github.com' ||
+            host == 'objects.githubusercontent.com' ||
+            host == 'github-releases.githubusercontent.com' ||
+            host.endsWith('.githubusercontent.com') ||
+            UpdateConfig.isLocalTestHost(host);
+        if (!allowed) {
+          throw UpdateCheckException(
+            'Manifest redirect host is not allowed: $host',
+            statusCode: response.statusCode,
+          );
+        }
       }
 
       appLog('GithubReleaseClient.fetchManifest: body length=${response.body.length}');

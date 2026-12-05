@@ -29,4 +29,10 @@ class InstalledAppInfo {
       versionCode: (result['versionCode'] as num?)?.toInt() ?? 0,
     );
   }
+
+  /// ABI names supported by the device, most preferred first.
+  static Future<List<String>> supportedAbis() async {
+    final result = await _channel.invokeListMethod<String>('getSupportedAbis');
+    return result ?? const [];
+  }
 }

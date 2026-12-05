@@ -43,18 +43,32 @@ class UpdateCheckOutcome {
     required this.manifest,
     required this.upToDate,
     required this.skipped,
+    required this.apk,
   });
 
   const UpdateCheckOutcome.upToDate()
-    : this._(manifest: null, upToDate: true, skipped: false);
-  const UpdateCheckOutcome.skipped(UpdateManifest manifest)
-    : this._(manifest: manifest, upToDate: false, skipped: true);
-  const UpdateCheckOutcome.available(UpdateManifest manifest)
-    : this._(manifest: manifest, upToDate: false, skipped: false);
+    : this._(manifest: null, upToDate: true, skipped: false, apk: null);
+  const UpdateCheckOutcome.skipped(UpdateManifest manifest, UpdateApk apk)
+    : this._(
+        manifest: manifest,
+        upToDate: false,
+        skipped: true,
+        apk: apk,
+      );
+  const UpdateCheckOutcome.available(UpdateManifest manifest, UpdateApk apk)
+    : this._(
+        manifest: manifest,
+        upToDate: false,
+        skipped: false,
+        apk: apk,
+      );
 
   final UpdateManifest? manifest;
   final bool upToDate;
   final bool skipped;
+
+  /// The APK selected for this device's ABI, when an update exists.
+  final UpdateApk? apk;
 }
 
 typedef UpdateProgressCallback = void Function(int received, int total);
@@ -67,6 +81,7 @@ class UpdateService {
     GithubReleaseClient? releaseClient,
     ApkInstaller? installer,
     Future<InstalledAppInfo> Function()? installedAppInfo,
+    Future<List<String>> Function()? supportedAbis,
     Future<Directory> Function()? cacheDirectory,
     Future<SharedPreferences> Function()? prefs,
     DateTime Function()? now,
@@ -82,6 +97,7 @@ class UpdateService {
            (client != null ? () => client : http.Client.new),
        _installer = installer ?? const ApkInstaller(),
        _installedAppInfo = installedAppInfo ?? InstalledAppInfo.current,
+       _supportedAbis = supportedAbis ?? InstalledAppInfo.supportedAbis,
        _cacheDirectory = cacheDirectory ?? getTemporaryDirectory,
        _prefs = prefs ?? SharedPreferences.getInstance,
        _now = now ?? DateTime.now;
@@ -90,9 +106,13 @@ class UpdateService {
   final http.Client Function() _downloadClientFactory;
   final ApkInstaller _installer;
   final Future<InstalledAppInfo> Function() _installedAppInfo;
+  final Future<List<String>> Function() _supportedAbis;
   final Future<Directory> Function() _cacheDirectory;
   final Future<SharedPreferences> Function() _prefs;
   final DateTime Function() _now;
+
+  /// Preference order used when the platform cannot report supported ABIs.
+  static const defaultAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
 
   static const lastCheckAtKey = 'update.lastCheckAt';
   static const skippedVersionCodeKey = 'update.skippedVersionCode';
@@ -119,6 +139,16 @@ class UpdateService {
     );
     if (!UpdateConfig.supported) {
       throw const UpdateServiceException(UpdateServiceError.unsupported);
+    }
+
+    // Reject an unexpected manifest host/channel before any network request.
+    try {
+      UpdateConfig.validateManifestUri(_releaseClient.manifestUrl);
+    } on StateError catch (e) {
+      throw UpdateServiceException(
+        UpdateServiceError.invalidManifest,
+        e.message,
+      );
     }
 
     final prefs = await _prefs();
@@ -188,16 +218,23 @@ class UpdateService {
     }
 
     // Select the APK for this device's ABI and compare its versionCode.
-    final selectedApk = manifest.apkForAbi(UpdateService._defaultAbis());
+    final abis = await _deviceAbis();
+    final selectedApk = manifest.apkForAbiOrNull(abis);
+    if (selectedApk == null) {
+      throw UpdateServiceException(
+        UpdateServiceError.invalidManifest,
+        'Manifest has no APK compatible with this device (${abis.join(', ')}).',
+      );
+    }
     if (selectedApk.versionCode <= current.versionCode) {
       return const UpdateCheckOutcome.upToDate();
     }
 
     final skipped = prefs.getInt(skippedVersionCodeKey);
     if (!manual && skipped == selectedApk.versionCode) {
-      return UpdateCheckOutcome.skipped(manifest);
+      return UpdateCheckOutcome.skipped(manifest, selectedApk);
     }
-    return UpdateCheckOutcome.available(manifest);
+    return UpdateCheckOutcome.available(manifest, selectedApk);
   }
 
   Future<void> skipVersion(int versionCode) async {
@@ -216,9 +253,14 @@ class UpdateService {
     bool Function()? isCancelled,
     List<String>? supportedAbis,
   }) async {
-    final apk = manifest.apkForAbi(
-      supportedAbis ?? UpdateService._defaultAbis(),
-    );
+    final abis = supportedAbis ?? await _deviceAbis();
+    final apk = manifest.apkForAbiOrNull(abis);
+    if (apk == null) {
+      throw UpdateServiceException(
+        UpdateServiceError.invalidManifest,
+        'Manifest has no APK compatible with this device (${abis.join(', ')}).',
+      );
+    }
     appLog(
       'UpdateService.downloadUpdate: selected ABI=${apk.abi}, size=${apk.size}, versionCode=${apk.versionCode}',
     );
@@ -394,9 +436,14 @@ class UpdateService {
     } catch (_) {}
   }
 
-  static List<String> _defaultAbis() {
-    // Runtime ABI detection would be ideal; for now prefer arm64 > arm > x86
-    return ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
+  Future<List<String>> _deviceAbis() async {
+    try {
+      final abis = await _supportedAbis();
+      if (abis.isNotEmpty) return abis;
+    } catch (_) {
+      // Fall through to Flutter's supported split ABIs.
+    }
+    return defaultAbis;
   }
 }
 

@@ -4,17 +4,21 @@ on:
   push:
     tags:
       - 'experimental-v*'
-  workflow_dispatch:
 
 permissions:
   contents: write
 
+# One Experimental release at a time. Combined with the monotonic guard below,
+# a stale run can never replace a newer Experimental manifest.
 concurrency:
   group: release-experimental
   cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: 3.50.1
+  MANIFEST_URL: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
+  APPLICATION_ID: com.SPIGAA.SPIGAA.dev
+  EXPERIMENTAL_TAG: experimental
 
 jobs:
   build-and-release:
@@ -26,6 +30,45 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Validate trigger tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/}"
+          if [[ ! "$TAG" =~ ^experimental-v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Experimental releases require an experimental-v<semver> tag, got: $TAG"
+            exit 1
+          fi
+          VERSION="${TAG#experimental-v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing Experimental $VERSION from $TAG"
+
+      - name: Refuse to replace a newer Experimental manifest
+        shell: bash
+        env:
+          NEW_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          CURRENT_JSON="$(curl -fsSL "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json" || true)"
+          if [ -z "$CURRENT_JSON" ]; then
+            echo "No existing Experimental manifest; starting the channel."
+            exit 0
+          fi
+          CURRENT_JSON="$CURRENT_JSON" python3 - "$NEW_VERSION" <<'PY'
+          import json, os, re, sys
+          data = json.loads(os.environ['CURRENT_JSON'])
+          current = data.get('versionName', '')
+          new = sys.argv[1]
+          def parts(v):
+              m = re.match(r'^(\d+)\.(\d+)\.(\d+)', v)
+              return tuple(int(x) for x in m.groups()) if m else None
+          cur, nxt = parts(current), parts(new)
+          if cur is not None and nxt is not None and nxt < cur:
+              sys.exit(f'refusing to publish {new}: Experimental is already {current}')
+          PY
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.2.0
@@ -73,27 +116,22 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::error::ANDROID_KEYSTORE_BASE64 is required."
             exit 1
           fi
-
           for name in KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
             if [ -z "${!name:-}" ]; then
               echo "::error::$name is not configured."
               exit 1
             fi
           done
-
           mkdir -p "$HOME/.android"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/release-key.jks"
-
           if [ ! -s "$HOME/.android/release-key.jks" ]; then
             echo "::error::Decoded release keystore is empty."
             exit 1
           fi
-
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
@@ -126,270 +164,234 @@ jobs:
       - name: Generate l10n
         run: flutter gen-l10n
 
-      - name: Extract version from tag
-        id: version
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION="${TAG#experimental-v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-
       - name: Build Experimental APKs (all ABIs)
-        env:
-          UPDATE_MANIFEST_URL: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
         run: |
           flutter build apk --release --split-per-abi --flavor experimental \
-            --dart-define=UPDATE_MANIFEST_URL=https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json \
+            --dart-define=UPDATE_MANIFEST_URL="$MANIFEST_URL" \
             --build-name=${{ steps.version.outputs.version }} \
             --build-number=${{ github.run_number }}
 
-      - name: Rename Experimental APKs with versionCode
-        run: |
-          cd build/app/outputs/flutter-apk
-          # We'll rename after extracting versionCodes
-
-      - name: Verify release signing
+      - name: Verify package IDs, ABI offsets, and signing
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
-
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 is required."
-            exit 1
-          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$AAPT" && test -n "$APKSIGNER"
 
           if [ -z "$EXPECTED_CERT_SHA256" ]; then
             echo "::error::ANDROID_CERT_SHA256 repository variable is required."
             exit 1
           fi
-
           EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::ANDROID_CERT_SHA256 must be a 64-character hexadecimal SHA-256 fingerprint."
             exit 1
           fi
 
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
-            echo "::error::Android SDK build-tools were not found."
-            exit 1
-          fi
+          BASE_CODE=${{ github.run_number }}
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          cd build/app/outputs/flutter-apk
 
-          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          if [ -z "$APKSIGNER" ]; then
-            echo "::error::apksigner was not found under $SDK_ROOT/build-tools."
-            exit 1
-          fi
-
-          for APK in \
-            app-experimental-armeabi-v7a-release.apk \
-            app-experimental-arm64-v8a-release.apk \
-            app-experimental-x86_64-release.apk
-          do
-            if [ ! -f "$APK" ]; then
-              echo "::error::Missing APK: $APK"
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="app-${ABI}-experimental-release.apk"
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
+            VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
+            if [ "$PACKAGE" != "$APPLICATION_ID" ]; then
+              echo "::error::$APK package is $PACKAGE, expected $APPLICATION_ID"
+              exit 1
+            fi
+            EXPECTED_CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            if [ "$VERSION_CODE" != "$EXPECTED_CODE" ]; then
+              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED_CODE"
               exit 1
             fi
 
-            if ! CERTS="$("$APKSIGNER" verify --print-certs "$APK")"; then
-              echo "::error::apksigner failed to verify $APK."
-              exit 1
-            fi
-            echo "$CERTS"
-
+            CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
             if grep -q "CN=Android Debug" <<< "$CERTS"; then
               echo "::error::$APK is signed with the Android debug key."
               exit 1
             fi
-
             DIGESTS="$(
               grep -E 'certificate SHA-256 digest:' <<< "$CERTS" \
                 | sed -E 's/.*certificate SHA-256 digest:[[:space:]]*//' \
-                | tr '[:upper:]' '[:lower:]' \
-                | tr -d ':' \
-                | sed -E 's/[[:space:]]+//g' \
-                | sed '/^$/d' \
-                | sort -u \
-                || true
+                | tr '[:upper:]' '[:lower:]' | tr -d ':' \
+                | sed -E 's/[[:space:]]+//g' | sed '/^$/d' | sort -u
             )"
-
             if [ -z "$DIGESTS" ]; then
               echo "::error::Could not read a signing certificate SHA-256 from $APK."
               exit 1
             fi
-
             while IFS= read -r ACTUAL; do
-              if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
-                echo "::error::Invalid signing certificate SHA-256 '$ACTUAL' in $APK."
-                exit 1
-              fi
-
               if [ "$ACTUAL" != "$EXPECTED" ]; then
                 echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
                 exit 1
               fi
             done <<< "$DIGESTS"
-
-            echo "$APK is signed with the expected release certificate."
           done
 
-      - name: Extract APK versionCodes
-        id: apk_codes
+      - name: Verify Experimental manifest URL is compiled in
+        shell: bash
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
-          
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-arm64-v8a-experimental-release.apk"
+          TMP="$(mktemp -d)"
+          unzip -q "$APK" 'lib/arm64-v8a/libapp.so' -d "$TMP"
+          LIB="$TMP/lib/arm64-v8a/libapp.so"
+          grep -a -q -F "$MANIFEST_URL" "$LIB"
+          if grep -a -q -F "https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json" "$LIB"; then
+            echo "::error::Experimental APK embeds the Stable manifest URL"
+            exit 1
+          fi
+          echo "Experimental manifest URL verified; Stable URL absent."
+
+      - name: Stage version-qualified APK assets
+        shell: bash
+        run: |
+          set -euo pipefail
           cd build/app/outputs/flutter-apk
-          
-          for APK in \
-            app-experimental-armeabi-v7a-release.apk \
-            app-experimental-arm64-v8a-release.apk \
-            app-experimental-x86_64-release.apk
-          do
-            ABI="${APK#app-experimental-}"
-            ABI="${ABI%-release.apk}"
-            VERSION_CODE=$("$AAPT" dump badging "$APK" | grep -oP "versionCode='\K[0-9]+")
-            echo "$ABI=$VERSION_CODE" >> $GITHUB_OUTPUT
-            echo "$APK versionCode: $VERSION_CODE"
+          BASE_CODE=${{ github.run_number }}
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            DEST="$GITHUB_WORKSPACE/spigaa-android-dev-${ABI}-${CODE}.apk"
+            cp "app-${ABI}-experimental-release.apk" "$DEST"
+            echo "Staged $DEST"
           done
+
+      - name: Generate version-qualified SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_CODE=${{ github.run_number }}
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          FILES=()
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            FILES+=("spigaa-android-dev-${ABI}-$((BASE_CODE + OFFSETS[$ABI])).apk")
+          done
+          sha256sum "${FILES[@]}" > "SHA256SUMS-${{ steps.version.outputs.version }}.txt"
+          cat "SHA256SUMS-${{ steps.version.outputs.version }}.txt"
 
       - name: Get source commit
         id: source_commit
-        run: |
-          echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Rename and copy APKs with versionCode in filename
+      - name: Generate Experimental manifest from real APKs
+        env:
+          SOURCE_COMMIT: ${{ steps.source_commit.outputs.sha }}
         run: |
-          cd build/app/outputs/flutter-apk
-          
-          VC_V7A=${{ steps.apk_codes.outputs['armeabi-v7a'] }}
-          VC_V8A=${{ steps.apk_codes.outputs['arm64-v8a'] }}
-          VC_X64=${{ steps.apk_codes.outputs.x86_64 }}
-          
-          cp app-experimental-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk"
-          cp app-experimental-arm64-v8a-release.apk "$GITHUB_WORKSPACE/spigaa-android-dev-arm64-v8a-${VC_V8A}.apk"
-          cp app-experimental-x86_64-release.apk "$GITHUB_WORKSPACE/spigaa-android-dev-x86_64-${VC_X64}.apk"
-          
-          echo "Copied APKs with versionCode in filename"
+          set -euo pipefail
+          BASE_CODE=${{ github.run_number }}
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          APK_ARGS=()
+          CODE_ARGS=()
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            CODE=$((BASE_CODE + OFFSETS[$ABI]))
+            APK_ARGS+=(--apk "${ABI}=spigaa-android-dev-${ABI}-${CODE}.apk")
+            CODE_ARGS+=(--apk-version-code "${ABI}=${CODE}")
+          done
 
-      - name: Generate SHA-256 checksums
-        run: |
-          sha256sum \
-            spigaa-android-dev-armeabi-v7a-${{ steps.apk_codes.outputs['armeabi-v7a'] }}.apk \
-            spigaa-android-dev-arm64-v8a-${{ steps.apk_codes.outputs['arm64-v8a'] }}.apk \
-            spigaa-android-dev-x86_64-${{ steps.apk_codes.outputs.x86_64 }}.apk \
-          > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Generate Experimental manifest
-        id: manifest
-        run: |
-          VC_V7A=${{ steps.apk_codes.outputs['armeabi-v7a'] }}
-          VC_V8A=${{ steps.apk_codes.outputs['arm64-v8a'] }}
-          VC_X64=${{ steps.apk_codes.outputs.x86_64 }}
-          
-          SIZE_V7A=$(stat -c%s spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk)
-          SIZE_V8A=$(stat -c%s spigaa-android-dev-arm64-v8a-${VC_V8A}.apk)
-          SIZE_X64=$(stat -c%s spigaa-android-dev-x86_64-${VC_X64}.apk)
-          
-          SHA_V7A=$(grep spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk SHA256SUMS.txt | cut -d' ' -f1)
-          SHA_V8A=$(grep spigaa-android-dev-arm64-v8a-${VC_V8A}.apk SHA256SUMS.txt | cut -d' ' -f1)
-          SHA_X64=$(grep spigaa-android-dev-x86_64-${VC_X64}.apk SHA256SUMS.txt | cut -d' ' -f1)
-          
-          cat > update-android.json <<EOF
-          {
-            "schemaVersion": 1,
-            "applicationId": "com.SPIGAA.SPIGAA.dev",
-            "versionName": "${{ steps.version.outputs.version }}",
-            "versionCode": ${VC_V8A},
-            "minSdk": 24,
-            "apks": [
-              {
-                "abi": "armeabi-v7a",
-                "name": "spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk",
-                "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk",
-                "size": ${SIZE_V7A},
-                "sha256": "${SHA_V7A}",
-                "versionCode": ${VC_V7A}
-              },
-              {
-                "abi": "arm64-v8a",
-                "name": "spigaa-android-dev-arm64-v8a-${VC_V8A}.apk",
-                "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-arm64-v8a-${VC_V8A}.apk",
-                "size": ${SIZE_V8A},
-                "sha256": "${SHA_V8A}",
-                "versionCode": ${VC_V8A}
-              },
-              {
-                "abi": "x86_64",
-                "name": "spigaa-android-dev-x86_64-${VC_X64}.apk",
-                "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-x86_64-${VC_X64}.apk",
-                "size": ${SIZE_X64},
-                "sha256": "${SHA_X64}",
-                "versionCode": ${VC_X64}
-              }
-            ],
-            "releaseUrl": "https://github.com/SPIGAA/SPIGAA/releases/tag/experimental",
-            "notes": "Experimental release ${{ steps.version.outputs.version }}",
-            "sourceCommit": "${{ steps.source_commit.outputs.sha }}"
-          }
-          EOF
+          dart run tool/generate_update_manifest.dart \
+            --application-id "$APPLICATION_ID" \
+            --version-name "${{ steps.version.outputs.version }}" \
+            --base-version-code "$BASE_CODE" \
+            --min-sdk 24 \
+            --base-asset-url "https://github.com/SPIGAA/SPIGAA/releases/download/${EXPERIMENTAL_TAG}/" \
+            --release-url "https://github.com/SPIGAA/SPIGAA/releases/tag/${EXPERIMENTAL_TAG}" \
+            --notes "Experimental release ${{ steps.version.outputs.version }}" \
+            --source-commit "$SOURCE_COMMIT" \
+            "${APK_ARGS[@]}" "${CODE_ARGS[@]}" \
+            --output update-android.json
           cat update-android.json
 
-      - name: Validate manifest
+      - name: Validate manifest and uploaded files
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.source_commit.outputs.sha }}
         run: |
-          python3 -c "
-          import json, sys
-          with open('update-android.json') as f:
-              data = json.load(f)
-          # Validate required fields
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = json.load(open('update-android.json'))
           assert data['schemaVersion'] == 1
           assert data['applicationId'] == 'com.SPIGAA.SPIGAA.dev'
-          assert data['versionName'] == '${{ steps.version.outputs.version }}'
+          assert data['versionName'] == os.environ['EXPECTED_VERSION']
+          assert data['sourceCommit'] == os.environ['SOURCE_COMMIT']
           assert isinstance(data['versionCode'], int) and data['versionCode'] > 0
-          assert data['minSdk'] >= 24
           assert len(data['apks']) == 3
+          offsets = {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}
+          seen = set()
           for apk in data['apks']:
-              assert apk['abi'] in ['armeabi-v7a', 'arm64-v8a', 'x86_64']
-              assert apk['name'].endswith('.apk')
-              assert apk['url'].startswith('https://github.com/SPIGAA/SPIGAA/releases/download/experimental/')
-              assert isinstance(apk['size'], int) and apk['size'] > 0
-              assert len(apk['sha256']) == 64
-              assert isinstance(apk['versionCode'], int) and apk['versionCode'] > 0
+              abi = apk['abi']
+              assert abi in offsets and abi not in seen
+              seen.add(abi)
+              code = data['versionCode'] + offsets[abi]
+              assert apk['versionCode'] == code
+              assert apk['name'] == f'spigaa-android-dev-{abi}-{code}.apk'
+              assert apk['url'] == (
+                  'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/'
+                  + apk['name'])
+              raw = open(apk['name'], 'rb').read()
+              assert apk['size'] == len(raw) == os.path.getsize(apk['name'])
+              assert apk['sha256'] == hashlib.sha256(raw).hexdigest()
+          assert seen == set(offsets)
           assert data['releaseUrl'] == 'https://github.com/SPIGAA/SPIGAA/releases/tag/experimental'
-          assert 'sourceCommit' in data and len(data['sourceCommit']) == 40
           print('Manifest validation passed')
-          "
+          PY
 
-      - name: Update Experimental GitHub Release
+      # Re-check after the build so a stale run that was queued behind a newer
+      # one cannot replace the newer manifest.
+      - name: Re-check Experimental manifest version before publishing
+        shell: bash
+        env:
+          NEW_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          CURRENT_JSON="$(curl -fsSL "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json" || true)"
+          if [ -z "$CURRENT_JSON" ]; then exit 0; fi
+          CURRENT_JSON="$CURRENT_JSON" python3 - "$NEW_VERSION" <<'PY'
+          import json, os, re, sys
+          data = json.loads(os.environ['CURRENT_JSON'])
+          current = data.get('versionName', '')
+          new = sys.argv[1]
+          def parts(v):
+              m = re.match(r'^(\d+)\.(\d+)\.(\d+)', v)
+              return tuple(int(x) for x in m.groups()) if m else None
+          cur, nxt = parts(current), parts(new)
+          if cur is not None and nxt is not None and nxt < cur:
+              sys.exit(f'refusing to publish {new}: Experimental is already {current}')
+          PY
+
+      - name: Publish Experimental APKs and checksums
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: experimental
+          tag_name: ${{ env.EXPERIMENTAL_TAG }}
+          target_commitish: ${{ github.sha }}
           name: SPIGAA Experimental
           body: |
             Experimental release ${{ steps.version.outputs.version }}
-            
-            ## Downloads
-            - [armeabi-v7a](https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-armeabi-v7a-${{ steps.apk_codes.outputs['armeabi-v7a'] }}.apk) (SHA256: $(grep armeabi-v7a SHA256SUMS.txt | cut -d' ' -f1))
-            - [arm64-v8a](https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-arm64-v8a-${{ steps.apk_codes.outputs['arm64-v8a'] }}.apk) (SHA256: $(grep arm64-v8a SHA256SUMS.txt | cut -d' ' -f1))
-            - [x86_64](https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-x86_64-${{ steps.apk_codes.outputs.x86_64 }}.apk) (SHA256: $(grep x86_64 SHA256SUMS.txt | cut -d' ' -f1))
-            
-            ## Checksums
-            \`\`\`
-            $(cat SHA256SUMS.txt)
-            \`\`\`
-            
+
             Source commit: ${{ steps.source_commit.outputs.sha }}
           draft: false
           prerelease: true
+          make_latest: false
+          overwrite_files: true
           files: |
-            spigaa-android-dev-armeabi-v7a-${{ steps.apk_codes.outputs['armeabi-v7a'] }}.apk
-            spigaa-android-dev-arm64-v8a-${{ steps.apk_codes.outputs['arm64-v8a'] }}.apk
-            spigaa-android-dev-x86_64-${{ steps.apk_codes.outputs.x86_64 }}.apk
-            SHA256SUMS.txt
-            update-android.json
+            spigaa-android-dev-armeabi-v7a-*.apk
+            spigaa-android-dev-arm64-v8a-*.apk
+            spigaa-android-dev-x86_64-*.apk
+            SHA256SUMS-${{ steps.version.outputs.version }}.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The manifest is uploaded last, after every APK and checksum it
+      # references is already available on the Experimental release.
+      - name: Publish Experimental manifest last
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$EXPERIMENTAL_TAG" update-android.json --clobber

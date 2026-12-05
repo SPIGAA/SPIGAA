@@ -18,6 +18,7 @@ class ApkInstaller(private val activity: MainActivity) : MethodChannel.MethodCal
         when (call.method) {
             "canInstallPackages" -> result.success(canInstallPackages())
             "getInstalledInfo" -> result.success(getInstalledInfo())
+            "getSupportedAbis" -> result.success(Build.SUPPORTED_ABIS.toList())
             "openInstallSettings" -> {
                 try {
                     openInstallSettings()

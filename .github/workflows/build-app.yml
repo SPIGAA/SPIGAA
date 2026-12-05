@@ -147,20 +147,24 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android (APK)
+    name: Android (${{ matrix.flavor }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: analyze-and-test
     strategy:
+      fail-fast: false
       matrix:
-        flavor: [stable, experimental]
         include:
           - flavor: stable
             applicationId: com.SPIGAA.SPIGAA
+            outputPrefix: spigaa-android-
             manifestUrl: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
+            otherManifestUrl: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
           - flavor: experimental
             applicationId: com.SPIGAA.SPIGAA.dev
+            outputPrefix: spigaa-android-dev-
             manifestUrl: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
+            otherManifestUrl: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
     steps:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.2.0
@@ -281,64 +285,64 @@ jobs:
             --build-name=${{ github.event_name == 'pull_request' && 'PR' || github.ref_name }} \
             --build-number=${{ github.run_number }}
 
-      - name: Extract APK versionCodes (${{ matrix.flavor }})
+      - name: Verify APK package IDs and versionCodes (${{ matrix.flavor }})
         id: apk_codes
+        shell: bash
         run: |
+          set -euo pipefail
+
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
-          
-          cd build/app/outputs/flutter-apk
-          
-          if [ "${{ matrix.flavor }}" = "stable" ]; then
-            for APK in app-stable-armeabi-v7a-release.apk app-stable-arm64-v8a-release.apk app-stable-x86_64-release.apk; do
-              ABI="${APK#app-stable-}"
-              ABI="${ABI%-release.apk}"
-              VERSION_CODE=$("$AAPT" dump badging "$APK" | grep -oP "versionCode='\K[0-9]+")
-              echo "$ABI=$VERSION_CODE" >> $GITHUB_OUTPUT
-              echo "$APK versionCode: $VERSION_CODE"
-              # Verify ABI offset convention (Flutter 3.50.1: armeabi-v7a=+1000, arm64-v8a=+2000, x86_64=+4000)
-              BASE_CODE=${{ github.run_number }}
-              if [ "$ABI" = "armeabi-v7a" ]; then EXPECTED=$((BASE_CODE + 1000)); fi
-              if [ "$ABI" = "arm64-v8a" ]; then EXPECTED=$((BASE_CODE + 2000)); fi
-              if [ "$ABI" = "x86_64" ]; then EXPECTED=$((BASE_CODE + 4000)); fi
-              if [ "$VERSION_CODE" != "$EXPECTED" ]; then
-                echo "::warning::$APK versionCode $VERSION_CODE != expected $EXPECTED (base $BASE_CODE + ABI offset)"
-              fi
-            done
-          else
-            for APK in app-experimental-armeabi-v7a-release.apk app-experimental-arm64-v8a-release.apk app-experimental-x86_64-release.apk; do
-              ABI="${APK#app-experimental-}"
-              ABI="${ABI%-release.apk}"
-              VERSION_CODE=$("$AAPT" dump badging "$APK" | grep -oP "versionCode='\K[0-9]+")
-              echo "$ABI=$VERSION_CODE" >> $GITHUB_OUTPUT
-              echo "$APK versionCode: $VERSION_CODE"
-              BASE_CODE=${{ github.run_number }}
-              if [ "$ABI" = "armeabi-v7a" ]; then EXPECTED=$((BASE_CODE + 1000)); fi
-              if [ "$ABI" = "arm64-v8a" ]; then EXPECTED=$((BASE_CODE + 2000)); fi
-              if [ "$ABI" = "x86_64" ]; then EXPECTED=$((BASE_CODE + 4000)); fi
-              if [ "$VERSION_CODE" != "$EXPECTED" ]; then
-                echo "::warning::$APK versionCode $VERSION_CODE != expected $EXPECTED (base $BASE_CODE + ABI offset)"
-              fi
-            done
-          fi
+          test -n "$AAPT"
 
-      - name: Rename APKs (${{ matrix.flavor }})
+          BASE_CODE=${{ github.run_number }}
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="build/app/outputs/flutter-apk/app-${ABI}-${{ matrix.flavor }}-release.apk"
+            if [ ! -f "$APK" ]; then
+              echo "::error::Missing APK: $APK"
+              exit 1
+            fi
+
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
+            VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
+            VERSION_NAME="$(grep -oP "versionName='\\K[^']+" <<< "$BADGING")"
+
+            if [ "$PACKAGE" != "${{ matrix.applicationId }}" ]; then
+              echo "::error::$APK package is $PACKAGE, expected ${{ matrix.applicationId }}"
+              exit 1
+            fi
+
+            EXPECTED=$((BASE_CODE + OFFSETS[$ABI]))
+            if [ "$VERSION_CODE" != "$EXPECTED" ]; then
+              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED (base $BASE_CODE + $ABI offset)"
+              exit 1
+            fi
+
+            echo "$ABI=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+            echo "$APK: package=$PACKAGE versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+          done
+
+      - name: Verify compiled manifest URL (${{ matrix.flavor }})
+        shell: bash
         run: |
-          cd build/app/outputs/flutter-apk
-          
-          if [ "${{ matrix.flavor }}" = "stable" ]; then
-            cp app-stable-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/spigaa-android-armeabi-v7a.apk"
-            cp app-stable-arm64-v8a-release.apk "$GITHUB_WORKSPACE/spigaa-android-arm64-v8a.apk"
-            cp app-stable-x86_64-release.apk "$GITHUB_WORKSPACE/spigaa-android-x86_64.apk"
-          else
-            VC_V7A=${{ steps.apk_codes.outputs['armeabi-v7a'] }}
-            VC_V8A=${{ steps.apk_codes.outputs['arm64-v8a'] }}
-            VC_X64=${{ steps.apk_codes.outputs.x86_64 }}
-            
-            cp app-experimental-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk"
-            cp app-experimental-arm64-v8a-release.apk "$GITHUB_WORKSPACE/spigaa-android-dev-arm64-v8a-${VC_V8A}.apk"
-            cp app-experimental-x86_64-release.apk "$GITHUB_WORKSPACE/spigaa-android-dev-x86_64-${VC_X64}.apk"
+          set -euo pipefail
+
+          APK="build/app/outputs/flutter-apk/app-arm64-v8a-${{ matrix.flavor }}-release.apk"
+          TMP="$(mktemp -d)"
+          unzip -q "$APK" 'lib/arm64-v8a/libapp.so' -d "$TMP"
+          if ! grep -a -q -F '${{ matrix.manifestUrl }}' "$TMP/lib/arm64-v8a/libapp.so"; then
+            echo "::error::Expected manifest URL is not embedded in $APK"
+            exit 1
           fi
+          if grep -a -q -F '${{ matrix.otherManifestUrl }}' "$TMP/lib/arm64-v8a/libapp.so"; then
+            echo "::error::$APK embeds the other channel's manifest URL"
+            exit 1
+          fi
+          echo "Embedded manifest URL verified: ${{ matrix.manifestUrl }}"
+          echo "Other channel URL correctly absent."
 
       - name: Verify release signing (${{ matrix.flavor }})
         if: github.event_name != 'pull_request'
@@ -366,37 +370,15 @@ jobs:
           fi
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
-            echo "::error::Android SDK build-tools were not found."
-            exit 1
-          fi
-
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          if [ -z "$APKSIGNER" ]; then
-            echo "::error::apksigner was not found under $SDK_ROOT/build-tools."
-            exit 1
-          fi
+          test -n "$APKSIGNER"
 
-          if [ "${{ matrix.flavor }}" = "stable" ]; then
-            APKS=("spigaa-android-armeabi-v7a.apk" "spigaa-android-arm64-v8a.apk" "spigaa-android-x86_64.apk")
-          else
-            VC_V7A=${{ steps.apk_codes.outputs['armeabi-v7a'] }}
-            VC_V8A=${{ steps.apk_codes.outputs['arm64-v8a'] }}
-            VC_X64=${{ steps.apk_codes.outputs.x86_64 }}
-            APKS=("spigaa-android-dev-armeabi-v7a-${VC_V7A}.apk" "spigaa-android-dev-arm64-v8a-${VC_V8A}.apk" "spigaa-android-dev-x86_64-${VC_X64}.apk")
-          fi
-
-          for APK in "${APKS[@]}"; do
-            if [ ! -f "$APK" ]; then
-              echo "::error::Missing APK: $APK"
-              exit 1
-            fi
-
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="build/app/outputs/flutter-apk/app-${ABI}-${{ matrix.flavor }}-release.apk"
             if ! CERTS="$("$APKSIGNER" verify --print-certs "$APK")"; then
               echo "::error::apksigner failed to verify $APK."
               exit 1
             fi
-            echo "$CERTS"
 
             if grep -q "CN=Android Debug" <<< "$CERTS"; then
               echo "::error::$APK is signed with the Android debug key."
@@ -410,8 +392,7 @@ jobs:
                 | tr -d ':' \
                 | sed -E 's/[[:space:]]+//g' \
                 | sed '/^$/d' \
-                | sort -u \
-                || true
+                | sort -u
             )"
 
             if [ -z "$DIGESTS" ]; then
@@ -420,46 +401,57 @@ jobs:
             fi
 
             while IFS= read -r ACTUAL; do
-              if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
-                echo "::error::Invalid signing certificate SHA-256 '$ACTUAL' in $APK."
-                exit 1
-              fi
-
               if [ "$ACTUAL" != "$EXPECTED" ]; then
                 echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
                 exit 1
               fi
             done <<< "$DIGESTS"
+          done
+          echo "All ${{ matrix.flavor }} APKs use the expected release certificate."
 
-            echo "$APK is signed with the expected release certificate."
+      - name: Stage APKs (${{ matrix.flavor }})
+        run: |
+          set -euo pipefail
+          cd build/app/outputs/flutter-apk
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            SRC="app-${ABI}-${{ matrix.flavor }}-release.apk"
+            if [ "${{ matrix.flavor }}" = "stable" ]; then
+              DEST="$GITHUB_WORKSPACE/${{ matrix.outputPrefix }}${ABI}.apk"
+            else
+              case "$ABI" in
+                armeabi-v7a) CODE="${{ steps.apk_codes.outputs['armeabi-v7a'] }}" ;;
+                arm64-v8a) CODE="${{ steps.apk_codes.outputs['arm64-v8a'] }}" ;;
+                x86_64) CODE="${{ steps.apk_codes.outputs['x86_64'] }}" ;;
+              esac
+              DEST="$GITHUB_WORKSPACE/${{ matrix.outputPrefix }}${ABI}-${CODE}.apk"
+            fi
+            cp "$SRC" "$DEST"
+            echo "Staged $DEST"
           done
 
-      - name: Upload Android artifact (armeabi-v7a, ${{ matrix.flavor }})
+      - name: Upload Android artifact (${{ matrix.flavor }}, armeabi-v7a)
         uses: actions/upload-artifact@v7
         with:
-          path: |
-            spigaa-android-armeabi-v7a.apk
-            spigaa-android-dev-armeabi-v7a-*.apk
+          name: android-${{ matrix.flavor }}-armeabi-v7a
+          path: ${{ matrix.outputPrefix }}armeabi-v7a*.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload Android artifact (arm64-v8a, ${{ matrix.flavor }})
+      - name: Upload Android artifact (${{ matrix.flavor }}, arm64-v8a)
         uses: actions/upload-artifact@v7
         with:
-          path: |
-            spigaa-android-arm64-v8a.apk
-            spigaa-android-dev-arm64-v8a-*.apk
+          name: android-${{ matrix.flavor }}-arm64-v8a
+          path: ${{ matrix.outputPrefix }}arm64-v8a*.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload Android artifact (x86_64, ${{ matrix.flavor }})
+      - name: Upload Android artifact (${{ matrix.flavor }}, x86_64)
         uses: actions/upload-artifact@v7
         with:
-          path: |
-            spigaa-android-x86_64.apk
-            spigaa-android-dev-x86_64-*.apk
+          name: android-${{ matrix.flavor }}-x86_64
+          path: ${{ matrix.outputPrefix }}x86_64*.apk
           archive: false
           retention-days: 14
           if-no-files-found: error

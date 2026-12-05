@@ -1,4 +1,12 @@
 class UpdateManifest {
+  /// Flutter's `--split-per-abi` versionCode offset for each supported ABI
+  /// (ABI_VERSION * 1000).
+  static const abiVersionOffsets = <String, int>{
+    'armeabi-v7a': 1000,
+    'arm64-v8a': 2000,
+    'x86_64': 4000,
+  };
+
   const UpdateManifest({
     required this.schemaVersion,
     required this.applicationId,
@@ -68,15 +76,37 @@ class UpdateManifest {
             ((isLocalTestHost || allowHttpTesting) && uri.isScheme('http')))) {
       throw const FormatException('Update manifest release URL must use HTTPS.');
     }
+    if (!isLocalTestHost &&
+        !allowHttpTesting &&
+        host != 'github.com' &&
+        !host.endsWith('.github.com')) {
+      throw const FormatException('Update manifest release URL host is not allowed.');
+    }
 
     final apks = apksJson
         .map((e) => UpdateApk.fromJson((e as Map).cast<String, Object?>()))
         .toList();
 
-    // Validate that each ABI has a versionCode and it's consistent with the top-level one
+    final seenAbis = <String>{};
     for (final apk in apks) {
       if (apk.versionCode < 0) {
         throw const FormatException('Update APK versionCode must be non-negative.');
+      }
+      if (!abiVersionOffsets.containsKey(apk.abi)) {
+        throw FormatException('Update APK has an unsupported ABI: ${apk.abi}');
+      }
+      if (!seenAbis.add(apk.abi)) {
+        throw FormatException('Update manifest contains duplicate ABI: ${apk.abi}');
+      }
+      // Each split APK's versionCode must be the manifest's base versionCode
+      // plus the ABI offset Flutter applies. A mismatch means the manifest and
+      // the uploaded artifacts disagree, which would break upgrade decisions.
+      final expected = versionCode + abiVersionOffsets[apk.abi]!;
+      if (apk.versionCode != expected) {
+        throw FormatException(
+          'Update APK ${apk.abi} versionCode ${apk.versionCode} does not '
+          'match base $versionCode + ABI offset (expected $expected).',
+        );
       }
     }
 
@@ -94,13 +124,13 @@ class UpdateManifest {
   }
 
   /// Returns the APK matching the device's ABI, or the first one as fallback.
+  ///
+  /// UI code uses this to show the likely download. The update service must use
+  /// [apkForAbiOrNull] so an incompatible manifest is rejected rather than
+  /// silently offering an APK the device cannot install.
   UpdateApk apkForAbi(List<String> supportedAbis) {
-    // Direct match
-    for (final abi in supportedAbis) {
-      for (final apk in apks) {
-        if (apk.abi == abi) return apk;
-      }
-    }
+    final exact = apkForAbiOrNull(supportedAbis);
+    if (exact != null) return exact;
     // Fallback: prefer arm64, then arm, then x86_64
     const preference = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
     for (final pref in preference) {
@@ -109,6 +139,19 @@ class UpdateManifest {
       }
     }
     return apks.first;
+  }
+
+  /// Returns the APK whose ABI is directly supported by the device.
+  ///
+  /// Unlike [apkForAbi], this never falls back to a different architecture:
+  /// installing an APK for an unsupported ABI would fail.
+  UpdateApk? apkForAbiOrNull(List<String> supportedAbis) {
+    for (final abi in supportedAbis) {
+      for (final apk in apks) {
+        if (apk.abi == abi) return apk;
+      }
+    }
+    return null;
   }
 
   static int _readInt(Map<String, Object?> json, String key) {
