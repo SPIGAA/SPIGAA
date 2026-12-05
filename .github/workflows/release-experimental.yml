@@ -124,6 +124,19 @@ jobs:
           fi
           echo "main still points at $HEAD_SHA."
 
+      - name: Snapshot Stable release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            --jq '.assets[].name' > stable-assets-before.raw 2>/dev/null; then
+            : > stable-assets-before.raw
+          fi
+          sort -o stable-assets-before.txt stable-assets-before.raw
+          cat stable-assets-before.txt
+
       - name: Resolve monotonic Experimental version
         id: version
         shell: bash
@@ -347,35 +360,53 @@ jobs:
           fi
           echo "Experimental manifest URL verified; Stable URL absent."
 
-      - name: Stage version-qualified APK assets
+      - name: Stage fixed-name APK assets and build release description
         shell: bash
         env:
-          BASE_CODE: ${{ steps.version.outputs.base }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          RUN_ID: ${{ steps.provenance.outputs.run_id }}
         run: |
           set -euo pipefail
           cd build/app/outputs/flutter-apk
-          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
           for ABI in armeabi-v7a arm64-v8a x86_64; do
-            CODE=$((BASE_CODE + OFFSETS[$ABI]))
-            DEST="$GITHUB_WORKSPACE/spigaa-android-dev-${ABI}-${CODE}.apk"
+            DEST="$GITHUB_WORKSPACE/spigaa-dev-${ABI}.apk"
             cp "app-${ABI}-experimental-release.apk" "$DEST"
             echo "Staged $DEST"
           done
 
-      - name: Generate version-qualified SHA-256 checksums
-        shell: bash
-        env:
-          BASE_CODE: ${{ steps.version.outputs.base }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-        run: |
-          set -euo pipefail
-          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
-          FILES=()
-          for ABI in armeabi-v7a arm64-v8a x86_64; do
-            FILES+=("spigaa-android-dev-${ABI}-$((BASE_CODE + OFFSETS[$ABI])).apk")
-          done
-          sha256sum "${FILES[@]}" > "SHA256SUMS-${VERSION_NAME}.txt"
-          cat "SHA256SUMS-${VERSION_NAME}.txt"
+          cd "$GITHUB_WORKSPACE"
+          python3 - "$VERSION_NAME" "$HEAD_SHA" "$RUN_ID" "$GITHUB_REPOSITORY" <<'PY'
+          import hashlib
+          import sys
+
+          version_name, head_sha, run_id, repository = sys.argv[1:5]
+          rows = []
+          for abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
+              name = f'spigaa-dev-{abi}.apk'
+              with open(name, 'rb') as handle:
+                  digest = hashlib.sha256(handle.read()).hexdigest()
+              rows.append((abi, name, digest))
+
+          body = [
+              f'Experimental build `{version_name}`',
+              '',
+              f'- Version name: `{version_name}`',
+              f'- Source commit: `{head_sha}`',
+              f'- Build App run: https://github.com/{repository}/actions/runs/{run_id}',
+              '',
+              '### APKs',
+              '',
+              '| Architecture | APK | SHA-256 |',
+              '| --- | --- | --- |',
+          ]
+          body.extend(
+              f'| `{abi}` | `{name}` | `{digest}` |' for abi, name, digest in rows
+          )
+          with open('release-body.md', 'w', encoding='utf-8') as handle:
+              handle.write('\n'.join(body) + '\n')
+          print('\n'.join(body))
+          PY
 
       - name: Generate Experimental manifest from real APKs
         shell: bash
@@ -390,7 +421,7 @@ jobs:
           CODE_ARGS=()
           for ABI in armeabi-v7a arm64-v8a x86_64; do
             CODE=$((BASE_CODE + OFFSETS[$ABI]))
-            APK_ARGS+=(--apk "${ABI}=spigaa-android-dev-${ABI}-${CODE}.apk")
+            APK_ARGS+=(--apk "${ABI}=spigaa-dev-${ABI}.apk")
             CODE_ARGS+=(--apk-version-code "${ABI}=${CODE}")
           done
 
@@ -432,7 +463,7 @@ jobs:
               seen.add(abi)
               code = data['versionCode'] + offsets[abi]
               assert apk['versionCode'] == code
-              assert apk['name'] == f'spigaa-android-dev-{abi}-{code}.apk'
+              assert apk['name'] == f'spigaa-dev-{abi}.apk'
               assert apk['url'] == (
                   'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/'
                   + apk['name'])
@@ -484,33 +515,133 @@ jobs:
 
           echo "Final stale-run and monotonic checks passed."
 
-      - name: Publish Experimental APKs and checksums
+      - name: Publish fixed-name Experimental APKs
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.EXPERIMENTAL_TAG }}
           target_commitish: ${{ steps.provenance.outputs.head_sha }}
           name: SPIGAA Experimental
-          body: |
-            Experimental build ${{ steps.version.outputs.version_name }}
-
-            Source commit: ${{ steps.provenance.outputs.head_sha }}
-            Build App run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.provenance.outputs.run_id }}
           draft: false
           prerelease: true
           make_latest: false
           overwrite_files: true
           files: |
-            spigaa-android-dev-armeabi-v7a-*.apk
-            spigaa-android-dev-arm64-v8a-*.apk
-            spigaa-android-dev-x86_64-*.apk
-            SHA256SUMS-${{ steps.version.outputs.version_name }}.txt
+            spigaa-dev-armeabi-v7a.apk
+            spigaa-dev-arm64-v8a.apk
+            spigaa-dev-x86_64.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # The manifest is uploaded last, after every APK and checksum it
-      # references is already available on the Experimental release.
+      # The description is refreshed after the APK bytes it describes, so it
+      # always represents a single, already-uploaded build.
+      - name: Update Experimental release description
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$EXPERIMENTAL_TAG" --notes-file release-body.md
+
+      # The manifest is uploaded last, after every APK it references is already
+      # available and the description reflects the same build.
       - name: Publish Experimental manifest last
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$EXPERIMENTAL_TAG" update-android.json --clobber
+
+      # Only after the manifest is live is it safe to remove assets that older
+      # manifests may still have referenced. Runs are serialized, so no other
+      # Experimental publication can be mid-upload here.
+      - name: Delete obsolete Experimental assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 tool/experimental_release_assets.py cleanup \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$EXPERIMENTAL_TAG"
+
+      - name: Verify final Experimental release inventory
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          VERIFY_DIR="$(mktemp -d)"
+          trap 'rm -rf "$VERIFY_DIR"' EXIT
+          export VERIFY_DIR
+
+          RELEASE_ID="$(
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$EXPERIMENTAL_TAG" --jq .id
+          )"
+          gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[].name' > "$VERIFY_DIR/assets.txt"
+          sort -o "$VERIFY_DIR/assets.txt" "$VERIFY_DIR/assets.txt"
+
+          gh release download "$EXPERIMENTAL_TAG" \
+            --dir "$VERIFY_DIR" \
+            --clobber \
+            --pattern 'spigaa-dev-*.apk' \
+            --pattern 'update-android.json'
+
+          cmp update-android.json "$VERIFY_DIR/update-android.json"
+
+          python3 tool/experimental_release_assets.py verify \
+            --assets-file "$VERIFY_DIR/assets.txt" \
+            --manifest-file update-android.json \
+            --download-dir "$VERIFY_DIR" \
+            --version-name "$VERSION_NAME" \
+            --source-commit "$HEAD_SHA"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          test -n "$AAPT"
+          export AAPT VERSION_NAME
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          data = json.load(open('update-android.json'))
+          for apk in data['apks']:
+              path = os.path.join(os.environ['VERIFY_DIR'], apk['name'])
+              badging = subprocess.run(
+                  [os.environ['AAPT'], 'dump', 'badging', path],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+              ).stdout
+              code = badging.split("versionCode='", 1)[1].split("'", 1)[0]
+              name = badging.split("versionName='", 1)[1].split("'", 1)[0]
+              if int(code) != apk['versionCode']:
+                  raise SystemExit(
+                      f"{apk['name']} has versionCode {code}, expected {apk['versionCode']}"
+                  )
+              if name != os.environ['VERSION_NAME']:
+                  raise SystemExit(
+                      f"{apk['name']} has versionName {name}, expected {os.environ['VERSION_NAME']}"
+                  )
+          print('Downloaded APK versionCode/versionName verification passed.')
+          PY
+
+          echo "Final Experimental release inventory verified."
+
+      - name: Verify Stable release assets were untouched
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            --jq '.assets[].name' > stable-assets-after.raw 2>/dev/null; then
+            : > stable-assets-after.raw
+          fi
+          sort -o stable-assets-after.txt stable-assets-after.raw
+          if ! diff -u stable-assets-before.txt stable-assets-after.txt; then
+            echo "::error::Stable release assets changed during Experimental publication."
+            exit 1
+          fi
+          echo "Stable release assets are unchanged."

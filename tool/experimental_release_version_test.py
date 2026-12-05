@@ -82,11 +82,42 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(result["base"], 43)
         self.assertEqual(result["mode"], "new")
 
-    def test_unrecognized_apk_asset_fails_closed(self):
-        with self.assertRaises(ValueError):
-            resolve(10, "", ["spigaa-android-dev-arm64-v8a.apk"])
+    def test_fixed_assets_do_not_raise_floor_or_fail(self):
+        result = resolve(
+            10,
+            "",
+            [
+                "spigaa-dev-armeabi-v7a.apk",
+                "spigaa-dev-arm64-v8a.apk",
+                "spigaa-dev-x86_64.apk",
+                "update-android.json",
+            ],
+        )
+        self.assertEqual(result["base"], 10)
+        self.assertEqual(result["mode"], "new")
 
-    def test_manifest_and_assets_take_maximum(self):
+    def test_fixed_assets_keep_same_commit_idempotent(self):
+        result = resolve(
+            50,
+            manifest(42, SHA_A),
+            [
+                "spigaa-dev-armeabi-v7a.apk",
+                "spigaa-dev-arm64-v8a.apk",
+                "spigaa-dev-x86_64.apk",
+            ],
+        )
+        self.assertEqual(result["base"], 42)
+        self.assertEqual(result["mode"], "idempotent")
+
+    def test_unrelated_assets_are_ignored(self):
+        result = resolve(
+            10,
+            manifest(42, SHA_B),
+            ["notes.txt", "SHA256SUMS-1.0.0-experimental.42.txt"],
+        )
+        self.assertEqual(result["base"], 43)
+
+    def test_legacy_assets_and_manifest_take_maximum(self):
         result = resolve(
             10,
             manifest(42, SHA_B),

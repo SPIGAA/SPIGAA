@@ -49,19 +49,9 @@ class UpdateCheckOutcome {
   const UpdateCheckOutcome.upToDate()
     : this._(manifest: null, upToDate: true, skipped: false, apk: null);
   const UpdateCheckOutcome.skipped(UpdateManifest manifest, UpdateApk apk)
-    : this._(
-        manifest: manifest,
-        upToDate: false,
-        skipped: true,
-        apk: apk,
-      );
+    : this._(manifest: manifest, upToDate: false, skipped: true, apk: apk);
   const UpdateCheckOutcome.available(UpdateManifest manifest, UpdateApk apk)
-    : this._(
-        manifest: manifest,
-        upToDate: false,
-        skipped: false,
-        apk: apk,
-      );
+    : this._(manifest: manifest, upToDate: false, skipped: false, apk: apk);
 
   final UpdateManifest? manifest;
   final bool upToDate;
@@ -168,34 +158,7 @@ class UpdateService {
         );
       } else {
         manifest = result.manifest!;
-        await prefs.setString(
-          cachedManifestKey,
-          jsonEncode({
-            'schemaVersion': manifest.schemaVersion,
-            'applicationId': manifest.applicationId,
-            'versionName': manifest.versionName,
-            'versionCode': manifest.versionCode,
-            'minSdk': manifest.minSdk,
-            'apks': manifest.apks
-                .map(
-                  (a) => {
-                    'abi': a.abi,
-                    'name': a.name,
-                    'url': a.url.toString(),
-                    'size': a.size,
-                    'sha256': a.sha256,
-                    'versionCode': a.versionCode,
-                  },
-                )
-                .toList(),
-            'releaseUrl': manifest.releaseUrl,
-            'notes': manifest.notes,
-            'sourceCommit': manifest.sourceCommit,
-          }),
-        );
-        if (result.etag != null) {
-          await prefs.setString(etagKey, result.etag!);
-        }
+        await _storeManifest(prefs, manifest, result.etag);
       }
       await prefs.setInt(lastCheckAtKey, _now().millisecondsSinceEpoch);
     } on FormatException catch (e) {
@@ -237,6 +200,41 @@ class UpdateService {
     return UpdateCheckOutcome.available(manifest, selectedApk);
   }
 
+  Future<void> _storeManifest(
+    SharedPreferences prefs,
+    UpdateManifest manifest,
+    String? etag,
+  ) async {
+    await prefs.setString(
+      cachedManifestKey,
+      jsonEncode({
+        'schemaVersion': manifest.schemaVersion,
+        'applicationId': manifest.applicationId,
+        'versionName': manifest.versionName,
+        'versionCode': manifest.versionCode,
+        'minSdk': manifest.minSdk,
+        'apks': manifest.apks
+            .map(
+              (a) => {
+                'abi': a.abi,
+                'name': a.name,
+                'url': a.url.toString(),
+                'size': a.size,
+                'sha256': a.sha256,
+                'versionCode': a.versionCode,
+              },
+            )
+            .toList(),
+        'releaseUrl': manifest.releaseUrl,
+        'notes': manifest.notes,
+        'sourceCommit': manifest.sourceCommit,
+      }),
+    );
+    if (etag != null) {
+      await prefs.setString(etagKey, etag);
+    }
+  }
+
   Future<void> skipVersion(int versionCode) async {
     final prefs = await _prefs();
     await prefs.setInt(skippedVersionCodeKey, versionCode);
@@ -264,6 +262,33 @@ class UpdateService {
     appLog(
       'UpdateService.downloadUpdate: selected ABI=${apk.abi}, size=${apk.size}, versionCode=${apk.versionCode}',
     );
+    try {
+      return await _downloadApk(apk, onProgress, isCancelled);
+    } on UpdateServiceException catch (e) {
+      // Fixed APK names can be replaced before the new manifest is published.
+      // If the bytes no longer match the manifest we already have, refresh the
+      // manifest once and retry only when it points at different bytes. A
+      // persistent mismatch still fails and is never installed.
+      if (isCancelled?.call() == true || !_isTransitionError(e)) rethrow;
+      appLog(
+        'UpdateService.downloadUpdate: transition error (${e.error}, ${e.detail}); refreshing manifest',
+      );
+      final refreshed = await _refreshManifestForDownload(abis, apk);
+      if (refreshed == null) rethrow;
+      appLog(
+        'UpdateService.downloadUpdate: retrying with refreshed ABI=${refreshed.abi}, '
+        'versionCode=${refreshed.versionCode}',
+      );
+      return await _downloadApk(refreshed, onProgress, isCancelled);
+    }
+  }
+
+  /// Downloads and verifies one specific manifest APK.
+  Future<File> _downloadApk(
+    UpdateApk apk,
+    UpdateProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  ) async {
     if (apk.size > UpdateConfig.maxDownloadBytes) {
       throw const UpdateServiceException(
         UpdateServiceError.invalidManifest,
@@ -357,6 +382,40 @@ class UpdateService {
       throw UpdateServiceException(UpdateServiceError.storage, '$e');
     } finally {
       client.close();
+    }
+  }
+
+  bool _isTransitionError(UpdateServiceException e) {
+    if (e.error == UpdateServiceError.checksum) return true;
+    return e.error == UpdateServiceError.network &&
+        (e.detail?.contains('404') ?? false);
+  }
+
+  /// Re-fetches the manifest without an ETag and returns a different APK for
+  /// the same ABI. Returns null when the manifest is unchanged or unusable.
+  Future<UpdateApk?> _refreshManifestForDownload(
+    List<String> abis,
+    UpdateApk previous,
+  ) async {
+    try {
+      final result = await _releaseClient.fetchManifest();
+      final refreshedManifest = result.manifest;
+      if (result.notModified || refreshedManifest == null) return null;
+      final refreshed = refreshedManifest.apkForAbiOrNull(abis);
+      if (refreshed == null) return null;
+      final unchanged =
+          refreshed.url == previous.url &&
+          refreshed.size == previous.size &&
+          refreshed.sha256 == previous.sha256 &&
+          refreshed.versionCode == previous.versionCode;
+      if (unchanged) return null;
+
+      final prefs = await _prefs();
+      await _storeManifest(prefs, refreshedManifest, result.etag);
+      return refreshed;
+    } catch (e) {
+      appLog('UpdateService.downloadUpdate: manifest refresh failed: $e');
+      return null;
     }
   }
 

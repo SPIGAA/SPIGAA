@@ -163,11 +163,13 @@ Artifact naming convention:
 | Application | APK names |
 | --- | --- |
 | Stable | `spigaa-android-armeabi-v7a.apk`, `spigaa-android-arm64-v8a.apk`, `spigaa-android-x86_64.apk` |
-| Experimental | `spigaa-android-dev-armeabi-v7a-<versionCode>.apk`, `spigaa-android-dev-arm64-v8a-<versionCode>.apk`, `spigaa-android-dev-x86_64-<versionCode>.apk` |
+| Experimental | `spigaa-dev-armeabi-v7a.apk`, `spigaa-dev-arm64-v8a.apk`, `spigaa-dev-x86_64.apk` |
 
-The Experimental names include `versionCode` so a moving release can receive new assets without
-overwriting or deleting the previous working assets. Stable releases use immutable versioned tags,
-so plain names are sufficient.
+Experimental uses fixed names because its release is continuously replaced. The manifest, not the
+filename, records the current `versionCode` and SHA-256. Re-uploading the same three names with
+`overwrite_files` is the intended update path; old version-qualified names and
+`SHA256SUMS-*.txt` assets from earlier publications are deleted after a successful new publication.
+Stable releases use immutable versioned tags, so plain names are sufficient there too.
 
 ### 4.3 Versioning and ABI offsets
 
@@ -443,30 +445,31 @@ different `applicationId` values, URLs, asset names, and version sequences.
 {
   "schemaVersion": 1,
   "applicationId": "com.SPIGAA.SPIGAA.dev",
-  "versionName": "1.0.1-dev.3",
+  "versionName": "1.0.1-experimental.42",
+  "versionCode": 42,
   "minSdk": 24,
   "apks": [
     {
       "abi": "armeabi-v7a",
-      "versionCode": 1002,
-      "name": "spigaa-android-dev-armeabi-v7a-1002.apk",
-      "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-armeabi-v7a-1002.apk",
+      "versionCode": 1042,
+      "name": "spigaa-dev-armeabi-v7a.apk",
+      "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-dev-armeabi-v7a.apk",
       "size": 15123456,
       "sha256": "0123...cdef"
     },
     {
       "abi": "arm64-v8a",
-      "versionCode": 2002,
-      "name": "spigaa-android-dev-arm64-v8a-2002.apk",
-      "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-arm64-v8a-2002.apk",
+      "versionCode": 2042,
+      "name": "spigaa-dev-arm64-v8a.apk",
+      "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-dev-arm64-v8a.apk",
       "size": 18123456,
       "sha256": "4567...abcd"
     },
     {
       "abi": "x86_64",
-      "versionCode": 4002,
-      "name": "spigaa-android-dev-x86_64-4002.apk",
-      "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-android-dev-x86_64-4002.apk",
+      "versionCode": 4042,
+      "name": "spigaa-dev-x86_64.apk",
+      "url": "https://github.com/SPIGAA/SPIGAA/releases/download/experimental/spigaa-dev-x86_64.apk",
       "size": 19123456,
       "sha256": "89ab...ef01"
     }
@@ -556,6 +559,19 @@ android/app/src/experimental/res/mipmap-*/      # distinct experimental icon
 Both flavors must provide `ic_launcher` and, if used, adaptive-icon resources
 (`mipmap-anydpi-v26`). The Experimental icon must be visually distinct from the Stable icon so two
 simultaneously installed apps are easy to identify. Do not use the same icon for both.
+
+The Experimental icons are generated from the committed Stable branding assets by
+`tool/generate_experimental_icons.py`, which adds the orange "D" badge to:
+
+- the legacy `mipmap-*/ic_launcher.png` and `ic_launcher_round.png` icons;
+- `drawable-*/ic_launcher_foreground.png` and `ic_launcher_monochrome.png`, which the
+  Experimental source set overrides so the adaptive icon (Android 8+) and themed icon (Android 13+)
+  carry the badge too;
+- `assets/branding/dev/`, the committed 1024px masters for review.
+
+Run `python3 tool/generate_experimental_icons.py` after changing the Stable branding, then rebuild
+the Experimental flavor. `flutter_launcher_icons.yaml` regenerates only the Stable and iOS icons;
+it never writes the Experimental resources.
 
 The `FileProvider` authority uses `${applicationId}.fileprovider`, so the two applications
 automatically get different providers.
@@ -995,16 +1011,19 @@ It never downloads or executes artifacts from PR runs. It independently compiles
 validated source.
 
 **Monotonic versionCode strategy.** The Build App `run_number` is the candidate base because it
-increases for new main pushes. The resolver (`tool/experimental_release_version.py`) also reads the
-currently published Experimental manifest and the version-qualified release asset names:
+increases for new main pushes. The resolver (`tool/experimental_release_version.py`) reads the
+currently published Experimental manifest and any legacy version-qualified asset names:
 
 - no published Experimental version: use the candidate base;
 - same `sourceCommit` as the published manifest: reuse the published base exactly, so a retry is
   idempotent and is not treated as a newer release;
 - different source commit: use `max(candidate base, published base + 1)`, so a late or older run
   can never publish lower codes;
-- orphaned assets from a failed publication raise the floor, preventing a downgrade even when no
-  manifest was uploaded;
+- legacy version-qualified APK assets raise the floor during the transition, so an orphan from the
+  old pipeline cannot be silently downgraded before it is cleaned up;
+- fixed-name APKs carry no version and are ignored: a partial publication that uploaded them but
+  not the manifest is safe because no manifest ever referenced them, retries of the same run reuse
+  the same candidate base, and a newer commit always has a higher Build App run number;
 - Flutter adds `+1000`/`+2000`/`+4000`, so the base comparison protects every per-ABI code.
 
 The Experimental `versionName` is `<pubspec version>-experimental.<base>`, for example
@@ -1025,18 +1044,30 @@ uploaded. Stable uses a separate group.
 
 **Publishing order.** The fixed `experimental` prerelease is updated, never replaced:
 
-1. Upload the three version-qualified APKs.
-2. Upload version-qualified checksums (`SHA256SUMS-<versionName>.txt`).
-3. Upload `update-android.json` **last**, after all referenced assets exist.
+1. Build all ABIs, verify package ID, versionName, per-ABI versionCode, and signing certificate.
+2. Copy the APKs to the three fixed names and compute their SHA-256 values from the real bytes.
+3. Generate and validate `update-android.json` from those same APK files.
+4. Re-check `main` and the published Experimental version, refusing a stale run.
+5. Upload or replace the three fixed APKs.
+6. Replace the release description with the current build's version name, source commit, Build App
+   run URL, and the APK/SHA-256 table.
+7. Upload `update-android.json` **last**, after all referenced assets exist.
+8. Delete obsolete version-qualified APKs and `SHA256SUMS-*.txt` assets.
+9. Verify the final inventory: exactly the three fixed APKs plus `update-android.json`, with
+   matching URLs, sizes, SHA-256 values, and ABI versionCodes, and unchanged Stable assets.
 
-The release remains `prerelease: true` and `make_latest: false`. Old versioned assets are
-preserved. The manifest is generated from the real APK files (size, SHA-256, names, URLs,
-per-ABI codes) with the validated `sourceCommit`.
+The release remains `prerelease: true` and `make_latest: false`. The manifest is generated from the
+real APK files (size, SHA-256, names, URLs, per-ABI codes) with the validated `sourceCommit`.
+Checksums are published in the release description, not as standalone assets.
 
 **Recovery.** If a publication fails before the manifest upload, clients keep using the previous
-manifest. Re-run the `Build App` run (or push the same commit through main again); the resolver
-recognizes the same `sourceCommit` and reuses the published base, or raises the base past any
-orphaned assets. Never re-upload an older manifest or lower a versionCode by hand.
+manifest. Because APKs use fixed names, a retry can briefly see new bytes for an APK that the old
+cached manifest still references. The updater handles that bounded transition: on a SHA-256/size
+mismatch or a 404 it re-fetches the manifest without an ETag and retries once only when the
+manifest points at different bytes. A persistent mismatch fails the download and is never
+installed. Re-run the `Build App` run (or push the same commit through main again); the resolver
+reuses the same base or raises it above the published manifest. Never re-upload an older manifest
+or lower a versionCode by hand.
 
 ### 9.6 Version validation and release naming
 
@@ -1050,8 +1081,8 @@ orphaned assets. Never re-upload an older manifest or lower a versionCode by han
   have a lower code than a newer Experimental release.
 - Never reuse a tag or re-upload a different APK under an existing Stable asset name.
 - If a release job fails after some assets were uploaded, do not publish the manifest. Re-run the
-  same source build; the Experimental resolver reuses the published base or raises it above
-  orphaned assets.
+  same source build; the Experimental resolver reuses the published base. Fixed-name APKs are
+  replaced on the next successful run and were never referenced by a manifest.
 
 ## 10. Security
 
@@ -1096,7 +1127,8 @@ orphaned assets. Never re-upload an older manifest or lower a versionCode by han
   redirects to approved CDN hosts are accepted; redirects to arbitrary hosts or insecure schemes
   are rejected before bytes are written; SHA-256 still fails independently of URL acceptance.
 - `update_service_test.dart`: installed package mismatch; ABI selection; per-ABI version comparison;
-  missing ABI; equal/lower/higher versionCode; checksum mismatch cleanup; no cross-ABI fallback.
+  missing ABI; equal/lower/higher versionCode; checksum mismatch cleanup; no cross-ABI fallback;
+  bounded manifest refresh/retry after a fixed-name APK changes or briefly 404s.
 - `update_controller_test.dart`: throttle, skip persistence, state transitions, manual vs silent
   error behavior.
 - `update_config_test.dart`: stable flavor gets the Stable URL and app ID; experimental flavor gets
@@ -1167,7 +1199,8 @@ API level.
 - A successful main `Build App` run is the only automatic trigger for Experimental publishing.
 - Both flavors build successfully with `--split-per-abi` and without
   `force-version-code-ignoring-abi` in the release workflows.
-- Each release workflow produces three APKs, a checksum file, and a manifest.
+- Each release workflow produces three APKs and a manifest; Experimental checksums live in the
+  release description instead of a standalone asset.
 - Each APK's actual `versionCode` equals the expected base + ABI offset, and the manifest matches
   it.
 - Every manifest entry matches the actual APK's package, ABI, versionName, versionCode, size, and
@@ -1258,8 +1291,8 @@ is tracked separately.
 
 Resolved by this plan: the fixed `experimental` tag remains a stable download location, it is not
 moved during asset updates, and `sourceCommit` in the manifest is the authoritative build
-provenance. The recommended release strategy is fixed tag + version-qualified assets + manifest
-last.
+provenance. The recommended release strategy is fixed tag + fixed Experimental APK names +
+description checksums + manifest last.
 
 Remaining decisions:
 
@@ -1268,8 +1301,10 @@ Remaining decisions:
    `versionCode`.
 2. **Experimental cadence and trigger.** Resolved: Experimental publishes automatically after
    every successful `Build App` push run on `main`. `experimental-v*` tags do not publish.
-3. **Experimental icon asset.** Select or commission the distinct icon and confirm adaptive-icon
-   variants for API 26+.
+3. **Experimental icon asset.** Resolved: the Experimental flavor reuses the Stable artwork with an
+   orange "D" badge, generated by `tool/generate_experimental_icons.py` for legacy, adaptive, and
+   monochrome icons. Adaptive-icon variants are generated for API 26+ and themed icons for
+   Android 13+.
 4. **Release-notes language.** Use one Markdown `notes` string per release, or add localized
    `notesPt`/`notesEn` fields. This plan keeps a single string for simplicity.
 5. **API 24–27 verification hardware.** Confirm at least one physical device or emulator is
@@ -1298,8 +1333,8 @@ Remaining decisions:
 - Experimental manifests include a `sourceCommit` equal to the exact built commit; the fixed
   `experimental` tag is not treated as build provenance.
 - Release workflows build, verify, and publish both flavors independently, with failure isolation,
-  serialized per-application publishing, and safe Experimental asset replacement (APKs/checksums
-  first, manifest last, old working assets retained).
+  serialized per-application publishing, and safe Experimental asset replacement (fixed APK names
+  first, description next, manifest last, obsolete assets removed, final inventory verified).
 - All six APKs are signed with the existing key and verified by CI.
 - Native signature verification works on API 24–27 and API 28+.
 - The full simultaneous-installation acceptance test in section 11.3 passes: both apps install,

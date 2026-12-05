@@ -5,6 +5,11 @@
 #   1. It may rewrite ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS
 #      to "AppIcon" in ios/Runner.xcodeproj/project.pbxproj; it must stay "YES".
 #   2. It does not regenerate ic_launcher_round.png or ic_launcher_round.xml.
+#
+# This config only covers the Stable flavor and iOS. The Experimental ("SPIGAA
+# Dev") Android icons are generated separately from the Stable branding assets
+# by tool/generate_experimental_icons.py; flutter_launcher_icons does not touch
+# android/app/src/experimental/res.
 flutter_launcher_icons:
   android: true
   ios: true

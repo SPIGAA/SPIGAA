@@ -4,8 +4,10 @@
 The Experimental version resolver needs two things:
 
 * the current ``update-android.json`` (if any);
-* the names of the assets on the fixed ``experimental`` release, so orphaned
-  APKs from a failed publication still raise the version floor.
+* the current ``update-android.json`` (if any);
+* the names of the assets on the fixed ``experimental`` release, so legacy
+  version-qualified APKs from the previous pipeline still raise the version
+  floor until they are cleaned up.
 
 A transient API/network failure must **not** look like "no release": that could
 let a new run publish a lower versionCode.  This helper therefore distinguishes
@@ -67,19 +69,44 @@ def fetch_state(
         release = json.loads(body)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"release API returned invalid JSON: {exc}") from exc
+    if not isinstance(release, dict):
+        raise RuntimeError("release API response must be a JSON object")
+    release_id = release.get("id")
+    if not isinstance(release_id, int) or isinstance(release_id, bool):
+        raise RuntimeError("release API response has no numeric id")
 
-    assets = release.get("assets")
-    if not isinstance(assets, list):
-        raise RuntimeError("release API response has no assets list")
-    names = [
-        asset["name"]
-        for asset in assets
-        if isinstance(asset, dict) and isinstance(asset.get("name"), str)
-    ]
+    names: list[str] = []
+    page = 1
+    while True:
+        assets_url = (
+            f"{api_base.rstrip('/')}/repos/{repo}/releases/{release_id}/assets"
+            f"?per_page=100&page={page}"
+        )
+        status, body = _request(assets_url, token=token)
+        if status != 200:
+            raise RuntimeError(
+                f"GitHub release assets API returned HTTP {status} for "
+                f"{repo}@{tag}: {body[:500]!r}"
+            )
+        try:
+            assets = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"release assets API returned invalid JSON: {exc}") from exc
+        if not isinstance(assets, list):
+            raise RuntimeError("release assets response must be a JSON array")
+        names.extend(
+            asset["name"]
+            for asset in assets
+            if isinstance(asset, dict) and isinstance(asset.get("name"), str)
+        )
+        if len(assets) < 100:
+            break
+        page += 1
 
     if MANIFEST_ASSET not in names:
         # A previous publication may have failed after uploading APKs but
-        # before uploading the manifest.  Asset names still raise the floor.
+        # before uploading the manifest.  Legacy asset names still raise the
+        # floor.
         return "", names
 
     status, body = _request(manifest_url)

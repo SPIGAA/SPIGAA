@@ -64,27 +64,28 @@ class StateFetchTests(unittest.TestCase):
         self.assertEqual(manifest, "")
         self.assertEqual(assets, [])
 
-    def test_release_with_manifest(self):
-        release = {"assets": [{"name": "update-android.json"}, {"name": "a.apk"}]}
-        Handler.routes = {
+    def release_routes(self, assets, release_id=7):
+        return {
             "/repos/owner/repo/releases/tags/experimental": (
                 200,
-                json.dumps(release).encode(),
+                json.dumps({"id": release_id}).encode(),
             ),
-            "/download/update-android.json": (200, b'{"versionCode": 42}'),
+            f"/repos/owner/repo/releases/{release_id}/assets?per_page=100&page=1": (
+                200,
+                json.dumps([{"name": name} for name in assets]).encode(),
+            ),
         }
+
+    def test_release_with_manifest(self):
+        routes = self.release_routes(["update-android.json", "a.apk"])
+        routes["/download/update-android.json"] = (200, b'{"versionCode": 42}')
+        Handler.routes = routes
         manifest, assets = self.fetch()
         self.assertEqual(manifest, '{"versionCode": 42}')
         self.assertEqual(assets, ["update-android.json", "a.apk"])
 
     def test_partial_release_without_manifest(self):
-        release = {"assets": [{"name": "a.apk"}]}
-        Handler.routes = {
-            "/repos/owner/repo/releases/tags/experimental": (
-                200,
-                json.dumps(release).encode(),
-            )
-        }
+        Handler.routes = self.release_routes(["a.apk"])
         manifest, assets = self.fetch()
         self.assertEqual(manifest, "")
         self.assertEqual(assets, ["a.apk"])
@@ -94,22 +95,46 @@ class StateFetchTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.fetch()
 
+    def test_asset_api_error_fails_closed(self):
+        Handler.routes = {
+            "/repos/owner/repo/releases/tags/experimental": (
+                200,
+                json.dumps({"id": 7}).encode(),
+            ),
+            "/repos/owner/repo/releases/7/assets?per_page=100&page=1": (500, b"boom"),
+        }
+        with self.assertRaises(RuntimeError):
+            self.fetch()
+
     def test_invalid_json_fails_closed(self):
         Handler.routes = {"/repos/owner/repo/releases/tags/experimental": (200, b"not json")}
         with self.assertRaises(RuntimeError):
             self.fetch()
 
     def test_manifest_download_error_fails_closed(self):
-        release = {"assets": [{"name": "update-android.json"}]}
-        Handler.routes = {
-            "/repos/owner/repo/releases/tags/experimental": (
-                200,
-                json.dumps(release).encode(),
-            ),
-            "/download/update-android.json": (500, b"boom"),
-        }
+        routes = self.release_routes(["update-android.json"])
+        routes["/download/update-android.json"] = (500, b"boom")
+        Handler.routes = routes
         with self.assertRaises(RuntimeError):
             self.fetch()
+
+    def test_asset_listing_is_paginated(self):
+        first = [{"name": f"a{i}.apk"} for i in range(100)]
+        routes = self.release_routes([])
+        routes["/repos/owner/repo/releases/7/assets?per_page=100&page=1"] = (
+            200,
+            json.dumps(first).encode(),
+        )
+        routes["/repos/owner/repo/releases/7/assets?per_page=100&page=2"] = (
+            200,
+            json.dumps([{"name": "update-android.json"}]).encode(),
+        )
+        routes["/download/update-android.json"] = (200, b'{"versionCode": 42}')
+        Handler.routes = routes
+        manifest, assets = self.fetch()
+        self.assertEqual(manifest, '{"versionCode": 42}')
+        self.assertEqual(len(assets), 101)
+        self.assertEqual(assets[-1], "update-android.json")
 
 
 if __name__ == "__main__":

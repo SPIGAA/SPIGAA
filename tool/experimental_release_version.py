@@ -15,9 +15,10 @@ Inputs
                       a retried/queued run can be older than what is published.
 ``--manifest-file``   Existing Experimental ``update-android.json`` (or empty).
 ``--assets-file``     JSON array of the existing ``experimental`` release asset
-                      names.  Used to recover the highest published code even if
-                      the manifest is missing or a previous run failed before
-                      uploading it.
+                      names.  Version-qualified APKs left by the previous
+                      pipeline still raise the floor during the transition.  The
+                      new fixed-name APKs do not encode a version, so they are
+                      ignored; the manifest is authoritative for them.
 
 The resolver returns a base ``versionCode``.  Flutter adds +1000/+2000/+4000
 for armeabi-v7a/arm64-v8a/x86_64, so comparing bases is equivalent to comparing
@@ -30,8 +31,13 @@ Rules implemented
   retry is idempotent and cannot look like a newer release.
 * Different source commit: use ``max(candidate-base, published-base + 1)`` so a
   late/older run can never publish lower codes.
-* Assets from a failed publication still raise the floor, preventing accidental
-  downgrades even when no manifest was published.
+* Legacy version-qualified APK assets still raise the floor, so an orphan from
+  the old pipeline cannot be silently downgraded before cleanup.
+* Fixed-name APKs deliberately carry no version signal.  A partial publication
+  that uploaded them but not the manifest is safe because those APKs were never
+  referenced by any manifest: retrying the same run reuses its candidate base,
+  and a newer commit always has a higher Build App run number.  The stale-main
+  gate prevents an older queued run from overwriting a newer partial build.
 """
 
 from __future__ import annotations
@@ -49,6 +55,9 @@ OFFSETS = {
 }
 ASSET_RE = re.compile(
     r"^spigaa-android-dev-(armeabi-v7a|arm64-v8a|x86_64)-([1-9][0-9]*)\.apk$"
+)
+FIXED_ASSET_NAMES = frozenset(
+    f"spigaa-dev-{abi}.apk" for abi in ("armeabi-v7a", "arm64-v8a", "x86_64")
 )
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 APP_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -100,20 +109,21 @@ def _load_assets(text: str) -> list[str]:
 
 
 def published_base(manifest: dict | None, assets: list[str]) -> int:
-    """Return the highest base implied by the manifest and versioned assets."""
+    """Return the highest base implied by the manifest and legacy assets.
+
+    Fixed-name APKs carry no version, so they are ignored.  Unrelated assets on
+    the release (description-only files, future helper assets) are ignored too;
+    only version-qualified legacy APK names raise the floor.
+    """
     base = 0
     if manifest is not None:
         base = int(manifest["versionCode"])
 
     for name in assets:
-        if name.startswith("spigaa-android-dev-") and name.endswith(".apk"):
-            match = ASSET_RE.match(name)
-            if not match:
-                raise ValueError(
-                    f"unrecognized Experimental APK asset name {name!r}; "
-                    "refusing to guess its versionCode"
-                )
-        else:
+        if name in FIXED_ASSET_NAMES or not name.endswith(".apk"):
+            continue
+        match = ASSET_RE.match(name)
+        if not match:
             continue
         abi, raw_code = match.groups()
         code = int(raw_code)

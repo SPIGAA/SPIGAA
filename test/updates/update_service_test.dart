@@ -200,36 +200,39 @@ void main() {
     );
   });
 
-  test('selects the installed ABI entry and compares its versionCode', () async {
-    final sha = sha256.convert([1, 2, 3]).toString();
-    final client = MockClient(
-      (_) async => http.Response(jsonEncode(multiAbiManifestJson(sha)), 200),
-    );
-    final temp = await Directory.systemTemp.createTemp('upd');
-    addTearDown(() => temp.delete(recursive: true));
+  test(
+    'selects the installed ABI entry and compares its versionCode',
+    () async {
+      final sha = sha256.convert([1, 2, 3]).toString();
+      final client = MockClient(
+        (_) async => http.Response(jsonEncode(multiAbiManifestJson(sha)), 200),
+      );
+      final temp = await Directory.systemTemp.createTemp('upd');
+      addTearDown(() => temp.delete(recursive: true));
 
-    // Installed code equals the arm64 entry, although the manifest top-level
-    // base (2) is lower. The per-ABI code must drive the decision.
-    final sameService = serviceFor(
-      client,
-      temp,
-      installedVersionCode: 2002,
-      abis: const ['arm64-v8a'],
-    );
-    final same = await sameService.checkForUpdate(manual: true);
-    expect(same.upToDate, isTrue);
+      // Installed code equals the arm64 entry, although the manifest top-level
+      // base (2) is lower. The per-ABI code must drive the decision.
+      final sameService = serviceFor(
+        client,
+        temp,
+        installedVersionCode: 2002,
+        abis: const ['arm64-v8a'],
+      );
+      final same = await sameService.checkForUpdate(manual: true);
+      expect(same.upToDate, isTrue);
 
-    final olderService = serviceFor(
-      client,
-      temp,
-      installedVersionCode: 2001,
-      abis: const ['arm64-v8a'],
-    );
-    final older = await olderService.checkForUpdate(manual: true);
-    expect(older.upToDate, isFalse);
-    expect(older.apk?.abi, 'arm64-v8a');
-    expect(older.apk?.versionCode, 2002);
-  });
+      final olderService = serviceFor(
+        client,
+        temp,
+        installedVersionCode: 2001,
+        abis: const ['arm64-v8a'],
+      );
+      final older = await olderService.checkForUpdate(manual: true);
+      expect(older.upToDate, isFalse);
+      expect(older.apk?.abi, 'arm64-v8a');
+      expect(older.apk?.versionCode, 2002);
+    },
+  );
 
   test('selects x86_64 when it is the device ABI', () async {
     final sha = sha256.convert([1, 2, 3]).toString();
@@ -238,11 +241,7 @@ void main() {
     );
     final temp = await Directory.systemTemp.createTemp('upd');
     addTearDown(() => temp.delete(recursive: true));
-    final service = serviceFor(
-      client,
-      temp,
-      abis: const ['x86_64'],
-    );
+    final service = serviceFor(client, temp, abis: const ['x86_64']);
 
     final outcome = await service.checkForUpdate(manual: true);
 
@@ -257,11 +256,7 @@ void main() {
     );
     final temp = await Directory.systemTemp.createTemp('upd');
     addTearDown(() => temp.delete(recursive: true));
-    final service = serviceFor(
-      client,
-      temp,
-      abis: const ['x86_64'],
-    );
+    final service = serviceFor(client, temp, abis: const ['x86_64']);
 
     await expectLater(
       service.checkForUpdate(manual: true),
@@ -282,11 +277,7 @@ void main() {
     );
     final temp = await Directory.systemTemp.createTemp('upd');
     addTearDown(() => temp.delete(recursive: true));
-    final service = serviceFor(
-      client,
-      temp,
-      abis: const ['arm64-v8a'],
-    );
+    final service = serviceFor(client, temp, abis: const ['arm64-v8a']);
 
     final first = await service.checkForUpdate(manual: true);
     await service.skipVersion(first.apk!.versionCode);
@@ -296,33 +287,131 @@ void main() {
     expect(second.apk?.versionCode, 2002);
   });
 
-  test('downloadUpdate names the cache file with the per-ABI versionCode', () async {
-    final bytes = [1, 2, 3];
-    final sha = sha256.convert(bytes).toString();
-    final manifest = UpdateManifest.fromJson(multiAbiManifestJson(sha));
+  test(
+    'downloadUpdate names the cache file with the per-ABI versionCode',
+    () async {
+      final bytes = [1, 2, 3];
+      final sha = sha256.convert(bytes).toString();
+      final manifest = UpdateManifest.fromJson(multiAbiManifestJson(sha));
+      final temp = await Directory.systemTemp.createTemp('upd');
+      addTearDown(() => temp.delete(recursive: true));
+      final service = UpdateService(
+        manifestUrl: Uri.parse('http://127.0.0.1/update.json'),
+        client: MockClient((_) async => http.Response.bytes(bytes, 200)),
+        installedAppInfo: () async => const InstalledAppInfo(
+          packageName: 'com.SPIGAA.SPIGAA',
+          versionName: '1.0.0',
+          versionCode: 1,
+        ),
+        supportedAbis: () async => ['arm64-v8a'],
+        cacheDirectory: () async => temp,
+      );
+
+      final file = await service.downloadUpdate(manifest);
+
+      expect(file.path, endsWith('/spigaa-2002.apk'));
+    },
+  );
+
+  test('downloadUpdate refreshes manifest and retries after a fixed-name APK changes', () async {
+    final oldBytes = [1, 2, 3];
+    final newBytes = [4, 5, 6];
+    final oldSha = sha256.convert(oldBytes).toString();
+    final newSha = sha256.convert(newBytes).toString();
+    final oldManifest = UpdateManifest.fromJson(manifestJson(oldSha));
+    var apkRequests = 0;
+    var manifestRequests = 0;
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('.apk')) {
+        apkRequests++;
+        // The fixed-name asset already contains the new build while the client
+        // still holds the previous manifest.
+        return http.Response.bytes(newBytes, 200);
+      }
+      manifestRequests++;
+      return http.Response(
+        jsonEncode(manifestJson(newSha, code: 3, abiVersionCode: 2003)),
+        200,
+      );
+    });
     final temp = await Directory.systemTemp.createTemp('upd');
     addTearDown(() => temp.delete(recursive: true));
-    final service = UpdateService(
-      manifestUrl: Uri.parse('http://127.0.0.1/update.json'),
-      client: MockClient((_) async => http.Response.bytes(bytes, 200)),
-      installedAppInfo: () async => const InstalledAppInfo(
-        packageName: 'com.SPIGAA.SPIGAA',
-        versionName: '1.0.0',
-        versionCode: 1,
-      ),
-      supportedAbis: () async => ['arm64-v8a'],
-      cacheDirectory: () async => temp,
-    );
+    final service = serviceFor(client, temp);
 
-    final file = await service.downloadUpdate(manifest);
+    final file = await service.downloadUpdate(oldManifest);
 
-    expect(file.path, endsWith('/spigaa-2002.apk'));
+    expect(await file.readAsBytes(), newBytes);
+    expect(apkRequests, 2);
+    expect(manifestRequests, 1);
   });
+
+  test(
+    'downloadUpdate retries a transient 404 after refreshing the manifest',
+    () async {
+      final newBytes = [7, 8, 9];
+      final newSha = sha256.convert(newBytes).toString();
+      final oldManifest = UpdateManifest.fromJson(manifestJson('a' * 64));
+      var apkRequests = 0;
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('.apk')) {
+          apkRequests++;
+          if (apkRequests == 1) return http.Response('missing', 404);
+          return http.Response.bytes(newBytes, 200);
+        }
+        return http.Response(
+          jsonEncode(manifestJson(newSha, code: 3, abiVersionCode: 2003)),
+          200,
+        );
+      });
+      final temp = await Directory.systemTemp.createTemp('upd');
+      addTearDown(() => temp.delete(recursive: true));
+      final service = serviceFor(client, temp);
+
+      final file = await service.downloadUpdate(oldManifest);
+
+      expect(await file.readAsBytes(), newBytes);
+      expect(apkRequests, 2);
+    },
+  );
+
+  test(
+    'downloadUpdate does not retry when the refreshed manifest is unchanged',
+    () async {
+      final bytes = [1, 2, 3];
+      final manifest = UpdateManifest.fromJson(manifestJson('b' * 64));
+      var apkRequests = 0;
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('.apk')) {
+          apkRequests++;
+          return http.Response.bytes(bytes, 200);
+        }
+        return http.Response(jsonEncode(manifestJson('b' * 64)), 200);
+      });
+      final temp = await Directory.systemTemp.createTemp('upd');
+      addTearDown(() => temp.delete(recursive: true));
+      final service = serviceFor(client, temp);
+
+      await expectLater(
+        service.downloadUpdate(manifest),
+        throwsA(
+          isA<UpdateServiceException>().having(
+            (e) => e.error,
+            'error',
+            UpdateServiceError.checksum,
+          ),
+        ),
+      );
+      expect(apkRequests, 1);
+    },
+  );
 
   test('cleanupOldApks deletes files at or below installed version', () async {
     final temp = await Directory.systemTemp.createTemp('upd');
     addTearDown(() => temp.delete(recursive: true));
-    final service = serviceFor(MockClient((_) async => http.Response('', 200)), temp);
+    final service = serviceFor(
+      MockClient((_) async => http.Response('', 200)),
+      temp,
+    );
 
     final dir = Directory('${temp.path}/updates');
     await dir.create(recursive: true);
@@ -338,21 +427,37 @@ void main() {
 
     await service.cleanupOldApks(2);
 
-    expect(f1.existsSync(), isFalse, reason: 'version 1 <= installed 2 should be deleted');
-    expect(f2.existsSync(), isFalse, reason: 'version 2 <= installed 2 should be deleted');
-    expect(f3.existsSync(), isTrue, reason: 'version 3 > installed 2 should be kept');
-    expect(other.existsSync(), isTrue, reason: 'non-matching files should be kept');
+    expect(
+      f1.existsSync(),
+      isFalse,
+      reason: 'version 1 <= installed 2 should be deleted',
+    );
+    expect(
+      f2.existsSync(),
+      isFalse,
+      reason: 'version 2 <= installed 2 should be deleted',
+    );
+    expect(
+      f3.existsSync(),
+      isTrue,
+      reason: 'version 3 > installed 2 should be kept',
+    );
+    expect(
+      other.existsSync(),
+      isTrue,
+      reason: 'non-matching files should be kept',
+    );
   });
 
   test('cleanupOldApks handles missing cache directory gracefully', () async {
     final temp = await Directory.systemTemp.createTemp('upd');
     addTearDown(() => temp.delete(recursive: true));
-    final service = serviceFor(MockClient((_) async => http.Response('', 200)), temp);
+    final service = serviceFor(
+      MockClient((_) async => http.Response('', 200)),
+      temp,
+    );
 
     // No updates directory created
-    await expectLater(
-      service.cleanupOldApks(5),
-      completes,
-    );
+    await expectLater(service.cleanupOldApks(5), completes);
   });
 }
