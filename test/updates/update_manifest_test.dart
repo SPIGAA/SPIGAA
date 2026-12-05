@@ -53,6 +53,36 @@ void main() {
     expect(apk.abi, 'arm64-v8a');
   });
 
+  test('apkForAbiOrNull never substitutes a different architecture', () {
+    final manifest = UpdateManifest.fromJson(validManifest());
+    expect(manifest.apkForAbiOrNull(['x86_64']), isNull);
+    expect(manifest.apkForAbiOrNull(['armeabi-v7a'])?.abi, 'armeabi-v7a');
+  });
+
+  test('rejects a per-ABI versionCode that mismatches the ABI offset', () {
+    final json = validManifest();
+    (json['apks'] as List)[1]['versionCode'] = 1002; // arm64 must be +2000
+    expect(() => UpdateManifest.fromJson(json), throwsFormatException);
+  });
+
+  test('rejects duplicate ABI entries', () {
+    final json = validManifest();
+    final apks = json['apks'] as List<dynamic>;
+    apks.add(apks.first);
+    expect(() => UpdateManifest.fromJson(json), throwsFormatException);
+  });
+
+  test('rejects an unsupported ABI entry', () {
+    final json = validManifest();
+    (json['apks'] as List)[0]['abi'] = 'mips';
+    expect(() => UpdateManifest.fromJson(json), throwsFormatException);
+  });
+
+  test('rejects a non-GitHub release page host', () {
+    final json = validManifest()..['releaseUrl'] = 'https://example.com/release';
+    expect(() => UpdateManifest.fromJson(json), throwsFormatException);
+  });
+
   test('rejects unsupported schema', () {
     final json = validManifest()..['schemaVersion'] = 2;
     expect(() => UpdateManifest.fromJson(json), throwsFormatException);

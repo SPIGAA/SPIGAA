@@ -45,6 +45,8 @@ void main() {
     http.Client client,
     Directory temp, {
     String packageName = 'com.SPIGAA.SPIGAA',
+    int installedVersionCode = 1,
+    List<String> abis = const ['arm64-v8a'],
   }) {
     return UpdateService(
       manifestUrl: Uri.parse('https://example.test/update.json'),
@@ -52,12 +54,38 @@ void main() {
       installedAppInfo: () async => InstalledAppInfo(
         packageName: packageName,
         versionName: '1.0.0',
-        versionCode: 1,
+        versionCode: installedVersionCode,
       ),
+      supportedAbis: () async => abis,
       cacheDirectory: () async => temp,
       now: () => DateTime.utc(2026, 1, 1),
     );
   }
+
+  Map<String, Object?> multiAbiManifestJson(String sha, {int code = 2}) => {
+    'schemaVersion': 1,
+    'applicationId': 'com.SPIGAA.SPIGAA',
+    'versionName': '1.0.1',
+    'versionCode': code,
+    'minSdk': 24,
+    'apks': [
+      for (final entry in {
+        'armeabi-v7a': code + 1000,
+        'arm64-v8a': code + 2000,
+        'x86_64': code + 4000,
+      }.entries)
+        {
+          'abi': entry.key,
+          'name': 'spigaa-android-${entry.key}.apk',
+          'url':
+              'https://github.com/SPIGAA/SPIGAA/releases/download/v1.0.1/spigaa-android-${entry.key}.apk',
+          'size': 3,
+          'sha256': sha,
+          'versionCode': entry.value,
+        },
+    ],
+    'releaseUrl': 'https://github.com/SPIGAA/SPIGAA/releases/tag/v1.0.1',
+  };
 
   test('checkForUpdate reports available update', () async {
     final sha = sha256.convert([1, 2, 3]).toString();
@@ -170,6 +198,125 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('selects the installed ABI entry and compares its versionCode', () async {
+    final sha = sha256.convert([1, 2, 3]).toString();
+    final client = MockClient(
+      (_) async => http.Response(jsonEncode(multiAbiManifestJson(sha)), 200),
+    );
+    final temp = await Directory.systemTemp.createTemp('upd');
+    addTearDown(() => temp.delete(recursive: true));
+
+    // Installed code equals the arm64 entry, although the manifest top-level
+    // base (2) is lower. The per-ABI code must drive the decision.
+    final sameService = serviceFor(
+      client,
+      temp,
+      installedVersionCode: 2002,
+      abis: const ['arm64-v8a'],
+    );
+    final same = await sameService.checkForUpdate(manual: true);
+    expect(same.upToDate, isTrue);
+
+    final olderService = serviceFor(
+      client,
+      temp,
+      installedVersionCode: 2001,
+      abis: const ['arm64-v8a'],
+    );
+    final older = await olderService.checkForUpdate(manual: true);
+    expect(older.upToDate, isFalse);
+    expect(older.apk?.abi, 'arm64-v8a');
+    expect(older.apk?.versionCode, 2002);
+  });
+
+  test('selects x86_64 when it is the device ABI', () async {
+    final sha = sha256.convert([1, 2, 3]).toString();
+    final client = MockClient(
+      (_) async => http.Response(jsonEncode(multiAbiManifestJson(sha)), 200),
+    );
+    final temp = await Directory.systemTemp.createTemp('upd');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceFor(
+      client,
+      temp,
+      abis: const ['x86_64'],
+    );
+
+    final outcome = await service.checkForUpdate(manual: true);
+
+    expect(outcome.apk?.abi, 'x86_64');
+    expect(outcome.apk?.versionCode, 4002);
+  });
+
+  test('rejects a manifest with no APK for the device ABI', () async {
+    final sha = sha256.convert([1, 2, 3]).toString();
+    final client = MockClient(
+      (_) async => http.Response(jsonEncode(manifestJson(sha)), 200),
+    );
+    final temp = await Directory.systemTemp.createTemp('upd');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceFor(
+      client,
+      temp,
+      abis: const ['x86_64'],
+    );
+
+    await expectLater(
+      service.checkForUpdate(manual: true),
+      throwsA(
+        isA<UpdateServiceException>().having(
+          (e) => e.error,
+          'error',
+          UpdateServiceError.invalidManifest,
+        ),
+      ),
+    );
+  });
+
+  test('skipVersion stores the selected per-ABI versionCode', () async {
+    final sha = sha256.convert([1, 2, 3]).toString();
+    final client = MockClient(
+      (_) async => http.Response(jsonEncode(multiAbiManifestJson(sha)), 200),
+    );
+    final temp = await Directory.systemTemp.createTemp('upd');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceFor(
+      client,
+      temp,
+      abis: const ['arm64-v8a'],
+    );
+
+    final first = await service.checkForUpdate(manual: true);
+    await service.skipVersion(first.apk!.versionCode);
+    final second = await service.checkForUpdate(manual: false);
+
+    expect(second.skipped, isTrue);
+    expect(second.apk?.versionCode, 2002);
+  });
+
+  test('downloadUpdate names the cache file with the per-ABI versionCode', () async {
+    final bytes = [1, 2, 3];
+    final sha = sha256.convert(bytes).toString();
+    final manifest = UpdateManifest.fromJson(multiAbiManifestJson(sha));
+    final temp = await Directory.systemTemp.createTemp('upd');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = UpdateService(
+      manifestUrl: Uri.parse('http://127.0.0.1/update.json'),
+      client: MockClient((_) async => http.Response.bytes(bytes, 200)),
+      installedAppInfo: () async => const InstalledAppInfo(
+        packageName: 'com.SPIGAA.SPIGAA',
+        versionName: '1.0.0',
+        versionCode: 1,
+      ),
+      supportedAbis: () async => ['arm64-v8a'],
+      cacheDirectory: () async => temp,
+    );
+
+    final file = await service.downloadUpdate(manifest);
+
+    expect(file.path, endsWith('/spigaa-2002.apk'));
   });
 
   test('cleanupOldApks deletes files at or below installed version', () async {
