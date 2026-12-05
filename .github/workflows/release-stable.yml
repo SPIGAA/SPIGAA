@@ -96,7 +96,7 @@ jobs:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.2.0
         with:
-          android: true
+          android: false
           tool-cache: false
           dotnet: true
           haskell: true
