@@ -6,21 +6,22 @@ import '../../core/models/classic.dart';
 import '../../data/classic/classic.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
+import '../attendance/attendance_meter.dart';
 
 /// Read-only attendance and absence totals from the classic SIGAA.
-class FrequencyTab extends StatefulWidget {
-  const FrequencyTab({super.key, required this.api, required this.base});
+class AttendanceTab extends StatefulWidget {
+  const AttendanceTab({super.key, required this.api, required this.base});
 
   final ClassicApi api;
   final Document base;
 
   @override
-  State<FrequencyTab> createState() => _FrequencyTabState();
+  State<AttendanceTab> createState() => _AttendanceTabState();
 }
 
-class _FrequencyTabState extends State<FrequencyTab>
+class _AttendanceTabState extends State<AttendanceTab>
     with AutomaticKeepAliveClientMixin {
-  AbsenceList? _frequency;
+  AbsenceList? _attendance;
   Object? _error;
   bool _unavailable = false;
 
@@ -39,11 +40,11 @@ class _FrequencyTabState extends State<FrequencyTab>
       _unavailable = false;
     });
     try {
-      final frequency = await widget.api.absences(widget.base);
+      final attendance = await widget.api.absences(widget.base);
       if (!mounted) return;
       setState(() {
-        _frequency = frequency;
-        _unavailable = frequency == null;
+        _attendance = attendance;
+        _unavailable = attendance == null;
       });
     } catch (error) {
       if (!mounted) return;
@@ -68,21 +69,16 @@ class _FrequencyTabState extends State<FrequencyTab>
       );
     }
 
-    final frequency = _frequency;
+    final attendance = _attendance;
     if (_unavailable) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [EmptyStateCard(l10n.frequencyUnavailable)],
+        children: [EmptyStateCard(l10n.attendanceUnavailable)],
       );
     }
-    if (frequency == null) {
+    if (attendance == null) {
       return const Center(child: CircularProgressIndicator());
     }
-
-    final isAtLimit = frequency.totalAbsences >= frequency.maxAbsences;
-    final warningColor = isAtLimit
-        ? theme.colorScheme.error
-        : theme.colorScheme.primary;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -97,49 +93,31 @@ class _FrequencyTabState extends State<FrequencyTab>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: _FrequencyStat(
-                        label: l10n.frequencyTotalAbsences,
-                        value: '${frequency.totalAbsences}',
+                      child: _AttendanceStat(
+                        label: l10n.attendanceTotalAbsences,
+                        value: '${attendance.totalAbsences}',
                       ),
                     ),
                     const SizedBox(width: 20),
                     Expanded(
-                      child: _FrequencyStat(
-                        label: l10n.frequencyMaxAbsences,
-                        value: '${frequency.maxAbsences}',
+                      child: _AttendanceStat(
+                        label: l10n.attendanceMaxAbsences,
+                        value: '${attendance.maxAbsences}',
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 16),
-                LinearProgressIndicator(
-                  value: frequency.absenceRatio,
-                  color: warningColor,
-                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  isAtLimit
-                      ? l10n.frequencyLimitReached
-                      : l10n.frequencyRemainingAbsences(
-                          frequency.remainingAbsences,
-                        ),
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: warningColor,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                AttendanceMeter(absences: attendance),
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
-        if (frequency.list.isEmpty)
-          EmptyStateCard(l10n.frequencyEmpty)
+        if (attendance.list.isEmpty)
+          EmptyStateCard(l10n.attendanceEmpty)
         else ...[
-          for (final day in frequency.list)
+          for (final day in attendance.list)
             Card(
               child: ListTile(
                 leading: Icon(
@@ -153,8 +131,8 @@ class _FrequencyTabState extends State<FrequencyTab>
                 title: Text(day.dateText),
                 trailing: Text(
                   day.numOfAbsences == 0
-                      ? l10n.frequencyPresent
-                      : l10n.frequencyAbsenceCount(day.numOfAbsences),
+                      ? l10n.attendancePresent
+                      : l10n.attendanceAbsenceCount(day.numOfAbsences),
                   style: theme.textTheme.labelLarge?.copyWith(
                     color: day.numOfAbsences == 0
                         ? theme.colorScheme.onSurfaceVariant
@@ -169,8 +147,8 @@ class _FrequencyTabState extends State<FrequencyTab>
   }
 }
 
-class _FrequencyStat extends StatelessWidget {
-  const _FrequencyStat({required this.label, required this.value});
+class _AttendanceStat extends StatelessWidget {
+  const _AttendanceStat({required this.label, required this.value});
 
   final String label;
   final String value;

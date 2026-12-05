@@ -263,6 +263,66 @@ class ClassicApi {
     }
   }
 
+  /// Reads one class's attendance page by opening it from the portal.
+  ///
+  /// Throws on fetch/parse failures and on an expired session; a class with no
+  /// attendance submenu is not a failure and returns [SubjectAttendance.absences]
+  /// as null.
+  Future<SubjectAttendance> attendanceFor(CourseSection section) async {
+    final course = await openCourseSection(section.courseSectionId);
+    return SubjectAttendance(
+      courseSection: section,
+      absences: await absences(course),
+    );
+  }
+
+  /// Attendance for every current-semester class, in portal order.
+  ///
+  /// Classes are read sequentially because the WebView transport serializes
+  /// JSF requests. A failure in one class becomes an error row; a dead session
+  /// aborts the whole load so the UI can offer the re-link prompt instead of
+  /// labeling every remaining class as broken.
+  Future<List<SubjectAttendance>> attendanceSummary({
+    void Function(AttendanceLoadProgress progress)? onProgress,
+    void Function(SubjectAttendance subject)? onSubjectLoaded,
+  }) async {
+    final sections = await courseSections();
+    final results = <SubjectAttendance>[];
+    appLog('classic attendance: found ${sections.length} current classes');
+    onProgress?.call(
+      AttendanceLoadProgress(completed: 0, total: sections.length),
+    );
+
+    for (var index = 0; index < sections.length; index++) {
+      final section = sections[index];
+      appLog(
+        'classic attendance: opening class ${index + 1}/${sections.length}',
+      );
+      onProgress?.call(
+        AttendanceLoadProgress(
+          completed: index,
+          total: sections.length,
+          currentSubject: section.name,
+        ),
+      );
+
+      SubjectAttendance result;
+      try {
+        result = await attendanceFor(section);
+      } on ClassicNeedsRelinkException {
+        rethrow;
+      } catch (error) {
+        result = SubjectAttendance(courseSection: section, error: error);
+      }
+      results.add(result);
+      onSubjectLoaded?.call(result);
+      onProgress?.call(
+        AttendanceLoadProgress(completed: index + 1, total: sections.length),
+      );
+    }
+    return results;
+  }
+
   /// "Notícias": class news rows (each carries its opener form).
   Future<List<CourseNews>> courseNews(Document course) async {
     return parseCourseNews(await _submenu(course, 'Notícias'), origin);

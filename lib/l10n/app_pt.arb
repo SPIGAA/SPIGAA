@@ -41,6 +41,7 @@
   "navHome": "Início",
   "navSchedule": "Horários",
   "navGrades": "Notas",
+  "navAttendance": "Frequência",
   "overviewTitle": "Início",
   "overviewGreeting": "Olá, {firstName}",
   "@overviewGreeting": {
@@ -222,7 +223,7 @@
   "classTabLessons": "Principal",
   "classTabParticipants": "Participantes",
   "classTabNews": "Notícias",
-  "classTabFrequency": "Frequência",
+  "classTabAttendance": "Frequência",
   "classTabTasks": "Tarefas",
   "classTabQuizzes": "Questionários",
   "participantsTeachers": "Docentes",
@@ -269,28 +270,57 @@
   },
   "attachmentFileType": "este arquivo",
   "classNewsEmpty": "Nenhuma notícia nesta turma.",
-  "frequencyTotalAbsences": "Faltas registradas",
-  "frequencyMaxAbsences": "Máximo permitido",
-  "frequencyRemainingAbsences": "{count, plural, =1{Resta 1 falta} other{Restam {count} faltas}}",
-  "@frequencyRemainingAbsences": {
+  "attendanceTotalAbsences": "Faltas registradas",
+  "attendanceMaxAbsences": "Máximo permitido",
+  "attendanceRemainingAbsences": "{count, plural, =1{Resta 1 falta} other{Restam {count} faltas}}",
+  "@attendanceRemainingAbsences": {
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "frequencyLimitReached": "Limite de faltas atingido",
-  "frequencyPresent": "Presente",
-  "frequencyAbsenceCount": "{count, plural, =1{1 falta} other{{count} faltas}}",
-  "@frequencyAbsenceCount": {
+  "attendanceLimitReached": "Limite de faltas atingido",
+  "attendancePresent": "Presente",
+  "attendanceAbsenceCount": "{count, plural, =1{1 falta} other{{count} faltas}}",
+  "@attendanceAbsenceCount": {
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "frequencyUnavailable": "A frequência não está disponível nesta turma.",
-  "frequencyEmpty": "Nenhuma falta registrada.",
+  "attendanceUnavailable": "A frequência não está disponível nesta turma.",
+  "attendanceEmpty": "Nenhuma falta registrada.",
+  "attendanceTitle": "Frequência",
+  "attendanceUnlinked": "Vincule o site clássico para ver sua frequência.",
+  "attendanceLoadingTitle": "Carregando frequência",
+  "attendanceLoadingSubject": "Carregando frequência de {subject} ({current} de {total})",
+  "@attendanceLoadingSubject": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "attendanceLoadingCount": "Turmas carregadas: {completed} de {total}",
+  "@attendanceLoadingCount": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "attendanceSubjectLoadFailed": "Não foi possível carregar a frequência desta turma.",
   "activitiesCardTitle": "Minhas atividades",
   "activitiesEmpty": "Nenhuma atividade registrada.",
   "activitiesUnlinked": "Vincule o site clássico para ver suas atividades.",
@@ -398,59 +428,18 @@
   "widgetUpdatedPrefix": "Atualizado",
   "updateTitle": "Atualizações",
   "updateCurrentVersion": "Versão atual: {version} ({build})",
-  "@updateCurrentVersion": {
-    "placeholders": {
-      "version": {
-        "type": "String"
-      },
-      "build": {
-        "type": "int"
-      }
-    }
-  },
   "updateCurrentVersionUnknown": "Versão atual indisponível",
   "updateCheckButton": "Verificar atualizações",
   "updateChecking": "Verificando atualizações…",
   "updateUpToDate": "O SPIGAA está atualizado.",
   "updateAvailableVersion": "Atualização disponível: {version}",
-  "@updateAvailableVersion": {
-    "placeholders": {
-      "version": {
-        "type": "String"
-      }
-    }
-  },
   "updateAvailableTitle": "Atualização disponível",
   "updateAvailableBody": "A versão {version} (build {build}) está disponível.",
-  "@updateAvailableBody": {
-    "placeholders": {
-      "version": {
-        "type": "String"
-      },
-      "build": {
-        "type": "int"
-      }
-    }
-  },
   "updateDownloadSize": "Tamanho do download: {size}",
-  "@updateDownloadSize": {
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
   "updateReleaseNotes": "Novidades",
   "updateDownloadButton": "Baixar e instalar",
   "updateDownloading": "Baixando atualização…",
   "updateDownloadProgress": "Baixando: {percent}%",
-  "@updateDownloadProgress": {
-    "placeholders": {
-      "percent": {
-        "type": "int"
-      }
-    }
-  },
   "updateInstallButton": "Instalar",
   "updateInstallReady": "Download concluído. Pronto para instalar.",
   "updateInstalling": "Abrindo o instalador do Android…",

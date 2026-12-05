@@ -1,19 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../app/navigation.dart';
 import '../../state/app_state.dart';
 import '../classic/classic_data_host.dart';
 import '../grades/grades_screen.dart';
 import '../overview/overview_screen.dart';
 import '../schedule/schedule_screen.dart';
 import '../courses/courses_screen.dart';
+import '../attendance/attendance_screen.dart';
 import '../profile/profile_screen.dart';
 import '../../widgets/user_avatar.dart';
 
-/// Bottom navigation shell: Home, Schedule, Grades, Courses.
+/// Bottom navigation shell: Home, Schedule, Grades, Attendance, Classes.
 ///
 /// Also hosts [ClassicDataHost] — the off-screen WebView session that feeds
-/// Courses/news and the Home news card while the site is linked.
+/// Courses/news, the Attendance summary, and the Home news card while the site
+/// is linked.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.state});
 
@@ -55,6 +58,11 @@ class _HomeShellState extends State<HomeShell> {
       _Destination(Icons.home_outlined, Icons.home, l10n.navHome),
       _Destination(Icons.schedule_outlined, Icons.schedule, l10n.navSchedule),
       _Destination(Icons.grading_outlined, Icons.grading, l10n.navGrades),
+      _Destination(
+        Icons.fact_check_outlined,
+        Icons.fact_check,
+        l10n.navAttendance,
+      ),
       _Destination(Icons.school_outlined, Icons.school, l10n.navCourses),
     ];
     final content = Stack(
@@ -65,6 +73,10 @@ class _HomeShellState extends State<HomeShell> {
             OverviewScreen(state: widget.state),
             ScheduleScreen(state: widget.state),
             GradesScreen(state: widget.state),
+            AttendanceScreen(
+              state: widget.state,
+              active: _index == HomeTabs.attendance,
+            ),
             CoursesScreen(state: widget.state),
           ],
         ),

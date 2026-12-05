@@ -14,6 +14,7 @@ Future<void> pumpLocalized(
   ThemeData? theme,
   ThemeData? darkTheme,
   ThemeMode? themeMode,
+  bool settle = true,
 }) async {
   // Phone-sized surface: the 800x600 default is shorter than real phones and
   // too short for full-screen lists (ListView builds lazily — trailing
@@ -33,5 +34,9 @@ Future<void> pumpLocalized(
       home: child,
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }

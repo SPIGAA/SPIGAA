@@ -126,6 +126,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get navGrades => 'Notas';
 
   @override
+  String get navAttendance => 'Frequência';
+
+  @override
   String get overviewTitle => 'Início';
 
   @override
@@ -411,7 +414,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classTabNews => 'Notícias';
 
   @override
-  String get classTabFrequency => 'Frequência';
+  String get classTabAttendance => 'Frequência';
 
   @override
   String get classTabTasks => 'Tarefas';
@@ -467,13 +470,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classNewsEmpty => 'Nenhuma notícia nesta turma.';
 
   @override
-  String get frequencyTotalAbsences => 'Faltas registradas';
+  String get attendanceTotalAbsences => 'Faltas registradas';
 
   @override
-  String get frequencyMaxAbsences => 'Máximo permitido';
+  String get attendanceMaxAbsences => 'Máximo permitido';
 
   @override
-  String frequencyRemainingAbsences(int count) {
+  String attendanceRemainingAbsences(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -484,13 +487,13 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get frequencyLimitReached => 'Limite de faltas atingido';
+  String get attendanceLimitReached => 'Limite de faltas atingido';
 
   @override
-  String get frequencyPresent => 'Presente';
+  String get attendancePresent => 'Presente';
 
   @override
-  String frequencyAbsenceCount(int count) {
+  String attendanceAbsenceCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -501,11 +504,35 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get frequencyUnavailable =>
+  String get attendanceUnavailable =>
       'A frequência não está disponível nesta turma.';
 
   @override
-  String get frequencyEmpty => 'Nenhuma falta registrada.';
+  String get attendanceEmpty => 'Nenhuma falta registrada.';
+
+  @override
+  String get attendanceTitle => 'Frequência';
+
+  @override
+  String get attendanceUnlinked =>
+      'Vincule o site clássico para ver sua frequência.';
+
+  @override
+  String get attendanceLoadingTitle => 'Carregando frequência';
+
+  @override
+  String attendanceLoadingSubject(String subject, int current, int total) {
+    return 'Carregando frequência de $subject ($current de $total)';
+  }
+
+  @override
+  String attendanceLoadingCount(int completed, int total) {
+    return 'Turmas carregadas: $completed de $total';
+  }
+
+  @override
+  String get attendanceSubjectLoadFailed =>
+      'Não foi possível carregar a frequência desta turma.';
 
   @override
   String get activitiesCardTitle => 'Minhas atividades';
@@ -765,7 +792,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get updateTitle => 'Atualizações';
 
   @override
-  String updateCurrentVersion(String version, int build) {
+  String updateCurrentVersion(Object build, Object version) {
     return 'Versão atual: $version ($build)';
   }
 
@@ -782,7 +809,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get updateUpToDate => 'O SPIGAA está atualizado.';
 
   @override
-  String updateAvailableVersion(String version) {
+  String updateAvailableVersion(Object version) {
     return 'Atualização disponível: $version';
   }
 
@@ -790,12 +817,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get updateAvailableTitle => 'Atualização disponível';
 
   @override
-  String updateAvailableBody(String version, int build) {
+  String updateAvailableBody(Object build, Object version) {
     return 'A versão $version (build $build) está disponível.';
   }
 
   @override
-  String updateDownloadSize(String size) {
+  String updateDownloadSize(Object size) {
     return 'Tamanho do download: $size';
   }
 
@@ -809,7 +836,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get updateDownloading => 'Baixando atualização…';
 
   @override
-  String updateDownloadProgress(int percent) {
+  String updateDownloadProgress(Object percent) {
     return 'Baixando: $percent%';
   }
 

@@ -303,6 +303,12 @@ abstract class AppLocalizations {
   /// **'Notas'**
   String get navGrades;
 
+  /// No description provided for @navAttendance.
+  ///
+  /// In pt, this message translates to:
+  /// **'Frequência'**
+  String get navAttendance;
+
   /// No description provided for @overviewTitle.
   ///
   /// In pt, this message translates to:
@@ -801,11 +807,11 @@ abstract class AppLocalizations {
   /// **'Notícias'**
   String get classTabNews;
 
-  /// No description provided for @classTabFrequency.
+  /// No description provided for @classTabAttendance.
   ///
   /// In pt, this message translates to:
   /// **'Frequência'**
-  String get classTabFrequency;
+  String get classTabAttendance;
 
   /// No description provided for @classTabTasks.
   ///
@@ -897,53 +903,89 @@ abstract class AppLocalizations {
   /// **'Nenhuma notícia nesta turma.'**
   String get classNewsEmpty;
 
-  /// No description provided for @frequencyTotalAbsences.
+  /// No description provided for @attendanceTotalAbsences.
   ///
   /// In pt, this message translates to:
   /// **'Faltas registradas'**
-  String get frequencyTotalAbsences;
+  String get attendanceTotalAbsences;
 
-  /// No description provided for @frequencyMaxAbsences.
+  /// No description provided for @attendanceMaxAbsences.
   ///
   /// In pt, this message translates to:
   /// **'Máximo permitido'**
-  String get frequencyMaxAbsences;
+  String get attendanceMaxAbsences;
 
-  /// No description provided for @frequencyRemainingAbsences.
+  /// No description provided for @attendanceRemainingAbsences.
   ///
   /// In pt, this message translates to:
   /// **'{count, plural, =1{Resta 1 falta} other{Restam {count} faltas}}'**
-  String frequencyRemainingAbsences(int count);
+  String attendanceRemainingAbsences(int count);
 
-  /// No description provided for @frequencyLimitReached.
+  /// No description provided for @attendanceLimitReached.
   ///
   /// In pt, this message translates to:
   /// **'Limite de faltas atingido'**
-  String get frequencyLimitReached;
+  String get attendanceLimitReached;
 
-  /// No description provided for @frequencyPresent.
+  /// No description provided for @attendancePresent.
   ///
   /// In pt, this message translates to:
   /// **'Presente'**
-  String get frequencyPresent;
+  String get attendancePresent;
 
-  /// No description provided for @frequencyAbsenceCount.
+  /// No description provided for @attendanceAbsenceCount.
   ///
   /// In pt, this message translates to:
   /// **'{count, plural, =1{1 falta} other{{count} faltas}}'**
-  String frequencyAbsenceCount(int count);
+  String attendanceAbsenceCount(int count);
 
-  /// No description provided for @frequencyUnavailable.
+  /// No description provided for @attendanceUnavailable.
   ///
   /// In pt, this message translates to:
   /// **'A frequência não está disponível nesta turma.'**
-  String get frequencyUnavailable;
+  String get attendanceUnavailable;
 
-  /// No description provided for @frequencyEmpty.
+  /// No description provided for @attendanceEmpty.
   ///
   /// In pt, this message translates to:
   /// **'Nenhuma falta registrada.'**
-  String get frequencyEmpty;
+  String get attendanceEmpty;
+
+  /// No description provided for @attendanceTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Frequência'**
+  String get attendanceTitle;
+
+  /// No description provided for @attendanceUnlinked.
+  ///
+  /// In pt, this message translates to:
+  /// **'Vincule o site clássico para ver sua frequência.'**
+  String get attendanceUnlinked;
+
+  /// No description provided for @attendanceLoadingTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando frequência'**
+  String get attendanceLoadingTitle;
+
+  /// No description provided for @attendanceLoadingSubject.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando frequência de {subject} ({current} de {total})'**
+  String attendanceLoadingSubject(String subject, int current, int total);
+
+  /// No description provided for @attendanceLoadingCount.
+  ///
+  /// In pt, this message translates to:
+  /// **'Turmas carregadas: {completed} de {total}'**
+  String attendanceLoadingCount(int completed, int total);
+
+  /// No description provided for @attendanceSubjectLoadFailed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível carregar a frequência desta turma.'**
+  String get attendanceSubjectLoadFailed;
 
   /// No description provided for @activitiesCardTitle.
   ///
@@ -1423,7 +1465,7 @@ abstract class AppLocalizations {
   ///
   /// In pt, this message translates to:
   /// **'Versão atual: {version} ({build})'**
-  String updateCurrentVersion(String version, int build);
+  String updateCurrentVersion(Object build, Object version);
 
   /// No description provided for @updateCurrentVersionUnknown.
   ///
@@ -1453,7 +1495,7 @@ abstract class AppLocalizations {
   ///
   /// In pt, this message translates to:
   /// **'Atualização disponível: {version}'**
-  String updateAvailableVersion(String version);
+  String updateAvailableVersion(Object version);
 
   /// No description provided for @updateAvailableTitle.
   ///
@@ -1465,13 +1507,13 @@ abstract class AppLocalizations {
   ///
   /// In pt, this message translates to:
   /// **'A versão {version} (build {build}) está disponível.'**
-  String updateAvailableBody(String version, int build);
+  String updateAvailableBody(Object build, Object version);
 
   /// No description provided for @updateDownloadSize.
   ///
   /// In pt, this message translates to:
   /// **'Tamanho do download: {size}'**
-  String updateDownloadSize(String size);
+  String updateDownloadSize(Object size);
 
   /// No description provided for @updateReleaseNotes.
   ///
@@ -1495,7 +1537,7 @@ abstract class AppLocalizations {
   ///
   /// In pt, this message translates to:
   /// **'Baixando: {percent}%'**
-  String updateDownloadProgress(int percent);
+  String updateDownloadProgress(Object percent);
 
   /// No description provided for @updateInstallButton.
   ///

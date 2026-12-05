@@ -14,8 +14,10 @@
 
 ## Navigation and features
 
-The main shell has Home, Schedule, Grades, and Courses destinations. Profile is opened from the
-toolbar. Course details use tabs for lessons, participants, news, attendance, tasks, and quizzes.
+The main shell has Home, Schedule, Grades, Attendance, and Classes destinations. Profile is opened
+from the toolbar. The Attendance destination summarizes attendance for every current class on one
+screen and opens a class's own attendance tab on tap. Course details use tabs for lessons,
+participants, news, attendance, tasks, and quizzes.
 Quiz answering is optional and user-driven: starting a counted attempt requires accepting a risk notice, and sending answers requires a separate confirmation dialog. Task delivery likewise requires an explicit user action.
 
 Launcher widgets receive a local schedule snapshot. Android and iOS each provide native “Today” and

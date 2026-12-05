@@ -1,23 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/courses/frequency_tab.dart';
+import 'package:student_portal/features/courses/attendance_tab.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
 
 void main() {
-  testWidgets('shows the frequency summary and attendance records', (
+  testWidgets('shows the attendance summary and attendance records', (
     tester,
   ) async {
     final source = FakeClassicSource()
       ..onPost(
         '/sigaa/ensino/turma/consultar_turma.jsf',
-        fixture('frequency.html'),
+        fixture('attendance.html'),
       );
     await pumpLocalized(
       tester,
-      FrequencyTab(
+      AttendanceTab(
         api: ClassicApi(source),
         base: parseDocument(fixture('course_base.html')),
       ),
