@@ -10,7 +10,7 @@ import 'localized_app.dart';
 
 void main() {
   testWidgets(
-    'academic sections stay hidden until the classic site is linked',
+    'academic sections stay hidden until SIGAA is linked',
     (tester) async {
       final state = AppState(classicSourceOverride: FakeClassicSource());
       await pumpLocalized(tester, OverviewScreen(state: state));

@@ -1,6 +1,6 @@
 # Testing
 
-The normal test suite is offline. API clients and classic-page sources use mocks or fakes, and
+The normal test suite is offline. meu IFSC API clients and SIGAA page sources use mocks or fakes, and
 scraping fixtures contain synthetic data rather than a particular student's records.
 
 Scraping tests check successful parsing, response shape, and broad invariants. They should not depend

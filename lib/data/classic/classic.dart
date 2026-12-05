@@ -1,4 +1,4 @@
-/// Classic-site date access: pure-Dart parsers + orchestration.
+/// SIGAA data access: pure-Dart parsers + orchestration.
 ///
 /// No Flutter imports — the WebView transport lives in
 /// `lib/features/classic/classic_data_controller.dart`.

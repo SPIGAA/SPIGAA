@@ -1,4 +1,4 @@
-/// Models parsed from the classic SIGAA (JSF) website HTML.
+/// Models parsed from the SIGAA (JSF) website HTML.
 ///
 /// Pure data (no Flutter imports — see docs/architecture.md). Navigation
 /// metadata ([JsfForm]) travels with the objects that need a follow-up POST,
@@ -118,7 +118,7 @@ class AttendanceLoadProgress {
   }
 }
 
-/// One academic index shown in the classic portal (MC, IRA, IECH, IEPL, IEA,
+/// One academic index shown in the SIGAA (MC, IRA, IECH, IEPL, IEA,
 /// or CAA). The title is SIGAA's expanded acronym description.
 class AcademicIndex {
   const AcademicIndex({
@@ -166,7 +166,7 @@ class AcademicSummary {
   final List<AcademicIndex> indices;
   final CourseIntegralization? integralization;
 
-  /// The classic site's "Detalhar" JSF command, retained for a future
+  /// SIGAA's "Detalhar" JSF command, retained for a future
   /// detail view without exposing raw HTML to the UI.
   final JsfForm? indicesDetailForm;
 }

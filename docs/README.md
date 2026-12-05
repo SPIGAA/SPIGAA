@@ -3,8 +3,8 @@
 ## Guides
 
 - [Architecture](architecture.md) — app layers, data flow, navigation, and storage.
-- [Authentication and API](authentication-and-api.md) — login flow, endpoints, and response shapes.
-- [Classic SIGAA integration](classic-integration.md) — WebView transport, supported features, and
+- [Authentication and meu IFSC API](authentication-and-api.md) — login flow, endpoints, and response shapes.
+- [SIGAA integration](classic-integration.md) — WebView transport, supported features, and
   write-action safeguards.
 - [Grade calculations](grade-calculations.md) — formulas, labels, and synthetic examples.
 - [Localization](localization.md) — ARB files and `gen-l10n` workflow.

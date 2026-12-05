@@ -68,8 +68,8 @@ class AppState extends ChangeNotifier {
   late final AuthService _auth;
   final ClassicCredentialsStore _classicCredentials;
 
-  /// Hidden classic-session WebView: the production transport for classic
-  /// pages (attached by `ClassicDataHost` while the site is linked).
+  /// Hidden SIGAA session WebView: the production transport for SIGAA
+  /// pages (attached by `ClassicDataHost` while linked).
   final ClassicDataController classicData = ClassicDataController();
 
   /// Android in-app update checks/downloads from GitHub Releases.
@@ -78,7 +78,7 @@ class AppState extends ChangeNotifier {
   /// Tests inject fixture-backed sources here instead of the WebView.
   final ClassicHtmlSource? classicSourceOverride;
 
-  /// Where classic pages are fetched from: the live WebView, or the
+  /// Where SIGAA pages are fetched from: the live WebView, or the
   /// override supplied at construction (tests).
   ClassicHtmlSource get classicSource => classicSourceOverride ?? classicData;
 
@@ -139,7 +139,7 @@ class AppState extends ChangeNotifier {
   static const _kClassicLinked = 'classic_linked';
   static const _kClassicPhoto = 'classic_photo';
 
-  /// Whether the classic SIGAA website is linked, and the photo URL
+  /// Whether the SIGAA website is linked, and the photo URL
   /// (verFoto id+key) found on its portal, if any.
   bool classicLinked = false;
   String? classicPhotoUrl;
@@ -243,7 +243,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Reads the persisted classic-link status (safe to call at startup).
+  /// Reads the persisted SIGAA link status (safe to call at startup).
   Future<void> loadClassicStatus() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -258,7 +258,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Stored credentials for the classic website login, or null when absent.
+  /// Stored credentials for the SIGAA login, or null when absent.
   Future<ClassicCredentials?> classicCredentials() async {
     try {
       return await _classicCredentials.read();
@@ -270,9 +270,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Remembers the credentials the user just typed, so the classic login
+  /// Remembers the credentials the user just typed, so the SIGAA login
   /// can reuse them later. Never throws: a storage failure only means the
-  /// classic link stays unavailable.
+  /// SIGAA link stays unavailable.
   Future<void> _saveClassicCredentials(String username, String password) async {
     try {
       await _classicCredentials.save(username, password);
@@ -284,7 +284,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Called by the classic link screen once the portal was reached.
+  /// Called by the SIGAA link screen once the portal was reached.
   Future<void> markClassicLinked({String? photoUrl, bool rewarm = true}) async {
     classicLinked = true;
     classicPhotoUrl = photoUrl;
@@ -478,7 +478,7 @@ class AppState extends ChangeNotifier {
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
   }
 
-  /// Refreshes grades from the linked classic SIGAA WebView. Meu IFSC's
+  /// Refreshes grades from the linked SIGAA WebView. Meu IFSC's
   /// `/v1/notas` endpoint is deliberately not used because it omits some grades.
   /// Grade errors stay local to the grades screen and do not fail sign-in or
   /// the other Meu IFSC datasets.
@@ -513,7 +513,7 @@ class AppState extends ChangeNotifier {
     } on ClassicNeedsRelinkException catch (error) {
       if (request != _gradesRequest || _isDisposed) return;
       gradesError = error;
-      appLog('refreshGrades: classic session expired');
+      appLog('refreshGrades: SIGAA session expired');
     } catch (error) {
       if (request != _gradesRequest || _isDisposed) return;
       gradesError = error;

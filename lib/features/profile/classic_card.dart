@@ -4,7 +4,7 @@ import '../../app/l10n.dart';
 import '../../state/app_state.dart';
 import '../classic/classic_link_screen.dart';
 
-/// Card that links (or shows as linked) the classic SIGAA website using the
+/// Card that links (or shows as linked) the SIGAA website using the
 /// credentials stored at login time.
 class ClassicCard extends StatelessWidget {
   const ClassicCard({super.key, required this.state});

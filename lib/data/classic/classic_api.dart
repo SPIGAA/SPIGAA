@@ -1,4 +1,4 @@
-/// Fetch + parse orchestration over the classic website.
+/// Fetch + parse orchestration over SIGAA.
 ///
 /// The HTML source is abstract: production runs it on the linked WebView
 /// (`ClassicDataController`), tests feed saved fixtures through a fake —
@@ -38,7 +38,7 @@ typedef _GradeTarget = ({
   JsfForm form,
 });
 
-/// Where classic pages come from: same-origin GETs, JSF POSTs, and
+/// Where SIGAA pages come from: same-origin GETs, JSF POSTs, and
 /// byte-streaming reads for existing files.
 abstract interface class ClassicHtmlSource {
   Future<String> get(String path);
@@ -66,7 +66,7 @@ abstract interface class ClassicHtmlSource {
   });
 }
 
-/// Fetches classic-site pages through [source] and parses them into models.
+/// Fetches SIGAA pages through [source] and parses them into models.
 class ClassicApi {
   ClassicApi(this.source, {Uri? origin})
     : origin = origin ?? Uri.parse('https://sigaa.ifsc.edu.br');
@@ -110,19 +110,19 @@ class ClassicApi {
         .toList();
     if (missingIds.isNotEmpty) {
       throw const ClassicFormatException(
-        'one or more current classes are missing from the classic class list',
+        'one or more current classes are missing from the SIGAA class list',
       );
     }
     final targets = currentSections
         .map((section) => targetsById[section.courseSectionId]!)
         .toList(growable: false);
     final grades = <GradeComponent>[];
-    appLog('classic grades: found ${targets.length} current-semester classes');
+    appLog('SIGAA grades: found ${targets.length} current-semester classes');
     onProgress?.call(GradesLoadProgress(completed: 0, total: targets.length));
 
     for (var index = 0; index < targets.length; index++) {
       final target = targets[index];
-      appLog('classic grades: opening report ${index + 1}/${targets.length}');
+      appLog('SIGAA grades: opening report ${index + 1}/${targets.length}');
       onProgress?.call(
         GradesLoadProgress(
           completed: index,
@@ -132,7 +132,7 @@ class ClassicApi {
       );
       final result = await _gradeReportForTarget(target);
       if (result == null) {
-        appLog('classic grades: class has no Ver Notas submenu');
+        appLog('SIGAA grades: class has no Ver Notas submenu');
       } else {
         final grade = parseCourseGrades(
           result.report,
@@ -165,7 +165,7 @@ class ClassicApi {
       dotAll: true,
     ).allMatches(html).length;
     appLog(
-      'classic portal news parse: responseChars=${html.length}, '
+      'SIGAA news parse: responseChars=${html.length}, '
       'newsArrayAssignments=$assignments, parsedItems=${items.length}',
     );
     return items;
@@ -194,7 +194,7 @@ class ClassicApi {
     final rows = table?.querySelectorAll('tbody tr').length ?? 0;
     final items = parseActivities(document);
     appLog(
-      'classic activities parse: responseChars=${html.length}, '
+      'SIGAA activities parse: responseChars=${html.length}, '
       'assessmentTable=${table != null}, tableRows=$rows, '
       'parsedItems=${items.length}',
     );
@@ -210,7 +210,7 @@ class ClassicApi {
       origin,
     );
     appLog(
-      'classic course open: portal form action=${form.action.path}, '
+      'SIGAA course open: portal form action=${form.action.path}, '
       'fields=${form.fields.keys.toList()}',
     );
     try {
@@ -226,7 +226,7 @@ class ClassicApi {
         );
       } catch (fallbackError) {
         appLog(
-          'classic course open fallback failed '
+          'SIGAA course open fallback failed '
           '(${fallbackError.runtimeType})',
         );
         Error.throwWithStackTrace(error, stackTrace);
@@ -288,7 +288,7 @@ class ClassicApi {
   }) async {
     final sections = await courseSections();
     final results = <SubjectAttendance>[];
-    appLog('classic attendance: found ${sections.length} current classes');
+    appLog('SIGAA attendance: found ${sections.length} current classes');
     onProgress?.call(
       AttendanceLoadProgress(completed: 0, total: sections.length),
     );
@@ -296,7 +296,7 @@ class ClassicApi {
     for (var index = 0; index < sections.length; index++) {
       final section = sections[index];
       appLog(
-        'classic attendance: opening class ${index + 1}/${sections.length}',
+        'SIGAA attendance: opening class ${index + 1}/${sections.length}',
       );
       onProgress?.call(
         AttendanceLoadProgress(
@@ -550,7 +550,7 @@ class ClassicApi {
 
   /// The portal's embedded class form can be stale: SIGAA sometimes answers
   /// with the portal again. Rebuild the command from the canonical `turmas.jsf`
-  /// listing, as the classic client does, then retry the class open once.
+  /// listing, as the SIGAA client does, then retry the class open once.
   Future<({JsfForm form, String courseCode})> _courseSectionFormFromListing(
     String courseSectionId,
   ) async {
@@ -561,7 +561,7 @@ class ClassicApi {
       }
     }
     throw ClassicFormatException(
-      'course section $courseSectionId was not found in the classic class list',
+      'course section $courseSectionId was not found in the SIGAA class list',
     );
   }
 
@@ -572,7 +572,7 @@ class ClassicApi {
     final document = parseDocument(html);
     final table = document.querySelector('table.listagem');
     if (table == null) {
-      throw const ClassicFormatException('classic class list has no table');
+      throw const ClassicFormatException('SIGAA class list has no table');
     }
 
     int? titleIndex;
@@ -588,7 +588,7 @@ class ClassicApi {
     }
     if (titleIndex == null || buttonIndex == null) {
       throw const ClassicFormatException(
-        'classic class list has no course or open-class column',
+        'SIGAA class list has no course or open-class column',
       );
     }
 
@@ -618,13 +618,13 @@ class ClassicApi {
           ?.attributes['onclick'];
       if (onclick == null) {
         throw const ClassicFormatException(
-          'classic class row has no open-class command',
+          'SIGAA class row has no open-class command',
         );
       }
       final form = parseCommandLink(document, onclick, origin);
       final courseSectionId = form.fields['idTurma'];
       if (courseSectionId == null || courseSectionId.isEmpty) {
-        throw const ClassicFormatException('classic class row has no class id');
+        throw const ClassicFormatException('SIGAA class row has no class id');
       }
       if (!seen.add(courseSectionId)) continue;
       targets.add((
@@ -662,7 +662,7 @@ class ClassicApi {
       );
     } on ClassicWrongCourseException {
       if (!retryWrongCourse) rethrow;
-      appLog('classic grades: class mismatch; reopening and retrying once');
+      appLog('SIGAA grades: class mismatch; reopening and retrying once');
       return _gradeReportForTarget(target, retryWrongCourse: false);
     }
   }
@@ -687,7 +687,7 @@ class ClassicApi {
       if (courseHeader == null ||
           (expectedCourseCode != null && responseCode != expectedCourseCode)) {
         appLog(
-          'classic class response validation failed: action=${form.action.path}, '
+          'SIGAA class response validation failed: action=${form.action.path}, '
           'responseChars=${html.length}, classMarker=${courseHeader != null}, '
           'courseCodeMatches=${expectedCourseCode == null || responseCode == expectedCourseCode}',
         );
@@ -702,7 +702,7 @@ class ClassicApi {
       final reportHeader = cellText(doc.querySelector('#relatorio h3'));
       final reportCode = _courseCodeFromHeader(reportHeader);
       if (reportHeader.isEmpty || reportCode != expectedGradeCourseCode) {
-        appLog('classic grade report course mismatch; code check failed');
+        appLog('SIGAA grade report course mismatch; code check failed');
         throw const ClassicWrongCourseException(
           'grade response belongs to a different class',
         );

@@ -15,7 +15,7 @@ import 'activities_screen.dart';
 /// Home card with the portal's activities — upcoming tests and
 /// assignments first (three shown; "see all" opens the full list).
 ///
-/// Hidden while the classic site isn't linked — same contract as the news
+/// Hidden while the SIGAA isn't linked — same contract as the news
 /// card: errors and the re-link offer render inside the card so the feature
 /// is self-explanatory.
 class ActivitiesCard extends StatefulWidget {

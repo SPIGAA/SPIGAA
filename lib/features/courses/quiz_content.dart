@@ -66,7 +66,7 @@ class QuizContentView extends StatelessWidget {
   }
 }
 
-/// Authenticated SIGAA image. The hidden classic session supplies the bytes,
+/// Authenticated SIGAA image. The hidden SIGAA session supplies the bytes,
 /// so a plain `Image.network` would get the login page instead.
 class _QuizImage extends StatefulWidget {
   const _QuizImage({required this.api, required this.uri, required this.alt});

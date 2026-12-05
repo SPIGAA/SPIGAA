@@ -1,10 +1,10 @@
-/// Failures raised while fetching or parsing classic-site pages.
+/// Failures raised while fetching or parsing SIGAA pages.
 ///
 /// Pure Dart (no Flutter imports) so parsers and orchestration can be unit
 /// tested without a WebView.
 library;
 
-/// Base class: anything that went wrong talking to the classic website.
+/// Base class: anything that went wrong talking to SIGAA.
 class ClassicException implements Exception {
   const ClassicException(this.message);
 
@@ -36,10 +36,10 @@ class ClassicSubmenuAbsentException extends ClassicFormatException {
 /// The session is gone (`expirada.jsp`, login page) — run the link flow
 /// again with the stored credentials.
 class ClassicNeedsRelinkException extends ClassicException {
-  const ClassicNeedsRelinkException() : super('classic session expired');
+  const ClassicNeedsRelinkException() : super('SIGAA session expired');
 }
 
 /// A request or the WebView warm-up didn't complete in time.
 class ClassicTimeoutException extends ClassicException {
-  const ClassicTimeoutException() : super('classic request timed out');
+  const ClassicTimeoutException() : super('SIGAA request timed out');
 }

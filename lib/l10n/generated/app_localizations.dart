@@ -432,7 +432,7 @@ abstract class AppLocalizations {
   /// No description provided for @gradesUnlinked.
   ///
   /// In pt, this message translates to:
-  /// **'Vincule o SIGAA clássico para carregar suas notas.'**
+  /// **'Vincule o SIGAA para carregar suas notas.'**
   String get gradesUnlinked;
 
   /// No description provided for @gradesLoadingTitle.
@@ -672,13 +672,13 @@ abstract class AppLocalizations {
   /// No description provided for @classicCardTitle.
   ///
   /// In pt, this message translates to:
-  /// **'Site clássico'**
+  /// **'SIGAA'**
   String get classicCardTitle;
 
   /// No description provided for @classicCardDescription.
   ///
   /// In pt, this message translates to:
-  /// **'Vincula o app ao SIGAA clássico com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.'**
+  /// **'Vincula o app ao SIGAA com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.'**
   String get classicCardDescription;
 
   /// No description provided for @classicLinkButton.
@@ -696,7 +696,7 @@ abstract class AppLocalizations {
   /// No description provided for @classicScreenTitle.
   ///
   /// In pt, this message translates to:
-  /// **'Site clássico'**
+  /// **'SIGAA'**
   String get classicScreenTitle;
 
   /// No description provided for @classicStatusOpening.
@@ -714,7 +714,7 @@ abstract class AppLocalizations {
   /// No description provided for @classicRelinkProgress.
   ///
   /// In pt, this message translates to:
-  /// **'Reconectando ao SIGAA clássico...'**
+  /// **'Reconectando ao SIGAA...'**
   String get classicRelinkProgress;
 
   /// No description provided for @classicRelinkFailed.
@@ -738,19 +738,19 @@ abstract class AppLocalizations {
   /// No description provided for @classicError.
   ///
   /// In pt, this message translates to:
-  /// **'Não foi possível abrir o site. Tente novamente.'**
+  /// **'Não foi possível abrir o SIGAA. Tente novamente.'**
   String get classicError;
 
   /// No description provided for @classicRelinkNeeded.
   ///
   /// In pt, this message translates to:
-  /// **'A sessão do site clássico expirou. Vincule novamente.'**
+  /// **'A sessão do SIGAA expirou. Vincule novamente.'**
   String get classicRelinkNeeded;
 
   /// No description provided for @classicFetchError.
   ///
   /// In pt, this message translates to:
-  /// **'Não foi possível carregar do site clássico. Tente novamente.'**
+  /// **'Não foi possível carregar do SIGAA. Tente novamente.'**
   String get classicFetchError;
 
   /// No description provided for @retryButton.
@@ -786,7 +786,7 @@ abstract class AppLocalizations {
   /// No description provided for @coursesUnlinked.
   ///
   /// In pt, this message translates to:
-  /// **'Vincule o site clássico para ver suas turmas.'**
+  /// **'Vincule o SIGAA para ver suas turmas.'**
   String get coursesUnlinked;
 
   /// No description provided for @classTabLessons.
@@ -960,7 +960,7 @@ abstract class AppLocalizations {
   /// No description provided for @attendanceUnlinked.
   ///
   /// In pt, this message translates to:
-  /// **'Vincule o site clássico para ver sua frequência.'**
+  /// **'Vincule o SIGAA para ver sua frequência.'**
   String get attendanceUnlinked;
 
   /// No description provided for @attendanceLoadingTitle.
@@ -1002,7 +1002,7 @@ abstract class AppLocalizations {
   /// No description provided for @activitiesUnlinked.
   ///
   /// In pt, this message translates to:
-  /// **'Vincule o site clássico para ver suas atividades.'**
+  /// **'Vincule o SIGAA para ver suas atividades.'**
   String get activitiesUnlinked;
 
   /// No description provided for @tasksEmpty.
@@ -1404,7 +1404,7 @@ abstract class AppLocalizations {
   /// No description provided for @newsUnlinked.
   ///
   /// In pt, this message translates to:
-  /// **'Vincule o site clássico para ver as notícias.'**
+  /// **'Vincule o SIGAA para ver as notícias.'**
   String get newsUnlinked;
 
   /// No description provided for @newsEmpty.

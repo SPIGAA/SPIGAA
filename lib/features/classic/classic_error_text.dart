@@ -1,4 +1,4 @@
-/// Maps classic-site failures to localized user-facing text.
+/// Maps SIGAA failures to localized user-facing text.
 ///
 /// Pure-Dart helper (takes the localization object as an argument, no
 /// BuildContext), so widget tests can assert wording in both locales.

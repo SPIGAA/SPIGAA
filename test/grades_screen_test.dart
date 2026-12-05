@@ -33,14 +33,14 @@ Future<void> _pump(WidgetTester tester, List<GradeComponent> grades) async {
 }
 
 void main() {
-  testWidgets('prompts to link classic SIGAA before loading grades', (
+  testWidgets('prompts to link SIGAA before loading grades', (
     tester,
   ) async {
     final state = AppState();
     await pumpLocalized(tester, GradesScreen(state: state));
 
     expect(
-      find.text('Vincule o SIGAA clássico para carregar suas notas.'),
+      find.text('Vincule o SIGAA para carregar suas notas.'),
       findsOneWidget,
     );
     expect(find.text('Vincular'), findsOneWidget);

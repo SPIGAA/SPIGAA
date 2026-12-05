@@ -33,7 +33,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'loads grades from Classic and never calls Meu IFSC /v1/notas',
+    'loads grades from SIGAA and never calls Meu IFSC /v1/notas',
     () async {
       SharedPreferences.setMockInitialValues({});
       final requestedPaths = <String>[];

@@ -28,7 +28,7 @@ Future<void> main() async {
   }
 
   // Everything a picture could plausibly hang off: the v1 API, the auth host
-  // and the classic SIGAA webapp (same host in other IFs).
+  // and the SIGAA webapp (same host in other IFs).
   final candidates = [
     '${AppConfig.authBase}/user/foto',
     '${AppConfig.authBase}/foto',

@@ -151,7 +151,7 @@ void main() {
     expect(result.last.absences, isNotNull);
   });
 
-  test('attendanceSummary stops when the classic session expires', () async {
+  test('attendanceSummary stops when the SIGAA session expires', () async {
     final source = FakeClassicSource()
       ..onGet(ClassicApi.portalPath, fixture('portal_two_courses.html'))
       ..onPost(

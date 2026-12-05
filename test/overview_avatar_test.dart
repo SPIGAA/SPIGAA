@@ -1,4 +1,4 @@
-// The main screen's AppBar action must show the classic-site photo when
+// The main screen's AppBar action must show the SIGAA photo when
 // linked, falling back to the person icon otherwise (shared UserAvatar).
 
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +33,7 @@ void main() {
     expect(find.text('student@example.invalid'), findsNothing);
   });
 
-  testWidgets('person icon when the classic site is not linked', (
+  testWidgets('person icon when SIGAA is not linked', (
     tester,
   ) async {
     final state = AppState();

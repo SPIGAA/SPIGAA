@@ -11,19 +11,19 @@ store release.
 
 When you sign in or use the app, it may handle:
 
-- Your SIGAA username and password, for authentication and classic-site linking
+- Your SIGAA username and password, for authentication and SIGAA linking
 - OAuth access and refresh tokens
 - Profile details and enrollment/student identifiers returned by IFSC
 - Class schedules, grades, attendance, class news, activities, assignments, quizzes, and attachment
-  metadata returned by the classic portal
-- A classic-site profile-photo URL, which can contain a provider-issued capability value
+  metadata returned by SIGAA
+- A SIGAA profile-photo URL, which can contain a provider-issued capability value
 
 The specific information available depends on your account and IFSC's responses.
 
 ## Where information goes
 
-The app sends login requests and API/portal requests directly from your device to IFSC authentication,
-API, and SIGAA services. It does not use a developer-operated server. The project currently contains
+The app sends login requests and meu IFSC API/SIGAA requests directly from your device to IFSC
+authentication, meu IFSC API, and SIGAA services. It does not use a developer-operated server. The project currently contains
 no analytics or advertising integration. IFSC controls its own processing and retention after it
 receives requests; consult IFSC's policies for those practices.
 
@@ -31,9 +31,9 @@ receives requests; consult IFSC's policies for those practices.
 
 - The app stores the OAuth session in app preferences so it can restore your session. These tokens
   are not stored through the app's secure-storage plugin.
-- After a successful sign-in, the app stores the username and password for classic SIGAA linking in
+- After a successful sign-in, the app stores the username and password for SIGAA linking in
   the platform secure-storage facility (such as Android Keystore or iOS Keychain).
-- The classic SIGAA WebView maintains provider session cookies while linked. Logging out attempts to
+- The SIGAA WebView maintains provider session cookies while linked. Logging out attempts to
   clear WebView cookies as well as app-stored credentials and session data.
 - The app stores the linked photo URL locally and caches schedule data for its launcher widgets. A
   widget may show your name and schedule on the device's home screen.
@@ -44,7 +44,7 @@ Theme and language preferences are also stored locally.
 
 ## Retention and deletion
 
-Logging out removes the app's OAuth session, classic-site username/password, and link/photo
+Logging out removes the app's OAuth session, SIGAA username/password, and link/photo
 information. It also attempts to clear WebView cookies and replace widget schedule data with a
 logged-out snapshot. Cookie/widget cleanup is best-effort; if the platform does not complete it, a
 provider session or stale widget content may remain temporarily. Uninstalling or clearing app data is

@@ -1,4 +1,4 @@
-/// The hidden WebView session that fetches classic-SIGAA pages.
+/// The hidden WebView session that fetches SIGAA pages.
 ///
 /// Production transport for [ClassicHtmlSource]: one long-lived, off-screen
 /// WebView (cookies persist app-wide via Android's `CookieManager`), warmed
@@ -18,7 +18,7 @@ import '../../data/classic/classic.dart';
 import '../../data/logging.dart';
 import 'classic_login_js.dart';
 
-/// Lifecycle of the classic session WebView.
+/// Lifecycle of the SIGAA session WebView.
 enum ClassicDataStatus {
   /// Not attached (unlinked or host not built yet).
   idle,
@@ -253,7 +253,7 @@ class ClassicDataController extends ChangeNotifier
     notifyListeners();
   }
 
-  /// Clears the classic-site WebView session before dropping it on logout.
+  /// Clears the SIGAA WebView session before dropping it on logout.
   Future<void> clearSession() async {
     try {
       await WebViewCookieManager().clearCookies();

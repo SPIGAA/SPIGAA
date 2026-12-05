@@ -8,7 +8,7 @@ import '../../state/app_state.dart';
 import '../../state/classic_credentials.dart';
 import 'classic_login_js.dart';
 
-/// Where the automatic classic-login flow currently stands.
+/// Where the automatic SIGAA login flow currently stands.
 enum ClassicPhase {
   /// Credentials read, page request sent.
   opening,
@@ -26,7 +26,7 @@ enum ClassicPhase {
   error,
 }
 
-/// Logs into the classic SIGAA website with the stored credentials:
+/// Logs into the SIGAA website with the stored credentials:
 /// fills the form, waits for the Turnstile token (the page enables its own
 /// submit button only when a token is attached), clicks it, and returns to the
 /// previous screen automatically when the authenticated portal is reached.

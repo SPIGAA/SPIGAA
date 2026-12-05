@@ -1,4 +1,4 @@
-# Authentication and API
+# Authentication and meu IFSC API
 
 ## Login flow
 
@@ -17,7 +17,7 @@ lost. A 401 triggers one token refresh and one retry.
 The provider-approved OAuth client values are embedded in the app. They are public in a distributed
 mobile binary and must not be treated as confidential.
 
-## REST endpoints used
+## meu IFSC API endpoints used
 
 Host: `sigaaws.ifsc.edu.br`; requests use a bearer token and JSON responses.
 
@@ -31,9 +31,9 @@ Host: `sigaaws.ifsc.edu.br`; requests use a bearer token and JSON responses.
 The three `/v1` endpoints return bare JSON arrays. Schedule weekdays are numbered from Sunday (`1`)
 through Saturday (`7`). Grade averages and unit grades may be null, and units may be empty.
 
-The app currently uses the first enrollment returned by the API. Classic SIGAA supplies the grade
-reports displayed by the app because the REST grade response may omit values available in the
-classic site.
+The app currently uses the first enrollment returned by the meu IFSC API. SIGAA supplies the grade
+reports displayed by the app because the meu IFSC API grade response may omit values available in
+SIGAA.
 
 ## TLS
 

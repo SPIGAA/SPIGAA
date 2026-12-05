@@ -5,9 +5,9 @@ import '../features/classic/classic_link_screen.dart';
 import '../state/app_state.dart';
 import 'empty_state_card.dart';
 
-/// "Link the classic site" prompt: message + CTA that opens the link flow.
+/// "Link SIGAA" prompt: message + CTA that opens the link flow.
 ///
-/// Shared by every screen gated on the classic session (Courses, news) so the
+/// Shared by every screen gated on the SIGAA session (Courses, news) so the
 /// unlinked / expired states look and behave the same everywhere.
 class ClassicLinkPrompt extends StatelessWidget {
   const ClassicLinkPrompt({

@@ -49,12 +49,12 @@ class _GatedClassicSource extends FakeClassicSource {
 }
 
 void main() {
-  testWidgets('unlinked shows the classic link prompt', (tester) async {
+  testWidgets('unlinked shows the SIGAA link prompt', (tester) async {
     final state = AppState();
     await pumpLocalized(tester, AttendanceScreen(state: state, active: true));
 
     expect(
-      find.text('Vincule o site clássico para ver sua frequência.'),
+      find.text('Vincule o SIGAA para ver sua frequência.'),
       findsOneWidget,
     );
     expect(find.text('Vincular'), findsOneWidget);

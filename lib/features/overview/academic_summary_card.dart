@@ -8,7 +8,7 @@ import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_link_screen.dart';
 
-/// Displays the classic portal's curricular progress and academic indices.
+/// Displays SIGAA's curricular progress and academic indices.
 class AcademicSummaryCard extends StatefulWidget {
   const AcademicSummaryCard({super.key, required this.state});
 

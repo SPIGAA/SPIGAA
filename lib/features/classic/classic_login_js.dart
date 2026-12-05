@@ -1,4 +1,4 @@
-/// JavaScript snippets and helpers for the classic SIGAA login page
+/// JavaScript snippets and helpers for the SIGAA login page
 /// (`/sigaa/verTelaLogin.do`).
 ///
 /// Pure Dart on purpose: the snippets are plain strings, so they can be
@@ -63,7 +63,7 @@ const String photoUrlJs = '''
 /// The authenticated student portal — reaching it means the login worked.
 bool isClassicPortalUrl(String url) => url.contains('/portais/discente/');
 
-/// The classic login form (initial page or a post-submit answer).
+/// The SIGAA login form (initial page or a post-submit answer).
 bool isClassicLoginUrl(String url) =>
     url.contains('verTelaLogin.do') || url.contains('logar.do');
 

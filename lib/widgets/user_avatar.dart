@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Circular avatar showing the classic-site photo (cookie-less `verFoto`
+/// Circular avatar showing the SIGAA photo (cookie-less `verFoto`
 /// id+key URL) when the site is linked, over a caller-provided fallback
 /// (letter or icon) that stays visible while the image loads or when the
 /// capability token no longer resolves.
@@ -15,7 +15,7 @@ class UserAvatar extends StatelessWidget {
     this.child,
   });
 
-  /// verFoto URL extracted by the classic link; null when not linked.
+  /// verFoto URL extracted by the SIGAA link; null when not linked.
   final String? photoUrl;
 
   final double radius;

@@ -14,7 +14,7 @@ import 'news_tile.dart';
 /// Home news card: the portal's embedded news boxes (institutional +
 /// coordination), up to five entries with "see all".
 ///
-/// Hidden while the classic site isn't linked — the card only appears once
+/// Hidden while the SIGAA isn't linked — the card only appears once
 /// there is something to show (or to fix: error/relink states render inside
 /// the card so the feature is self-explanatory).
 class PortalNewsCard extends StatefulWidget {

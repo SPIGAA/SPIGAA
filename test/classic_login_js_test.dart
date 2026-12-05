@@ -1,4 +1,4 @@
-// The classic-login JS snippets are the contract with the real SIGAA login
+// The SIGAA login JS snippets are the contract with the real SIGAA login
 // page (verTelaLogin.do) — they must embed credentials safely, guard the
 // Turnstile-gated submit button, and normalize WebView result quirks.
 

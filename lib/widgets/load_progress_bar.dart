@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Thin rounded progress bar shown while classic data loads.
+/// Thin rounded progress bar shown while SIGAA data loads.
 ///
 /// Shared by the Grades loading snackbar and the Attendance summary so both
 /// screens use the same indicator.

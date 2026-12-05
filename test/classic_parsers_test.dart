@@ -1,4 +1,4 @@
-// Classic SIGAA parsers are tested offline with synthetic HTML fixtures.
+// SIGAA parsers are tested offline with synthetic HTML fixtures.
 // Assertions focus on successful parsing and returned-data shape, not on any
 // account's current portal values.
 

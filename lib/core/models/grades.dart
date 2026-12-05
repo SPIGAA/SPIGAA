@@ -1,4 +1,4 @@
-/// Grades collected from SIGAA's classic "Ver Notas" pages.
+/// Grades collected from SIGAA's "Ver Notas" pages.
 library;
 
 class Assessment {
@@ -32,10 +32,10 @@ class GradeUnit {
   final num? grade;
   final List<Assessment> assessments;
 
-  /// True for the classic report's "Recuperação" column: shown for reference
+  /// True for the SIGAA report's "Recuperação" column: shown for reference
   /// but never counted as a unit and never included in an average.
   ///
-  /// Only the classic report marks it; the `/v1/notas` JSON does not expose
+  /// Only the SIGAA report marks it; the `/v1/notas` JSON does not expose
   /// it, so [GradeUnit.fromJson] always produces a regular unit.
   final bool isRecovery;
 
@@ -87,7 +87,7 @@ class GradeComponent {
   final String description;
   final num? officialAverage;
 
-  /// The classic report's "Resultado Final" column, when that column exists.
+  /// The SIGAA report's "Resultado Final" column, when that column exists.
   ///
   /// It replaces the average the app would otherwise show, and is never a
   /// unit of its own. The `/v1/notas` JSON does not publish it, so

@@ -1,4 +1,4 @@
-/// Parses the classic SIGAA course "Frequência" page.
+/// Parses the SIGAA course "Frequência" page.
 ///
 /// The page uses a `.listing` table with date/absence rows and a
 /// `.botoes-show` summary containing total and maximum allowed absences.

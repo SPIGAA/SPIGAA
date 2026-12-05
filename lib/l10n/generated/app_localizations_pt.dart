@@ -193,8 +193,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get gradesEmpty => 'Nenhuma nota disponível.';
 
   @override
-  String get gradesUnlinked =>
-      'Vincule o SIGAA clássico para carregar suas notas.';
+  String get gradesUnlinked => 'Vincule o SIGAA para carregar suas notas.';
 
   @override
   String get gradesLoadingTitle => 'Carregando notas';
@@ -339,11 +338,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get dialogCancel => 'Cancelar';
 
   @override
-  String get classicCardTitle => 'Site clássico';
+  String get classicCardTitle => 'SIGAA';
 
   @override
   String get classicCardDescription =>
-      'Vincula o app ao SIGAA clássico com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.';
+      'Vincula o app ao SIGAA com suas credenciais salvas. As notas e outros recursos precisam desse vínculo.';
 
   @override
   String get classicLinkButton => 'Vincular';
@@ -352,7 +351,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classicLinkedBadge => 'Vinculado';
 
   @override
-  String get classicScreenTitle => 'Site clássico';
+  String get classicScreenTitle => 'SIGAA';
 
   @override
   String get classicStatusOpening => 'Abrindo o SIGAA...';
@@ -361,7 +360,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classicStatusWaiting => 'Aguardando a verificação de segurança...';
 
   @override
-  String get classicRelinkProgress => 'Reconectando ao SIGAA clássico...';
+  String get classicRelinkProgress => 'Reconectando ao SIGAA...';
 
   @override
   String get classicRelinkFailed =>
@@ -376,15 +375,15 @@ class AppLocalizationsPt extends AppLocalizations {
       'Suas credenciais não estão salvas. Saia da conta e entre novamente para vincular.';
 
   @override
-  String get classicError => 'Não foi possível abrir o site. Tente novamente.';
+  String get classicError => 'Não foi possível abrir o SIGAA. Tente novamente.';
 
   @override
   String get classicRelinkNeeded =>
-      'A sessão do site clássico expirou. Vincule novamente.';
+      'A sessão do SIGAA expirou. Vincule novamente.';
 
   @override
   String get classicFetchError =>
-      'Não foi possível carregar do site clássico. Tente novamente.';
+      'Não foi possível carregar do SIGAA. Tente novamente.';
 
   @override
   String get retryButton => 'Tentar novamente';
@@ -402,7 +401,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coursesEmpty => 'Nenhuma turma encontrada.';
 
   @override
-  String get coursesUnlinked => 'Vincule o site clássico para ver suas turmas.';
+  String get coursesUnlinked => 'Vincule o SIGAA para ver suas turmas.';
 
   @override
   String get classTabLessons => 'Principal';
@@ -514,8 +513,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get attendanceTitle => 'Frequência';
 
   @override
-  String get attendanceUnlinked =>
-      'Vincule o site clássico para ver sua frequência.';
+  String get attendanceUnlinked => 'Vincule o SIGAA para ver sua frequência.';
 
   @override
   String get attendanceLoadingTitle => 'Carregando frequência';
@@ -541,8 +539,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activitiesEmpty => 'Nenhuma atividade registrada.';
 
   @override
-  String get activitiesUnlinked =>
-      'Vincule o site clássico para ver suas atividades.';
+  String get activitiesUnlinked => 'Vincule o SIGAA para ver suas atividades.';
 
   @override
   String get tasksEmpty => 'Nenhuma tarefa nesta turma.';
@@ -762,7 +759,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get newsSeeAll => 'Ver todas';
 
   @override
-  String get newsUnlinked => 'Vincule o site clássico para ver as notícias.';
+  String get newsUnlinked => 'Vincule o SIGAA para ver as notícias.';
 
   @override
   String get newsEmpty => 'Nenhuma notícia disponível.';

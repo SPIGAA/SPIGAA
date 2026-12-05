@@ -14,7 +14,7 @@ import 'package:student_portal/state/app_state.dart';
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
 
-/// Plain AppState whose classic pages come from [fake] — never linked to a
+/// Plain AppState whose SIGAA pages come from [fake] — never linked to a
 /// real WebView (the host widget isn't pumped here).
 AppState linkedState(FakeClassicSource fake) {
   final state = AppState(classicSourceOverride: fake);
@@ -31,7 +31,7 @@ void main() {
     await pumpLocalized(tester, CoursesScreen(state: state));
 
     expect(
-      find.text('Vincule o site clássico para ver suas turmas.'),
+      find.text('Vincule o SIGAA para ver suas turmas.'),
       findsOneWidget,
     );
     expect(find.text('Vincular'), findsOneWidget);
@@ -74,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('A sessão do site clássico expirou. Vincule novamente.'),
+      find.text('A sessão do SIGAA expirou. Vincule novamente.'),
       findsOneWidget,
     );
     expect(find.text('Vincular'), findsOneWidget);
@@ -148,7 +148,7 @@ void main() {
     );
   });
 
-  testWidgets('class detail shows classic SIGAA attendance data', (
+  testWidgets('class detail shows SIGAA attendance data', (
     tester,
   ) async {
     final fake = FakeClassicSource()
@@ -258,7 +258,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Não foi possível carregar do site clássico. Tente novamente.'),
+      find.text('Não foi possível carregar do SIGAA. Tente novamente.'),
       findsOneWidget,
     );
     expect(find.text('Tentar novamente'), findsOneWidget);

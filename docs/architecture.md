@@ -3,9 +3,9 @@
 ## Data flow
 
 - `AuthService` handles OAuth login and token refresh; `ApiClient` loads profile, enrollment, and
-  schedule data.
+  schedule data from the meu IFSC API.
 - `AppState` owns the active session and data and feeds the Flutter screens.
-- `ClassicDataController` hosts a hidden WebView for classic SIGAA pages. `ClassicApi` and the
+- `ClassicDataController` hosts a hidden WebView for SIGAA pages. `ClassicApi` and the
   parsers turn those pages into models. `ClassicHtmlSource` lets tests use an in-memory fake instead
   of a real WebView or network connection.
 - Pure logic lives in `lib/domain/`; reusable UI lives in `lib/widgets/`; feature screens and their
@@ -27,11 +27,11 @@ are platform-specific.
 ## Local persistence
 
 - OAuth access and refresh tokens use `shared_preferences` for session restoration.
-- Classic-site credentials use `flutter_secure_storage` so the app can relink the classic site.
-- Theme, locale, classic-link metadata, and a photo URL are stored locally. Widget snapshots also
+- SIGAA credentials use `flutter_secure_storage` so the app can relink SIGAA.
+- Theme, locale, SIGAA link metadata, and a photo URL are stored locally. Widget snapshots also
   contain schedule data, and may contain the user's name.
 - Logout removes session-related preferences and credentials, attempts to clear WebView cookies,
   and replaces the widget snapshot with a logged-out state. See [PRIVACY.md](../PRIVACY.md).
 
-The app has no developer-operated backend. Service data is requested directly from IFSC; see
-[Authentication and API](authentication-and-api.md).
+The app has no developer-operated backend. Service data is requested directly from the meu IFSC API
+and SIGAA; see [Authentication and meu IFSC API](authentication-and-api.md).

@@ -1,9 +1,9 @@
 # Current limitations
 
-- The app uses the first enrollment returned by the API; it does not provide an enrollment picker.
+- The app uses the first enrollment returned by the meu IFSC API; it does not provide an enrollment picker.
 - The regular test suite is offline and uses synthetic fixtures. Live diagnostics under `tool/` are
   optional and require local `SIGAA_USERNAME` and `SIGAA_PASSWORD` environment variables.
-- The classic-site link depends on the provider's WebView session and network availability. Logout
+- The SIGAA link depends on the provider's WebView session and network availability. Logout
   attempts to clear its cookies; platform cookie cleanup is best-effort.
 - The app-wide attendance summary opens each current class in sequence, so it can take longer on a
   slow connection; attendance is not cached for offline use.

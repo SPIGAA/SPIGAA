@@ -8,7 +8,7 @@ import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 import '../attendance/attendance_meter.dart';
 
-/// Read-only attendance and absence totals from the classic SIGAA.
+/// Read-only attendance and absence totals from the SIGAA.
 class AttendanceTab extends StatefulWidget {
   const AttendanceTab({super.key, required this.api, required this.base});
 

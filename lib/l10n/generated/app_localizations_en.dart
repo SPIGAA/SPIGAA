@@ -189,8 +189,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get gradesEmpty => 'No grades available.';
 
   @override
-  String get gradesUnlinked =>
-      'Link the classic SIGAA site to load your grades.';
+  String get gradesUnlinked => 'Link SIGAA to load your grades.';
 
   @override
   String get gradesLoadingTitle => 'Loading grades';
@@ -335,11 +334,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogCancel => 'Cancel';
 
   @override
-  String get classicCardTitle => 'Classic site';
+  String get classicCardTitle => 'SIGAA';
 
   @override
   String get classicCardDescription =>
-      'Links the app to classic SIGAA with your saved credentials. Grades and other features require this link.';
+      'Links the app to SIGAA with your saved credentials. Grades and other features require this link.';
 
   @override
   String get classicLinkButton => 'Link';
@@ -348,7 +347,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get classicLinkedBadge => 'Linked';
 
   @override
-  String get classicScreenTitle => 'Classic site';
+  String get classicScreenTitle => 'SIGAA';
 
   @override
   String get classicStatusOpening => 'Opening SIGAA...';
@@ -357,8 +356,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get classicStatusWaiting => 'Waiting for the security check...';
 
   @override
-  String get classicRelinkProgress =>
-      'Reconnecting to the classic SIGAA site...';
+  String get classicRelinkProgress => 'Reconnecting to SIGAA...';
 
   @override
   String get classicRelinkFailed =>
@@ -373,15 +371,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your credentials aren\'t saved. Sign out and sign in again to link.';
 
   @override
-  String get classicError => 'Couldn\'t open the website. Try again.';
+  String get classicError => 'Couldn\'t open SIGAA. Try again.';
 
   @override
-  String get classicRelinkNeeded =>
-      'The classic site session expired. Link again.';
+  String get classicRelinkNeeded => 'The SIGAA session expired. Link again.';
 
   @override
-  String get classicFetchError =>
-      'Couldn\'t load from the classic site. Try again.';
+  String get classicFetchError => 'Couldn\'t load from SIGAA. Try again.';
 
   @override
   String get retryButton => 'Try again';
@@ -399,7 +395,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coursesEmpty => 'No classes found.';
 
   @override
-  String get coursesUnlinked => 'Link the classic site to see your classes.';
+  String get coursesUnlinked => 'Link SIGAA to see your classes.';
 
   @override
   String get classTabLessons => 'Overview';
@@ -511,8 +507,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get attendanceTitle => 'Attendance';
 
   @override
-  String get attendanceUnlinked =>
-      'Link the classic SIGAA site to see your attendance.';
+  String get attendanceUnlinked => 'Link SIGAA to see your attendance.';
 
   @override
   String get attendanceLoadingTitle => 'Loading attendance';
@@ -538,8 +533,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activitiesEmpty => 'No activities registered.';
 
   @override
-  String get activitiesUnlinked =>
-      'Link the classic site to see your activities.';
+  String get activitiesUnlinked => 'Link SIGAA to see your activities.';
 
   @override
   String get tasksEmpty => 'No tasks in this class.';
@@ -758,7 +752,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newsSeeAll => 'See all';
 
   @override
-  String get newsUnlinked => 'Link the classic site to see the news.';
+  String get newsUnlinked => 'Link SIGAA to see the news.';
 
   @override
   String get newsEmpty => 'No news available.';

@@ -1,4 +1,4 @@
-/// HTML → text helpers for the classic-site parsers.
+/// HTML → text helpers for the SIGAA parsers.
 ///
 /// Pure Dart (`package:html`): block-level boundaries become newlines,
 /// entities are decoded by the parser, and callers pick single-line

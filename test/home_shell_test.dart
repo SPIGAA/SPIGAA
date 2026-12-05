@@ -1,4 +1,4 @@
-// Shell: the five destinations and the off-screen classic host staying out
+// Shell: the five destinations and the off-screen SIGAA host staying out
 // of the way while unlinked.
 
 import 'package:material_ui/material_ui.dart';
@@ -74,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Vincule o site clássico para ver suas turmas.'),
+      find.text('Vincule o SIGAA para ver suas turmas.'),
       findsOneWidget,
     );
   });
@@ -109,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Vincule o site clássico para ver sua frequência.'),
+      find.text('Vincule o SIGAA para ver sua frequência.'),
       findsOneWidget,
     );
   });

@@ -127,7 +127,7 @@ class PeriodAverage {
   /// Unrounded equal-weight mean of the subject averages; null when no
   /// subject has any grade.
   ///
-  /// The classic grade report exposes no credit hours, so subjects cannot be
+  /// The SIGAA grade report exposes no credit hours, so subjects cannot be
   /// weighted against each other — this is a plain mean.
   final num? mean;
 

@@ -9,7 +9,7 @@ import '../../state/app_state.dart';
 import 'classic_data_controller.dart';
 import 'classic_link_screen.dart';
 
-/// Keeps the off-screen classic-session WebView alive while the site is
+/// Keeps the off-screen SIGAA session WebView alive while the site is
 /// linked. It feeds grades, Courses/news, and the Home news card.
 ///
 /// The platform view must stay in the widget tree (attached and laid out)
@@ -88,7 +88,7 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
   Future<void> _relinkInBackground() async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final l10n = context.l10n;
-    appLog('classicDataHost: starting background classic re-authentication');
+    appLog('classicDataHost: starting background SIGAA re-authentication');
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
@@ -112,8 +112,8 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
     try {
       final credentials = await widget.state.classicCredentials();
       if (credentials == null) {
-        appLog('classicDataHost: no saved classic credentials');
-        throw StateError('Classic credentials missing');
+        appLog('classicDataHost: no saved SIGAA credentials');
+        throw StateError('SIGAA credentials missing');
       }
       final controller = widget.state.classicData;
       final relinked = await controller.relinkWithCredentials(
@@ -121,8 +121,8 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
         password: credentials.password,
       );
       if (!relinked) {
-        appLog('classicDataHost: background classic re-authentication failed');
-        throw StateError('Automatic Classic relink failed');
+        appLog('classicDataHost: background SIGAA re-authentication failed');
+        throw StateError('Automatic SIGAA relink failed');
       }
       if (!mounted) return;
 
@@ -130,11 +130,11 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
         photoUrl: await controller.readClassicPhotoUrl(),
         rewarm: false,
       );
-      appLog('classicDataHost: background classic re-authentication succeeded');
+      appLog('classicDataHost: background SIGAA re-authentication succeeded');
       messenger?.hideCurrentSnackBar();
     } catch (error) {
       appLog(
-        'classicDataHost: background classic re-authentication error '
+        'classicDataHost: background SIGAA re-authentication error '
         '(${error.runtimeType})',
       );
       if (mounted) {

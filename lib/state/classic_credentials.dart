@@ -1,6 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Username/password pair for the classic SIGAA website login.
+/// Username/password pair for the SIGAA website login.
 ///
 /// Same credentials as the auth server (confirmed with the account holder),
 /// so the app can reuse what the user typed on the login screen.
@@ -14,7 +14,7 @@ class ClassicCredentials {
 /// Persists [ClassicCredentials] encrypted at rest
 /// (Android Keystore / iOS Keychain via `flutter_secure_storage`).
 ///
-/// Callers must treat failures as non-fatal — the classic-site link is a
+/// Callers must treat failures as non-fatal — the SIGAA link is a
 /// secondary feature and must never break the primary login flow.
 class ClassicCredentialsStore {
   ClassicCredentialsStore({FlutterSecureStorage? storage})

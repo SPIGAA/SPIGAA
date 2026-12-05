@@ -1,4 +1,4 @@
-// Shared classic-site fixtures for tests: file access + an in-memory
+// Shared SIGAA fixtures for tests: file access + an in-memory
 // ClassicHtmlSource serving them (no network, no WebView).
 
 import 'dart:io';

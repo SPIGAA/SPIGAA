@@ -16,7 +16,7 @@ import 'subject_attendance_card.dart';
 
 /// App-wide attendance summary: every current class on one screen.
 ///
-/// Rows load progressively from the classic site, reusing the same
+/// Rows load progressively from SIGAA, reusing the same
 /// "Frequência" parser as the per-class tab. The screen stays lazy: [active]
 /// flips true only when the destination is selected, so opening the app does
 /// not start one class-page request per subject.

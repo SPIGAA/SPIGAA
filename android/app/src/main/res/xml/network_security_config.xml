@@ -3,7 +3,7 @@
   Every *.ifsc.edu.br host (sigaaws, sigaa, www) moved to a chain signed by
   GlobalSign Root R46 (intermediate "RNP ICPEdu GR46 OV TLS CA 2025"). Frozen
   older trust stores — Android <= 13 factory builds, this Android 10 emulator —
-  don't ship that root, so every HTTPS connection (dart:io AND the classic-site
+  don't ship that root, so every HTTPS connection (dart:io AND the SIGAA
   WebView) failed with CERTIFICATE_VERIFY_FAILED / "self signed certificate in
   certificate chain".
 

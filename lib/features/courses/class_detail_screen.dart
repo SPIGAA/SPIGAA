@@ -17,7 +17,7 @@ import 'quizzes_tab.dart';
 import 'tasks_tab.dart';
 import 'attendance_tab.dart';
 
-/// One class with the classic-site tabs: Principal, Participants, News,
+/// One class with the SIGAA tabs: Principal, Participants, News,
 /// Attendance, Tasks, and Quizzes. Attendance is read-only; quiz attempts are
 /// opened here but start and send only after explicit user confirmation.
 ///

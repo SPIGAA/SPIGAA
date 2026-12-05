@@ -1,4 +1,4 @@
-/// Models for classic-SIGAA quiz attempts (the AVA "Questionário" flow).
+/// Models for SIGAA quiz attempts (the AVA "Questionário" flow).
 ///
 /// Pure data (no Flutter imports). The answering page renders one or more
 /// questions; each question owns either option inputs (radio/checkbox/select)
