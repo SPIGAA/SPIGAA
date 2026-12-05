@@ -1,0 +1,367 @@
+name: Release Stable
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-stable-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.50.1
+
+jobs:
+  build-and-release:
+    name: Build and Release Stable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.2.0
+        with:
+          android: true
+          tool-cache: false
+          dotnet: true
+          haskell: true
+          swap-storage: true
+          large-packages: true
+
+      - name: Show free space
+        run: df -h /
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          swapon --show
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Limit Gradle memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' \
+            'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            'kotlin.daemon.jvmargs=-Xmx1536m' \
+            'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Configure Android signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is required."
+            exit 1
+          fi
+
+          for name in KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not configured."
+              exit 1
+            fi
+          done
+
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/release-key.jks"
+
+          if [ ! -s "$HOME/.android/release-key.jks" ]; then
+            echo "::error::Decoded release keystore is empty."
+            exit 1
+          fi
+
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=$HOME/.android/release-key.jks
+          EOF
+
+      - name: Provide Android SDK platform 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+              echo "android-37.0 not found in $SDK_ROOT/platforms"
+              ls "$SDK_ROOT/platforms"
+              exit 1
+            fi
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+
+      - name: Build Stable APKs (all ABIs)
+        env:
+          UPDATE_MANIFEST_URL: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
+        run: |
+          flutter build apk --release --split-per-abi --flavor stable \
+            --dart-define=UPDATE_MANIFEST_URL=https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json \
+            --build-name=${{ steps.version.outputs.version }} \
+            --build-number=${{ github.run_number }}
+
+      - name: Rename Stable APKs
+        run: |
+          cd build/app/outputs/flutter-apk
+          cp app-stable-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/spigaa-android-armeabi-v7a.apk"
+          cp app-stable-arm64-v8a-release.apk "$GITHUB_WORKSPACE/spigaa-android-arm64-v8a.apk"
+          cp app-stable-x86_64-release.apk "$GITHUB_WORKSPACE/spigaa-android-x86_64.apk"
+
+      - name: Verify release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is required."
+            exit 1
+          fi
+
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::ANDROID_CERT_SHA256 repository variable is required."
+            exit 1
+          fi
+
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::ANDROID_CERT_SHA256 must be a 64-character hexadecimal SHA-256 fingerprint."
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "::error::Android SDK build-tools were not found."
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner was not found under $SDK_ROOT/build-tools."
+            exit 1
+          fi
+
+          for APK in \
+            spigaa-android-armeabi-v7a.apk \
+            spigaa-android-arm64-v8a.apk \
+            spigaa-android-x86_64.apk
+          do
+            if [ ! -f "$APK" ]; then
+              echo "::error::Missing APK: $APK"
+              exit 1
+            fi
+
+            if ! CERTS="$("$APKSIGNER" verify --print-certs "$APK")"; then
+              echo "::error::apksigner failed to verify $APK."
+              exit 1
+            fi
+            echo "$CERTS"
+
+            if grep -q "CN=Android Debug" <<< "$CERTS"; then
+              echo "::error::$APK is signed with the Android debug key."
+              exit 1
+            fi
+
+            DIGESTS="$(
+              grep -E 'certificate SHA-256 digest:' <<< "$CERTS" \
+                | sed -E 's/.*certificate SHA-256 digest:[[:space:]]*//' \
+                | tr '[:upper:]' '[:lower:]' \
+                | tr -d ':' \
+                | sed -E 's/[[:space:]]+//g' \
+                | sed '/^$/d' \
+                | sort -u \
+                || true
+            )"
+
+            if [ -z "$DIGESTS" ]; then
+              echo "::error::Could not read a signing certificate SHA-256 from $APK."
+              exit 1
+            fi
+
+            while IFS= read -r ACTUAL; do
+              if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::Invalid signing certificate SHA-256 '$ACTUAL' in $APK."
+                exit 1
+              fi
+
+              if [ "$ACTUAL" != "$EXPECTED" ]; then
+                echo "::error::$APK certificate mismatch: expected $EXPECTED, got $ACTUAL"
+                exit 1
+              fi
+            done <<< "$DIGESTS"
+
+            echo "$APK is signed with the expected release certificate."
+          done
+
+      - name: Generate SHA-256 checksums
+        run: |
+          sha256sum \
+            spigaa-android-armeabi-v7a.apk \
+            spigaa-android-arm64-v8a.apk \
+            spigaa-android-x86_64.apk \
+          > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Extract APK versionCodes
+        id: apk_codes
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          
+          for APK in \
+            spigaa-android-armeabi-v7a.apk \
+            spigaa-android-arm64-v8a.apk \
+            spigaa-android-x86_64.apk
+          do
+            ABI="${APK#spigaa-android-}"
+            ABI="${ABI%.apk}"
+            VERSION_CODE=$("$AAPT" dump badging "$APK" | grep -oP "versionCode='\K[0-9]+")
+            echo "$ABI=$VERSION_CODE" >> $GITHUB_OUTPUT
+            echo "$APK versionCode: $VERSION_CODE"
+          done
+
+      - name: Get source commit
+        id: source_commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Generate Stable manifest
+        id: manifest
+        run: |
+          cat > update-android.json <<EOF
+          {
+            "schemaVersion": 1,
+            "applicationId": "com.SPIGAA.SPIGAA",
+            "versionName": "${{ steps.version.outputs.version }}",
+            "versionCode": ${{ steps.apk_codes.outputs.arm64-v8a }},
+            "minSdk": 24,
+            "apks": [
+              {
+                "abi": "armeabi-v7a",
+                "name": "spigaa-android-armeabi-v7a.apk",
+                "url": "https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/spigaa-android-armeabi-v7a.apk",
+                "size": $(stat -c%s spigaa-android-armeabi-v7a.apk),
+                "sha256": "$(grep spigaa-android-armeabi-v7a.apk SHA256SUMS.txt | cut -d' ' -f1)",
+                "versionCode": ${{ steps.apk_codes.outputs['armeabi-v7a'] }}
+              },
+              {
+                "abi": "arm64-v8a",
+                "name": "spigaa-android-arm64-v8a.apk",
+                "url": "https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/spigaa-android-arm64-v8a.apk",
+                "size": $(stat -c%s spigaa-android-arm64-v8a.apk),
+                "sha256": "$(grep spigaa-android-arm64-v8a.apk SHA256SUMS.txt | cut -d' ' -f1)",
+                "versionCode": ${{ steps.apk_codes.outputs['arm64-v8a'] }}
+              },
+              {
+                "abi": "x86_64",
+                "name": "spigaa-android-x86_64.apk",
+                "url": "https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/spigaa-android-x86_64.apk",
+                "size": $(stat -c%s spigaa-android-x86_64.apk),
+                "sha256": "$(grep spigaa-android-x86_64.apk SHA256SUMS.txt | cut -d' ' -f1)",
+                "versionCode": ${{ steps.apk_codes.outputs.x86_64 }}
+              }
+            ],
+            "releaseUrl": "https://github.com/SPIGAA/SPIGAA/releases/tag/${{ steps.version.outputs.tag }}",
+            "notes": "Stable release ${{ steps.version.outputs.version }}"
+          }
+          EOF
+          cat update-android.json
+
+      - name: Validate manifest
+        run: |
+          python3 -c "
+          import json, sys
+          with open('update-android.json') as f:
+              data = json.load(f)
+          # Validate required fields
+          assert data['schemaVersion'] == 1
+          assert data['applicationId'] == 'com.SPIGAA.SPIGAA'
+          assert data['versionName'] == '${{ steps.version.outputs.version }}'
+          assert isinstance(data['versionCode'], int) and data['versionCode'] > 0
+          assert data['minSdk'] >= 24
+          assert len(data['apks']) == 3
+          for apk in data['apks']:
+              assert apk['abi'] in ['armeabi-v7a', 'arm64-v8a', 'x86_64']
+              assert apk['name'].endswith('.apk')
+              assert apk['url'].startswith('https://github.com/SPIGAA/SPIGAA/releases/download/')
+              assert isinstance(apk['size'], int) and apk['size'] > 0
+              assert len(apk['sha256']) == 64
+              assert isinstance(apk['versionCode'], int) and apk['versionCode'] > 0
+          assert data['releaseUrl'].startswith('https://github.com/SPIGAA/SPIGAA/releases/tag/')
+          print('Manifest validation passed')
+          "
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: SPIGAA ${{ steps.version.outputs.version }}
+          body: |
+            Stable release ${{ steps.version.outputs.version }}
+            
+            ## Downloads
+            - [armeabi-v7a](https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/spigaa-android-armeabi-v7a.apk) (SHA256: $(grep armeabi-v7a SHA256SUMS.txt | cut -d' ' -f1))
+            - [arm64-v8a](https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/spigaa-android-arm64-v8a.apk) (SHA256: $(grep arm64-v8a SHA256SUMS.txt | cut -d' ' -f1))
+            - [x86_64](https://github.com/SPIGAA/SPIGAA/releases/download/${{ steps.version.outputs.tag }}/spigaa-android-x86_64.apk) (SHA256: $(grep x86_64 SHA256SUMS.txt | cut -d' ' -f1))
+            
+            ## Checksums
+            \`\`\`
+            $(cat SHA256SUMS.txt)
+            \`\`\`
+            
+            Source commit: ${{ steps.source_commit.outputs.sha }}
+          draft: false
+          prerelease: false
+          files: |
+            spigaa-android-armeabi-v7a.apk
+            spigaa-android-arm64-v8a.apk
+            spigaa-android-x86_64.apk
+            SHA256SUMS.txt
+            update-android.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

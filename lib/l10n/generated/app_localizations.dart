@@ -1412,6 +1412,192 @@ abstract class AppLocalizations {
   /// In pt, this message translates to:
   /// **'Atualizado'**
   String get widgetUpdatedPrefix;
+
+  /// No description provided for @updateTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizações'**
+  String get updateTitle;
+
+  /// No description provided for @updateCurrentVersion.
+  ///
+  /// In pt, this message translates to:
+  /// **'Versão atual: {version} ({build})'**
+  String updateCurrentVersion(String version, int build);
+
+  /// No description provided for @updateCurrentVersionUnknown.
+  ///
+  /// In pt, this message translates to:
+  /// **'Versão atual indisponível'**
+  String get updateCurrentVersionUnknown;
+
+  /// No description provided for @updateCheckButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Verificar atualizações'**
+  String get updateCheckButton;
+
+  /// No description provided for @updateChecking.
+  ///
+  /// In pt, this message translates to:
+  /// **'Verificando atualizações…'**
+  String get updateChecking;
+
+  /// No description provided for @updateUpToDate.
+  ///
+  /// In pt, this message translates to:
+  /// **'O SPIGAA está atualizado.'**
+  String get updateUpToDate;
+
+  /// No description provided for @updateAvailableVersion.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualização disponível: {version}'**
+  String updateAvailableVersion(String version);
+
+  /// No description provided for @updateAvailableTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualização disponível'**
+  String get updateAvailableTitle;
+
+  /// No description provided for @updateAvailableBody.
+  ///
+  /// In pt, this message translates to:
+  /// **'A versão {version} (build {build}) está disponível.'**
+  String updateAvailableBody(String version, int build);
+
+  /// No description provided for @updateDownloadSize.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tamanho do download: {size}'**
+  String updateDownloadSize(String size);
+
+  /// No description provided for @updateReleaseNotes.
+  ///
+  /// In pt, this message translates to:
+  /// **'Novidades'**
+  String get updateReleaseNotes;
+
+  /// No description provided for @updateDownloadButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Baixar e instalar'**
+  String get updateDownloadButton;
+
+  /// No description provided for @updateDownloading.
+  ///
+  /// In pt, this message translates to:
+  /// **'Baixando atualização…'**
+  String get updateDownloading;
+
+  /// No description provided for @updateDownloadProgress.
+  ///
+  /// In pt, this message translates to:
+  /// **'Baixando: {percent}%'**
+  String updateDownloadProgress(int percent);
+
+  /// No description provided for @updateInstallButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Instalar'**
+  String get updateInstallButton;
+
+  /// No description provided for @updateInstallReady.
+  ///
+  /// In pt, this message translates to:
+  /// **'Download concluído. Pronto para instalar.'**
+  String get updateInstallReady;
+
+  /// No description provided for @updateInstalling.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abrindo o instalador do Android…'**
+  String get updateInstalling;
+
+  /// No description provided for @updateLater.
+  ///
+  /// In pt, this message translates to:
+  /// **'Depois'**
+  String get updateLater;
+
+  /// No description provided for @updateSkipVersion.
+  ///
+  /// In pt, this message translates to:
+  /// **'Pular esta versão'**
+  String get updateSkipVersion;
+
+  /// No description provided for @updateReviewButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ver atualização'**
+  String get updateReviewButton;
+
+  /// No description provided for @updateOpenSettings.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abrir configurações'**
+  String get updateOpenSettings;
+
+  /// No description provided for @updatePermissionRequired.
+  ///
+  /// In pt, this message translates to:
+  /// **'Permita a instalação de apps desta fonte para continuar.'**
+  String get updatePermissionRequired;
+
+  /// No description provided for @updatePermissionDenied.
+  ///
+  /// In pt, this message translates to:
+  /// **'A permissão não foi concedida. Permita a instalação de apps desta fonte e tente novamente.'**
+  String get updatePermissionDenied;
+
+  /// No description provided for @updatePermissionSettingsFailed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível abrir as configurações do Android. Permita instalações para este app nas configurações do sistema e tente novamente.'**
+  String get updatePermissionSettingsFailed;
+
+  /// No description provided for @updateErrorNetwork.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível verificar atualizações. Verifique sua conexão.'**
+  String get updateErrorNetwork;
+
+  /// No description provided for @updateErrorInvalid.
+  ///
+  /// In pt, this message translates to:
+  /// **'O manifesto de atualização é inválido.'**
+  String get updateErrorInvalid;
+
+  /// No description provided for @updateErrorChecksum.
+  ///
+  /// In pt, this message translates to:
+  /// **'O download falhou na verificação de integridade.'**
+  String get updateErrorChecksum;
+
+  /// No description provided for @updateErrorStorage.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível salvar a atualização.'**
+  String get updateErrorStorage;
+
+  /// No description provided for @updateErrorInstall.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível iniciar a instalação.'**
+  String get updateErrorInstall;
+
+  /// No description provided for @updateErrorGeneric.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível verificar atualizações.'**
+  String get updateErrorGeneric;
+
+  /// No description provided for @updateInstallNowButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Instalar agora'**
+  String get updateInstallNowButton;
 }
 
 class _AppLocalizationsDelegate

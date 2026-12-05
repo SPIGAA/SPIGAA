@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ApkInstaller.register(flutterEngine, this)
         navigationChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             NAVIGATION_CHANNEL,

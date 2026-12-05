@@ -760,4 +760,112 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get widgetUpdatedPrefix => 'Atualizado';
+
+  @override
+  String get updateTitle => 'Atualizações';
+
+  @override
+  String updateCurrentVersion(String version, int build) {
+    return 'Versão atual: $version ($build)';
+  }
+
+  @override
+  String get updateCurrentVersionUnknown => 'Versão atual indisponível';
+
+  @override
+  String get updateCheckButton => 'Verificar atualizações';
+
+  @override
+  String get updateChecking => 'Verificando atualizações…';
+
+  @override
+  String get updateUpToDate => 'O SPIGAA está atualizado.';
+
+  @override
+  String updateAvailableVersion(String version) {
+    return 'Atualização disponível: $version';
+  }
+
+  @override
+  String get updateAvailableTitle => 'Atualização disponível';
+
+  @override
+  String updateAvailableBody(String version, int build) {
+    return 'A versão $version (build $build) está disponível.';
+  }
+
+  @override
+  String updateDownloadSize(String size) {
+    return 'Tamanho do download: $size';
+  }
+
+  @override
+  String get updateReleaseNotes => 'Novidades';
+
+  @override
+  String get updateDownloadButton => 'Baixar e instalar';
+
+  @override
+  String get updateDownloading => 'Baixando atualização…';
+
+  @override
+  String updateDownloadProgress(int percent) {
+    return 'Baixando: $percent%';
+  }
+
+  @override
+  String get updateInstallButton => 'Instalar';
+
+  @override
+  String get updateInstallReady => 'Download concluído. Pronto para instalar.';
+
+  @override
+  String get updateInstalling => 'Abrindo o instalador do Android…';
+
+  @override
+  String get updateLater => 'Depois';
+
+  @override
+  String get updateSkipVersion => 'Pular esta versão';
+
+  @override
+  String get updateReviewButton => 'Ver atualização';
+
+  @override
+  String get updateOpenSettings => 'Abrir configurações';
+
+  @override
+  String get updatePermissionRequired =>
+      'Permita a instalação de apps desta fonte para continuar.';
+
+  @override
+  String get updatePermissionDenied =>
+      'A permissão não foi concedida. Permita a instalação de apps desta fonte e tente novamente.';
+
+  @override
+  String get updatePermissionSettingsFailed =>
+      'Não foi possível abrir as configurações do Android. Permita instalações para este app nas configurações do sistema e tente novamente.';
+
+  @override
+  String get updateErrorNetwork =>
+      'Não foi possível verificar atualizações. Verifique sua conexão.';
+
+  @override
+  String get updateErrorInvalid => 'O manifesto de atualização é inválido.';
+
+  @override
+  String get updateErrorChecksum =>
+      'O download falhou na verificação de integridade.';
+
+  @override
+  String get updateErrorStorage => 'Não foi possível salvar a atualização.';
+
+  @override
+  String get updateErrorInstall => 'Não foi possível iniciar a instalação.';
+
+  @override
+  String get updateErrorGeneric => 'Não foi possível verificar atualizações.';
+
+  @override
+  String get updateInstallNowButton => 'Instalar agora';
 }
