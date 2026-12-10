@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_all/webview_all.dart';
 
+import 'package:student_portal/features/classic/classic_data_host.dart';
+import 'package:student_portal/features/grades/grades_screen.dart';
 import 'package:student_portal/features/home/home_shell.dart';
+import 'package:student_portal/features/schedule/schedule_screen.dart';
 import 'package:student_portal/app/navigation.dart';
 import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/widgets/user_avatar.dart';
@@ -73,10 +76,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Vincule o SIGAA para ver suas turmas.'),
-      findsOneWidget,
-    );
+    expect(find.text('Vincule o SIGAA para ver suas turmas.'), findsOneWidget);
   });
 
   testWidgets('an external schedule request selects the Schedule destination', (
@@ -164,6 +164,79 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(UserAvatar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('navigation chrome matches each width', (tester) async {
+    final state = AppState();
+    await pumpLocalized(tester, HomeShell(state: state));
+
+    // Phone: floating bottom bar only.
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byKey(const ValueKey('home-content')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Tablet/desktop: rail only, labels next to icons.
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    final rail800 = tester.widget<NavigationRail>(find.byType(NavigationRail));
+    expect(rail800.extended, isFalse);
+    expect(rail800.labelType, NavigationRailLabelType.all);
+    expect(find.byKey(const ValueKey('home-content')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Large desktop: extended rail.
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    final rail1440 = tester.widget<NavigationRail>(find.byType(NavigationRail));
+    expect(rail1440.extended, isTrue);
+    expect(find.byKey(const ValueKey('home-content')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('crossing the breakpoint keeps content and host state', (
+    tester,
+  ) async {
+    final state = AppState();
+    await pumpLocalized(tester, HomeShell(state: state));
+
+    // Plain (unlinked) AppState: the hidden host still builds a State, but no
+    // WebView/platform view is created.
+    // Non-selected IndexedStack children are offstage, so the finders must
+    // include offstage widgets to reach their State objects.
+    final scheduleFinder = find.byType(ScheduleScreen, skipOffstage: false);
+    final gradesFinder = find.byType(GradesScreen, skipOffstage: false);
+    final hostFinder = find.byType(ClassicDataHost, skipOffstage: false);
+    final indexedStackFinder = find.byType(IndexedStack, skipOffstage: false);
+
+    final scheduleBefore = tester.state(scheduleFinder);
+    final gradesBefore = tester.state(gradesFinder);
+    final hostBefore = tester.state(hostFinder);
+    final indexedStackBefore = tester.element(indexedStackFinder);
+
+    // Phone → desktop: the rail is inserted around the same content element.
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+
+    expect(tester.state(scheduleFinder), same(scheduleBefore));
+    expect(tester.state(gradesFinder), same(gradesBefore));
+    expect(tester.state(hostFinder), same(hostBefore));
+    expect(tester.element(indexedStackFinder), same(indexedStackBefore));
+    expect(tester.takeException(), isNull);
+
+    // Desktop → phone: removing the rail must not recreate the subtree.
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+
+    expect(tester.state(scheduleFinder), same(scheduleBefore));
+    expect(tester.state(gradesFinder), same(gradesBefore));
+    expect(tester.state(hostFinder), same(hostBefore));
+    expect(tester.element(indexedStackFinder), same(indexedStackBefore));
     expect(tester.takeException(), isNull);
   });
 }
