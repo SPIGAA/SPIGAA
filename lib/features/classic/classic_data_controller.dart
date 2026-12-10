@@ -92,6 +92,46 @@ class ClassicDataController extends ChangeNotifier
   final _cache = <String, _Entry>{};
   Future<void> _requestsBusy = Future<void>.value();
 
+  /// Returns a fresh, non-JSF cached response for [path], or null if the entry
+  /// is expired, contains JSF ViewState, or is missing. Evicts JSF and
+  /// expired entries on access. For testing use only.
+  @visibleForTesting
+  String? cachedResponseFor(String path, DateTime now) {
+    final entry = _cache[path];
+    if (entry == null) return null;
+    if (now.difference(entry.at) >= _ttl) {
+      _cache.remove(path);
+      return null;
+    }
+    if (containsJsfViewState(entry.html)) {
+      _cache.remove(path);
+      appLog(
+        'classicData: GET ${redactLogPath(path)} evicted JSF ViewState entry',
+      );
+      return null;
+    }
+    appLog(
+      'classicData: GET ${redactLogPath(path)} cache hit '
+      '(${entry.html.length} chars)',
+    );
+    return entry.html;
+  }
+
+  /// Seeds the cache with a synthetic entry at a specific timestamp.
+  /// For testing use only.
+  @visibleForTesting
+  void seedCacheForTest(String path, String html, DateTime at) {
+    _cache[path] = _Entry(html, at);
+  }
+
+  /// Whether the cache holds any entry for [path] (regardless of freshness or
+  /// JSF content). For testing use only.
+  @visibleForTesting
+  bool hasCachedEntry(String path) => _cache.containsKey(path);
+
+  /// Whether [html] is eligible for caching: it must NOT contain JSF ViewState.
+  static bool isCacheableHtml(String html) => !containsJsfViewState(html);
+
   WebViewController? get webViewController => _controller;
   bool get attached => _controller != null;
   bool get ready => status == ClassicDataStatus.ready;
@@ -379,14 +419,10 @@ class ClassicDataController extends ChangeNotifier
 
   @override
   Future<String> get(String path) async {
-    final cached = _cache[path];
     final now = DateTime.now();
-    if (cached != null && now.difference(cached.at) < _ttl) {
-      appLog(
-        'classicData: GET ${redactLogPath(path)} cache hit '
-        '(${cached.html.length} chars)',
-      );
-      return cached.html;
+    final cached = cachedResponseFor(path, now);
+    if (cached != null) {
+      return cached;
     }
 
     final safePath = redactLogPath(path);
@@ -396,7 +432,11 @@ class ClassicDataController extends ChangeNotifier
       '.then(function(r){ return r.text(); })',
       label: 'GET $safePath',
     );
-    _cache[path] = _Entry(html, DateTime.now());
+    if (isCacheableHtml(html)) {
+      _cache[path] = _Entry(html, DateTime.now());
+    } else {
+      appLog('classicData: GET $safePath not cached (contains JSF ViewState)');
+    }
     return html;
   }
 

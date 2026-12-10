@@ -525,11 +525,22 @@ class ClassicApi {
   /// "Principal": lessons, toggling a paginated page to the list view so
   /// every lesson shows.
   Future<List<LessonPlanEntry>> lessons(Document course) async {
-    var page = await _submenu(course, 'Principal');
+    final expectedCourseCode = _courseCodeFromHeader(
+      courseCodeLine(course) ?? '',
+    );
+    var page = await _submenu(
+      course,
+      'Principal',
+      expectedCourseCode: expectedCourseCode,
+    );
     if (lessonViewType(page) == 'paged') {
       final toggle = lessonListToggle(page, origin);
       if (toggle != null) {
-        page = await _post(toggle, validateCourseSection: true);
+        page = await _post(
+          toggle,
+          validateCourseSection: true,
+          expectedCourseCode: expectedCourseCode,
+        );
       }
     }
     return parseLessons(page, origin);
@@ -537,7 +548,17 @@ class ClassicApi {
 
   /// "Participantes": teachers and classmates.
   Future<ParticipantsPage> participants(Document course) async {
-    return parseParticipants(await _submenu(course, 'Participantes'), origin);
+    final expectedCourseCode = _courseCodeFromHeader(
+      courseCodeLine(course) ?? '',
+    );
+    return parseParticipants(
+      await _submenu(
+        course,
+        'Participantes',
+        expectedCourseCode: expectedCourseCode,
+      ),
+      origin,
+    );
   }
 
   /// "Frequência": class absence totals and per-day attendance records.
@@ -545,7 +566,16 @@ class ClassicApi {
   /// format failure and is rendered as unavailable by the UI.
   Future<AbsenceList?> absences(Document course) async {
     try {
-      return parseAbsences(await _submenu(course, 'Frequência'));
+      final expectedCourseCode = _courseCodeFromHeader(
+        courseCodeLine(course) ?? '',
+      );
+      return parseAbsences(
+        await _submenu(
+          course,
+          'Frequência',
+          expectedCourseCode: expectedCourseCode,
+        ),
+      );
     } on ClassicSubmenuAbsentException {
       return null;
     }
@@ -611,14 +641,34 @@ class ClassicApi {
 
   /// "Notícias": class news rows (each carries its opener form).
   Future<List<CourseNews>> courseNews(Document course) async {
-    return parseCourseNews(await _submenu(course, 'Notícias'), origin);
+    final expectedCourseCode = _courseCodeFromHeader(
+      courseCodeLine(course) ?? '',
+    );
+    return parseCourseNews(
+      await _submenu(
+        course,
+        'Notícias',
+        expectedCourseCode: expectedCourseCode,
+      ),
+      origin,
+    );
   }
 
   /// "Tarefas": the assignment list. A courseSection whose menu has no such
   /// section is empty; delivery happens only through [submitTask].
   Future<List<Task>> tasks(Document course) async {
     try {
-      return parseTasks(await _submenu(course, 'Tarefas'), origin);
+      final expectedCourseCode = _courseCodeFromHeader(
+        courseCodeLine(course) ?? '',
+      );
+      return parseTasks(
+        await _submenu(
+          course,
+          'Tarefas',
+          expectedCourseCode: expectedCourseCode,
+        ),
+        origin,
+      );
     } on ClassicSubmenuAbsentException {
       return const [];
     }
@@ -685,7 +735,17 @@ class ClassicApi {
   /// are separate, explicitly user-confirmed calls below.
   Future<List<Quiz>> quizzes(Document course) async {
     try {
-      return parseQuizzes(await _submenu(course, 'Questionários'), origin);
+      final expectedCourseCode = _courseCodeFromHeader(
+        courseCodeLine(course) ?? '',
+      );
+      return parseQuizzes(
+        await _submenu(
+          course,
+          'Questionários',
+          expectedCourseCode: expectedCourseCode,
+        ),
+        origin,
+      );
     } on ClassicSubmenuAbsentException {
       return const [];
     }
@@ -827,10 +887,15 @@ class ClassicApi {
     return html;
   }
 
-  Future<Document> _submenu(Document course, String label) async {
+  Future<Document> _submenu(
+    Document course,
+    String label, {
+    String? expectedCourseCode,
+  }) async {
     return _post(
       parseSubmenu(course, label, origin),
       validateCourseSection: true,
+      expectedCourseCode: expectedCourseCode,
     );
   }
 
@@ -929,7 +994,7 @@ class ClassicApi {
   /// the target from a fresh listing. This provides a fresh ViewState for retries
   /// (transient/jsfState failures), matching the wrong-course recovery behavior.
   /// Returns the refreshed target if found, or null if the subject is missing
-  /// from the fresh listing (in which case the caller should use the original target).
+  /// from the fresh listing.
   Future<_GradeTarget?> _refreshedTarget(_GradeTarget target) async {
     appLog('SIGAA grades: refreshing target for ${target.courseSectionId}');
     source.invalidateCache(coursesPath);
@@ -939,7 +1004,7 @@ class ClassicApi {
         .firstOrNull;
     if (freshTarget == null) {
       appLog(
-        'SIGAA grades: section ${target.courseSectionId} not found in fresh listing; using previous target',
+        'SIGAA grades: section ${target.courseSectionId} not found in fresh listing',
       );
       return null;
     }
@@ -973,8 +1038,14 @@ class ClassicApi {
       return (report: report, courseHeader: courseHeader);
     } on ClassicWrongCourseException {
       if (!retryWrongCourse) rethrow;
-      appLog('SIGAA grades: class mismatch; retrying once with same target');
-      return _gradeReportForTarget(target, retryWrongCourse: false);
+      appLog(
+        'SIGAA grades: class mismatch; invalidating cache and retrying once',
+      );
+      final freshTarget = await _refreshedTarget(target);
+      if (freshTarget == null) {
+        rethrow;
+      }
+      return _gradeReportForTarget(freshTarget, retryWrongCourse: false);
     }
   }
 
