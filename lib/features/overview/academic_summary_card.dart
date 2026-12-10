@@ -19,65 +19,59 @@ class AcademicSummaryCard extends StatefulWidget {
 }
 
 class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
-
-  AcademicSummary? _summary;
-  Object? _error;
-  bool _loading = false;
+  late bool _lastLinked = widget.state.classicLinked;
 
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    _load();
+    widget.state.classicContent.addListener(_onContentChanged);
+    // Deferred: starting a fresh fetch notifies the shared controller, which
+    // may otherwise rebuild an already-mounted sibling card mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.state.classicLinked) {
+        widget.state.classicContent.ensureAcademicSummary();
+      }
+    });
   }
 
   @override
   void dispose() {
     widget.state.removeListener(_onStateChanged);
+    widget.state.classicContent.removeListener(_onContentChanged);
     super.dispose();
   }
 
+  /// Reloads through the controller after link/session transitions. `ensure`
+  /// is idempotent, so an already loaded or in-flight slot is untouched —
+  /// important because the 1024px Overview layout recreates this card.
   void _onStateChanged() {
-    if (widget.state.classicLinked &&
-        widget.state.classicData.status == ClassicDataStatus.needsRelink) {
-      if (_error is! ClassicNeedsRelinkException || _loading) {
-        setState(() {
-          _error = const ClassicNeedsRelinkException();
-          _loading = false;
-        });
-      }
-      return;
-    }
-
-    if (widget.state.classicLinked &&
-        _summary == null &&
-        !_loading &&
-        (_error == null || _error is ClassicNeedsRelinkException)) {
-      _load();
-    }
+    if (!mounted) return;
+    final linked = widget.state.classicLinked;
+    final linkedChanged = linked != _lastLinked;
+    _lastLinked = linked;
+    if (linkedChanged || linked) setState(() {});
+    if (linked) widget.state.classicContent.ensureAcademicSummary();
   }
 
-  Future<void> _load() async {
-    if (!widget.state.classicLinked) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final summary = await _api.academicSummary();
-      if (!mounted) return;
-      setState(() {
-        _summary = summary;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error;
-        _loading = false;
-      });
+  void _onContentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _refresh() {
+    if (!widget.state.classicLinked) return Future<void>.value();
+    return widget.state.classicContent.refreshAcademicSummary();
+  }
+
+  /// A session that the transport already reports as needing a re-link wins
+  /// over stale controller data, matching the previous card behaviour.
+  Object? _error() {
+    final controller = widget.state.classicContent;
+    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+      return const ClassicNeedsRelinkException();
     }
+    return controller.academicSummaryError;
   }
 
   @override
@@ -86,6 +80,8 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
 
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final error = _error();
+    final summary = widget.state.classicContent.academicSummary;
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -99,11 +95,15 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
               ),
             ),
             const SizedBox(height: 12),
-            if (_error case final error?)
-              _ErrorContent(error: error, onRetry: _load, state: widget.state)
-            else if (_summary case final summary?)
+            if (error != null)
+              _ErrorContent(
+                error: error,
+                onRetry: _refresh,
+                state: widget.state,
+              )
+            else if (summary != null)
               _SummaryContent(summary: summary)
-            else if (_loading)
+            else if (widget.state.classicContent.academicSummaryLoading)
               const Center(
                 child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),

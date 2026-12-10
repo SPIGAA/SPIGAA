@@ -3,8 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
 import '../../domain/activity_ordering.dart';
-import '../../data/logging.dart';
-import '../../models.dart';
 import '../../state/app_state.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
@@ -30,72 +28,58 @@ class ActivitiesCard extends StatefulWidget {
 class _ActivitiesCardState extends State<ActivitiesCard> {
   static const int _previewCount = 3;
 
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
-
-  List<Activity>? _items;
-  Object? _error;
-  bool _loading = false;
+  late bool _lastLinked = widget.state.classicLinked;
 
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    _load();
+    widget.state.classicContent.addListener(_onContentChanged);
+    // Deferred: starting a fresh fetch notifies the shared controller, which
+    // may otherwise rebuild an already-mounted sibling card mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.state.classicLinked) {
+        widget.state.classicContent.ensureActivities();
+      }
+    });
   }
 
   @override
   void dispose() {
     widget.state.removeListener(_onStateChanged);
+    widget.state.classicContent.removeListener(_onContentChanged);
     super.dispose();
   }
 
-  /// Loads once the site is linked (and retries after link/warm-up changes).
+  /// Reloads through the controller after link/session transitions. `ensure`
+  /// is idempotent, so an already loaded or in-flight slot is untouched.
   void _onStateChanged() {
-    if (widget.state.classicLinked &&
-        widget.state.classicData.status == ClassicDataStatus.needsRelink) {
-      if (_error is! ClassicNeedsRelinkException || _loading) {
-        setState(() {
-          _error = const ClassicNeedsRelinkException();
-          _loading = false;
-        });
-      }
-      return;
-    }
-
-    if (widget.state.classicLinked &&
-        _items == null &&
-        !_loading &&
-        (_error == null || _error is ClassicNeedsRelinkException)) {
-      _load();
-    }
+    if (!mounted) return;
+    final linked = widget.state.classicLinked;
+    final linkedChanged = linked != _lastLinked;
+    _lastLinked = linked;
+    if (linkedChanged || linked) setState(() {});
+    if (linked) widget.state.classicContent.ensureActivities();
   }
 
-  Future<void> _load() async {
-    if (!widget.state.classicLinked) return;
-    appLog(
-      'activities card load started '
-      '(classicData=${widget.state.classicData.status.name})',
-    );
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final items = await _api.activities();
-      if (!mounted) return;
-      setState(() {
-        _items = items;
-        _loading = false;
-      });
-      appLog('activities card load completed (${items.length} items)');
-    } catch (e) {
-      appLog('activities card load failed (${e.runtimeType})');
-      if (!mounted) return;
-      setState(() {
-        _error = e;
-        _loading = false;
-      });
+  void _onContentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _refresh() {
+    if (!widget.state.classicLinked) return Future<void>.value();
+    return widget.state.classicContent.refreshActivities();
+  }
+
+  /// A session that the transport already reports as needing a re-link wins
+  /// over stale controller data, matching the previous card behaviour.
+  Object? _error() {
+    final controller = widget.state.classicContent;
+    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+      return const ClassicNeedsRelinkException();
     }
+    return controller.activitiesError;
   }
 
   @override
@@ -104,6 +88,7 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
 
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final items = widget.state.classicContent.activities;
 
     return Card(
       child: Padding(
@@ -121,7 +106,7 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                     ),
                   ),
                 ),
-                if (_items != null && _items!.isNotEmpty)
+                if (items != null && items.isNotEmpty)
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,
@@ -141,7 +126,7 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
   }
 
   List<Widget> _content(AppLocalizations l10n) {
-    final error = _error;
+    final error = _error();
     if (error != null) {
       final relink = classicNeedsRelink(error);
       return [
@@ -159,14 +144,14 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                       builder: (_) => ClassicLinkScreen(state: widget.state),
                     ),
                   )
-                : _load,
+                : _refresh,
             child: Text(relink ? l10n.classicLinkButton : l10n.retryButton),
           ),
         ),
       ];
     }
 
-    final items = _items;
+    final items = widget.state.classicContent.activities;
     if (items == null) {
       return const [
         Padding(
