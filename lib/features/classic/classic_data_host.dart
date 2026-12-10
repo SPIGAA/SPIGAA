@@ -66,6 +66,8 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
   /// A session-death signal from the hidden portal WebView or one of its
   /// same-origin fetches starts the saved-credential flow once per expiry.
   void _maybeAutoRelink() {
+    // Fixture-backed tests never have a real WebView session to restore.
+    if (widget.state.classicSourceOverride != null) return;
     final classicData = widget.state.classicData;
     if (!widget.state.classicLinked ||
         classicData.status != ClassicDataStatus.needsRelink ||
@@ -165,6 +167,10 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
 
   void _maybeAttach() {
     if (!widget.state.classicLinked) return;
+    // Tests inject a fixture-backed source instead of the live WebView; there
+    // is nothing to attach in that case (and platforms without the WebView
+    // plugin must not be asked to create one).
+    if (widget.state.classicSourceOverride != null) return;
     final controller = widget.state.classicData;
     if (!controller.attached) {
       // Fire and forget: screens awaiting date block inside ClassicApi until
