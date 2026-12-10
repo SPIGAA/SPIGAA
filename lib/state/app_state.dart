@@ -10,6 +10,7 @@ import '../app/theme.dart';
 import '../models.dart';
 import '../data/classic/classic.dart';
 import '../data/services.dart';
+import '../features/classic/classic_content_controller.dart';
 import '../features/classic/classic_data_controller.dart';
 import '../features/launcher/today_widget.dart';
 import '../features/launcher/today_widget_background.dart';
@@ -34,10 +35,14 @@ class AppState extends ChangeNotifier {
     ClassicCredentialsStore? classicCredentials,
     UpdateController? updateController,
     this.classicSourceOverride,
+    ClassicContentController? classicContentOverride,
   }) : _client = client ?? http.Client(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
        updateController = updateController ?? UpdateController() {
     _auth = auth ?? AuthService(client: _client);
+    classicContent =
+        classicContentOverride ??
+        ClassicContentController(source: classicSource);
     classicData.addListener(classicDataStateChanged);
     this.updateController.addListener(notifyListeners);
   }
@@ -82,11 +87,52 @@ class AppState extends ChangeNotifier {
   /// override supplied at construction (tests).
   ClassicHtmlSource get classicSource => classicSourceOverride ?? classicData;
 
+  /// App-owned cache for the SIGAA data behind the home cards and Courses /
+  /// Attendance. It survives widget rebuilds and is cleared by a (re)link,
+  /// session recovery, or logout.
+  late final ClassicContentController classicContent;
+
+  /// Last observed [ClassicDataStatus], so a notification storm (the WebView
+  /// emits several updates around warm-up) is only acted on at transitions.
+  ClassicDataStatus _lastClassicDataStatus = ClassicDataStatus.idle;
+
+  /// Whether the session was observed as expired since its last successful
+  /// portal page. Automatic re-authentication goes
+  /// `needsRelink -> warming -> ready`, so waiting for a direct
+  /// `needsRelink -> ready` transition would miss the recovery entirely.
+  bool _needsRelinkSeen = false;
+
   /// Forwards WebView state changes (warming → ready → needsRelink) to the
   /// widget tree, so screens can retry or offer a re-link.
   void classicDataStateChanged() {
+    final previous = _lastClassicDataStatus;
+    final current = classicData.status;
+    _lastClassicDataStatus = current;
+
+    if (current == ClassicDataStatus.needsRelink &&
+        previous != ClassicDataStatus.needsRelink) {
+      _needsRelinkSeen = true;
+    }
+
+    if (current == ClassicDataStatus.ready && previous != current) {
+      if (_needsRelinkSeen) {
+        // Session recovery: whatever was loaded belongs to the dead session.
+        // Invalidate both caches so stale completions can never write and the
+        // consumers refetch. Grades stay visible until the reload replaces
+        // them, avoiding a flash on screen.
+        _needsRelinkSeen = false;
+        classicContent.invalidateAll();
+        _invalidateGrades();
+      }
+      // Normal initial warm-up (e.g. warming → ready) or a recovered session.
+      // `ensureGradesLoaded` no-ops when unlinked, not ready, already loaded,
+      // or a load is in flight.
+      if (classicLinked) unawaited(ensureGradesLoaded());
+    }
+
+    // Notify after invalidation. Screens listen to AppState for link/session
+    // transitions and call their controllers' idempotent ensure methods.
     notifyListeners();
-    if (classicLinked && classicData.ready) unawaited(refreshGrades());
   }
 
   AppStatus status = AppStatus.loggedOut;
@@ -127,7 +173,24 @@ class AppState extends ChangeNotifier {
   GradesLoadProgress? gradesProgress;
 
   Object? gradesError;
+
+  /// Whether the current [grades] list came from a successful load (including
+  /// an empty result). Used to dedupe warm-up notifications.
+  bool _gradesLoaded = false;
+
+  /// Generation token for the current grades operation. Every new logical
+  /// operation (forced refresh or a fresh ensure) bumps it; a completion whose
+  /// token no longer matches must not write anything.
   int _gradesRequest = 0;
+
+  /// Session/invalidation epoch. Bumped on logout, relink, and invalidation so
+  /// even a request that later reuses the same generation token (impossible
+  /// today, but cheap insurance) cannot write into a different session.
+  int _gradesEpoch = 0;
+
+  /// The in-flight grades operation, if any, so [ensureGradesLoaded] joins the
+  /// SAME future instead of starting a duplicate flow.
+  Future<void>? _gradesInFlight;
 
   Enrollment? get enrollment => enrollments.isEmpty ? null : enrollments.first;
   int? get studentId => enrollment?.studentId;
@@ -288,10 +351,22 @@ class AppState extends ChangeNotifier {
   Future<void> markClassicLinked({String? photoUrl, bool rewarm = true}) async {
     classicLinked = true;
     classicPhotoUrl = photoUrl;
-    // Clears any stale cache and re-warms an already-attached WebView (a
-    // no-op before the first attach, which warms by itself).
-    if (rewarm) classicData.rewarm();
+    // A user-visible (re)link may point at a different account. The cached
+    // cards and grades are invalid, and the old grade rows are cleared because
+    // showing another session's data would be misleading. Automatic recovery
+    // (`rewarm: false`) already invalidated both caches on the
+    // needsRelink -> ready transition, so it must not invalidate a second time
+    // or the just-refreshed data would be discarded and fetched again.
+    if (rewarm) {
+      _needsRelinkSeen = false;
+      classicContent.invalidateAll();
+      _invalidateGrades(clearGrades: true);
+      // Clears any stale cache and re-warms an already-attached WebView (a
+      // no-op before the first attach, which warms by itself).
+      classicData.rewarm();
+    }
     notifyListeners();
+    if (classicLinked) unawaited(ensureGradesLoaded());
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_kClassicLinked, true);
@@ -482,47 +557,114 @@ class AppState extends ChangeNotifier {
   /// `/v1/notas` endpoint is deliberately not used because it omits some grades.
   /// Grade errors stay local to the grades screen and do not fail sign-in or
   /// the other Meu IFSC datasets.
+  ///
+  /// This is the explicit/forced path: it always starts a new logical
+  /// operation, even when grades are loaded or another load is in flight. The
+  /// superseded operation keeps running but can no longer write state.
   Future<void> refreshGrades() async {
-    if (_api == null || !classicLinked) return;
-    if (classicSourceOverride == null && !classicData.ready) return;
+    if (!_canLoadGrades) return;
+    await _loadGrades(force: true);
+  }
 
+  /// Loads grades only when needed.
+  ///
+  /// - joins an in-flight load instead of starting a duplicate;
+  /// - no-ops when the current data was already loaded successfully;
+  /// - no-ops while SIGAA is unlinked or its transport is not ready;
+  /// - no-ops after an observable [gradesError]: a manual retry
+  ///   ([refreshGrades] or the retry button) or an invalidation must clear it
+  ///   first, preventing notification storms from auto-retrying forever.
+  Future<void> ensureGradesLoaded() {
+    if (_isDisposed) return Future<void>.value();
+    if (_gradesLoaded) return Future<void>.value();
+    final inFlight = _gradesInFlight;
+    if (inFlight != null) return inFlight;
+    if (gradesError != null) return Future<void>.value();
+    if (!_canLoadGrades) return Future<void>.value();
+    return _loadGrades(force: false);
+  }
+
+  /// Same readiness rules [refreshGrades] has always used.
+  bool get _canLoadGrades =>
+      _api != null &&
+      classicLinked &&
+      (classicSourceOverride != null || classicData.ready);
+
+  /// Drops any loaded grades and invalidates every in-flight operation.
+  ///
+  /// The bump of both tokens makes stale completions unable to write grades,
+  /// error, loading, or progress. [clearGrades] is opt-in: invalidation from a
+  /// session recovery keeps the previous list on screen (avoiding a flash),
+  /// while a fresh link clears it because it may belong to another account.
+  void _invalidateGrades({bool clearGrades = false}) {
+    _gradesEpoch++;
+    _gradesRequest++;
+    _gradesLoaded = false;
+    gradesError = null;
+    gradesLoading = false;
+    gradesProgress = null;
+    _gradesInFlight = null;
+    if (clearGrades) grades = const [];
+  }
+
+  Future<void> _loadGrades({required bool force}) {
     final request = ++_gradesRequest;
+    final epoch = _gradesEpoch;
+    _gradesLoaded = false;
     gradesLoading = true;
     gradesProgress = null;
     gradesError = null;
-    appLog('refreshGrades: started');
+    appLog('grades: ${force ? 'refresh' : 'ensure'} started');
+    final future = _runGradesLoad(request: request, epoch: epoch);
+    _gradesInFlight = future;
     notifyListeners();
+    return future;
+  }
+
+  bool _isCurrentGradesOp(int request, int epoch) =>
+      request == _gradesRequest && epoch == _gradesEpoch && !_isDisposed;
+
+  Future<void> _runGradesLoad({
+    required int request,
+    required int epoch,
+  }) async {
     final loaded = <GradeComponent>[];
     try {
       final result = await ClassicApi(classicSource).gradeComponents(
         onProgress: (progress) {
-          if (request != _gradesRequest || _isDisposed) return;
+          if (!_isCurrentGradesOp(request, epoch)) return;
           gradesProgress = progress;
           notifyListeners();
         },
         onGradeLoaded: (grade) {
-          if (request != _gradesRequest || _isDisposed) return;
+          if (!_isCurrentGradesOp(request, epoch)) return;
           loaded.add(grade);
           grades = List<GradeComponent>.unmodifiable(loaded);
           notifyListeners();
         },
       );
-      if (request != _gradesRequest || _isDisposed) return;
+      if (!_isCurrentGradesOp(request, epoch)) return;
       grades = result;
-      appLog('refreshGrades: loaded ${result.length} class reports');
+      _gradesLoaded = true;
+      appLog('grades: loaded ${result.length} class reports');
     } on ClassicNeedsRelinkException catch (error) {
-      if (request != _gradesRequest || _isDisposed) return;
+      if (!_isCurrentGradesOp(request, epoch)) return;
       gradesError = error;
-      appLog('refreshGrades: SIGAA session expired');
+      _gradesLoaded = false;
+      appLog('grades: SIGAA session expired');
     } catch (error) {
-      if (request != _gradesRequest || _isDisposed) return;
+      if (!_isCurrentGradesOp(request, epoch)) return;
       gradesError = error;
-      appLog('refreshGrades: failed (${error.runtimeType})');
+      _gradesLoaded = false;
+      appLog('grades: failed (${error.runtimeType})');
     } finally {
-      if (request == _gradesRequest && !_isDisposed) {
-        gradesLoading = false;
-        gradesProgress = null;
-        notifyListeners();
+      if (request == _gradesRequest && epoch == _gradesEpoch) {
+        _gradesInFlight = null;
+        if (!_isDisposed) {
+          gradesLoading = false;
+          gradesProgress = null;
+          notifyListeners();
+        }
       }
     }
   }
@@ -561,10 +703,9 @@ class AppState extends ChangeNotifier {
     enrollments = const [];
     schedule = const [];
     grades = const [];
-    _gradesRequest++;
-    gradesLoading = false;
-    gradesProgress = null;
-    gradesError = null;
+    _invalidateGrades();
+    classicContent.invalidateAll();
+    _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;
     await classicData.clearSession();
@@ -583,6 +724,7 @@ class AppState extends ChangeNotifier {
     classicData.removeListener(classicDataStateChanged);
     updateController.removeListener(notifyListeners);
     updateController.dispose();
+    classicContent.dispose();
     classicData.dispose();
     super.dispose();
   }
