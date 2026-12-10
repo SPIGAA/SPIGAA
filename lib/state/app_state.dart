@@ -7,11 +7,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/navigation.dart';
 import '../app/theme.dart';
+import '../core/models/grade_subjects.dart';
 import '../models.dart';
 import '../data/classic/classic.dart';
+import '../data/classic/classic_grade_recovery.dart';
 import '../data/services.dart';
 import '../features/classic/classic_content_controller.dart';
 import '../features/classic/classic_data_controller.dart';
+import '../features/classic/classic_session_recovery.dart';
 import '../features/launcher/today_widget.dart';
 import '../features/launcher/today_widget_background.dart';
 import 'classic_credentials.dart';
@@ -36,6 +39,7 @@ class AppState extends ChangeNotifier {
     UpdateController? updateController,
     this.classicSourceOverride,
     ClassicContentController? classicContentOverride,
+    this.classicRecoveryOverride,
   }) : _client = client ?? http.Client(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
        updateController = updateController ?? UpdateController() {
@@ -45,6 +49,7 @@ class AppState extends ChangeNotifier {
         ClassicContentController(source: classicSource);
     classicData.addListener(classicDataStateChanged);
     this.updateController.addListener(notifyListeners);
+    _initRecovery();
   }
 
   bool _notificationPending = false;
@@ -72,6 +77,10 @@ class AppState extends ChangeNotifier {
   final http.Client _client;
   late final AuthService _auth;
   final ClassicCredentialsStore _classicCredentials;
+
+  /// Injected session recovery (tests); the default one drives the WebView.
+  final ClassicSessionRecovery? classicRecoveryOverride;
+  late final ClassicSessionRecovery _classicRecovery;
 
   /// Hidden SIGAA session WebView: the production transport for SIGAA
   /// pages (attached by `ClassicDataHost` while linked).
@@ -102,6 +111,26 @@ class AppState extends ChangeNotifier {
   /// `needsRelink -> ready` transition would miss the recovery entirely.
   bool _needsRelinkSeen = false;
 
+  /// Episode budget: at most 3 automatic recovery cycles per expiry episode.
+  /// Reset when a recovery succeeds or the user manually relinks.
+  int _recoveryEpisodeBudget = 0;
+
+  /// The recovery cycle currently running (or joining), so concurrent
+  /// detections share one operation — and one post-recovery sequence.
+  Future<ClassicRecoveryOutcome>? _recoveryInFlight;
+
+  /// Bumped on logout: a recovery that was still starting must not resurrect
+  /// the session after the user signed out.
+  int _sessionEpoch = 0;
+
+  /// True while the post-recovery sequence runs. The `ready` transition it
+  /// causes must not start a second, full grades reload.
+  bool _recoveryPostProcessing = false;
+
+  /// Map from courseSectionId to CourseSection, captured before invalidation
+  /// so we can resume specific failed subjects after recovery.
+  final Map<String, CourseSection> _failedSubjectSections = {};
+
   /// Forwards WebView state changes (warming → ready → needsRelink) to the
   /// widget tree, so screens can retry or offer a re-link.
   void classicDataStateChanged() {
@@ -112,6 +141,9 @@ class AppState extends ChangeNotifier {
     if (current == ClassicDataStatus.needsRelink &&
         previous != ClassicDataStatus.needsRelink) {
       _needsRelinkSeen = true;
+      // The session died: recover it automatically. Concurrent detections
+      // (this transition + a grade failure) join the same cycle.
+      unawaited(requestSessionRecovery());
     }
 
     if (current == ClassicDataStatus.ready && previous != current) {
@@ -126,13 +158,187 @@ class AppState extends ChangeNotifier {
       }
       // Normal initial warm-up (e.g. warming → ready) or a recovered session.
       // `ensureGradesLoaded` no-ops when unlinked, not ready, already loaded,
-      // or a load is in flight.
-      if (classicLinked) unawaited(ensureGradesLoaded());
+      // or a load is in flight. During the post-recovery sequence the reload
+      // is owned by `_onRecoverySuccess` (it resumes only the failed
+      // subjects), so a full batch load is not started here.
+      if (classicLinked && !_recoveryPostProcessing) {
+        unawaited(ensureGradesLoaded());
+      }
     }
 
     // Notify after invalidation. Screens listen to AppState for link/session
     // transitions and call their controllers' idempotent ensure methods.
     notifyListeners();
+  }
+
+  /// Initializes the session recovery and listens for state changes.
+  void _initRecovery() {
+    _classicRecovery =
+        classicRecoveryOverride ??
+        ClassicSessionRecovery(
+          credentials: _classicCredentials,
+          relink: (username, password) => classicData.relinkWithCredentials(
+            username: username,
+            password: password,
+          ),
+          validateSession: classicData.validateSession,
+        );
+    _classicRecovery.addListener(_onRecoveryStateChanged);
+  }
+
+  /// Called when the recovery state changes; forwards to AppState listeners.
+  void _onRecoveryStateChanged() {
+    notifyListeners();
+  }
+
+  /// Current session recovery lifecycle state.
+  ClassicRecoveryState get recoveryState => _classicRecovery.state;
+
+  /// Outcome of the last completed recovery operation.
+  ClassicRecoveryOutcome? get recoveryOutcome => _classicRecovery.lastOutcome;
+
+  /// Whether a recovery operation is currently in flight.
+  bool get isRecovering => _classicRecovery.isRecovering;
+
+  /// Requests a session recovery. Returns the outcome.
+  ///
+  /// One cycle at a time: concurrent callers join the running cycle and get
+  /// the same outcome. Automatic cycles are capped by the episode budget
+  /// (3 per expiry episode); a user-initiated retry ([manual] = true) is
+  /// always allowed because the user explicitly asked for it.
+  Future<ClassicRecoveryOutcome> requestSessionRecovery({bool manual = false}) {
+    final inFlight = _recoveryInFlight;
+    if (inFlight != null) return inFlight;
+
+    final completer = Completer<ClassicRecoveryOutcome>();
+    final future = completer.future;
+    _recoveryInFlight = future;
+    unawaited(_runRecoveryCycle(completer, manual: manual));
+    return future;
+  }
+
+  /// Runs one recovery cycle: attach → relink → validate → post-recovery.
+  Future<void> _runRecoveryCycle(
+    Completer<ClassicRecoveryOutcome> completer, {
+    required bool manual,
+  }) async {
+    var outcome = ClassicRecoveryOutcome.transientFailure;
+    final epoch = _sessionEpoch;
+    try {
+      // Fixture-backed tests have no WebView to relink; an injected recovery
+      // (tests) still works because it owns its own transport.
+      if (classicSourceOverride != null && classicRecoveryOverride == null) {
+        appLog('classicRecovery: no transport to recover (fixture source)');
+        outcome = ClassicRecoveryOutcome.transientFailure;
+      } else if (!manual && _recoveryEpisodeBudget >= 3) {
+        appLog('classicRecovery: episode budget exhausted (3 cycles)');
+        outcome = ClassicRecoveryOutcome.transientFailure;
+      } else {
+        if (classicSourceOverride == null) {
+          // The relink needs the hidden WebView; make sure it exists.
+          await classicData.ensureAttached();
+          if (epoch != _sessionEpoch) {
+            appLog('classicRecovery: cancelled (signed out)');
+            outcome = ClassicRecoveryOutcome.cancelled;
+            return;
+          }
+        }
+        if (!manual) {
+          _recoveryEpisodeBudget++;
+          appLog('classicRecovery: starting cycle $_recoveryEpisodeBudget/3');
+        }
+        outcome = await _classicRecovery.recover();
+        if (outcome == ClassicRecoveryOutcome.success) {
+          await _onRecoverySuccess();
+        } else if (outcome == ClassicRecoveryOutcome.credentialsMissing ||
+            outcome == ClassicRecoveryOutcome.credentialsRejected ||
+            outcome == ClassicRecoveryOutcome.humanVerificationRequired) {
+          // User interaction required — keep the stored credentials and stop
+          // the automatic cycles until the user acts.
+          _recoveryEpisodeBudget = 3;
+        } else if (outcome == ClassicRecoveryOutcome.cancelled) {
+          // Cancelled (e.g. logout) — don't count it against the budget.
+          _recoveryEpisodeBudget = 0;
+        }
+      }
+    } catch (error) {
+      appLog('classicRecovery: cycle failed (${error.runtimeType})');
+      outcome = ClassicRecoveryOutcome.transientFailure;
+    } finally {
+      if (!completer.isCompleted) completer.complete(outcome);
+      if (identical(_recoveryInFlight, completer.future)) {
+        _recoveryInFlight = null;
+      }
+    }
+  }
+
+  /// Runs the post-recovery sequence in the exact contract order.
+  Future<void> _onRecoverySuccess() async {
+    appLog('classicRecovery: success — running post-recovery sequence');
+    final epoch = _sessionEpoch;
+    _recoveryPostProcessing = true;
+    try {
+      // 1. confirmSessionReady() — only after successful validation. It
+      // publishes `ready`, which invalidates the stale caches (the
+      // needsRelink → ready path) and must not start a second reload.
+      classicData.confirmSessionReady();
+
+      // 2. Invalidate stale academic caches (the ready transition above did
+      // it; keep it idempotent for a recovery that started from a grade
+      // failure instead of a status transition).
+      classicContent.invalidateAll();
+      _invalidateGrades();
+
+      // 3. markClassicLinked with refreshed photo, rewarm: false. The reload
+      // is owned by step 4, so the automatic reload inside markClassicLinked
+      // is suppressed.
+      final photoUrl = await classicData.readClassicPhotoUrl();
+      if (epoch != _sessionEpoch) {
+        // The user signed out while the recovery was running: drop the
+        // result instead of resurrecting the session.
+        appLog('classicRecovery: success ignored (signed out)');
+        return;
+      }
+      await markClassicLinked(
+        photoUrl: photoUrl,
+        rewarm: false,
+        reloadGrades: false,
+      );
+
+      // 4. Reload: resume ONLY the subjects that failed before the recovery
+      // when their CourseSection is known, otherwise a full reload.
+      final pending = _failedSubjectSections.entries
+          .where(
+            (entry) =>
+                _gradeSubjects
+                    .where((s) => s.courseSectionId == entry.key)
+                    .firstOrNull
+                    ?.hasError ==
+                true,
+          )
+          .toList();
+      _failedSubjectSections.clear();
+      if (pending.isNotEmpty) {
+        await Future.wait([
+          for (final entry in pending)
+            retryGradeSubject(entry.key, section: entry.value),
+        ]);
+      } else {
+        // Fallback: full reload.
+        await ensureGradesLoaded();
+      }
+      // The academic data is as complete as it can be: a full reload would
+      // only repeat the same requests.
+      _gradesLoaded = true;
+
+      // 5. Notify listeners (markClassicLinked already does, but ensure).
+      notifyListeners();
+
+      // The episode is over: a new expiry starts a new budget.
+      _recoveryEpisodeBudget = 0;
+    } finally {
+      _recoveryPostProcessing = false;
+    }
   }
 
   AppStatus status = AppStatus.loggedOut;
@@ -192,6 +398,15 @@ class AppState extends ChangeNotifier {
   /// SAME future instead of starting a duplicate flow.
   Future<void>? _gradesInFlight;
 
+  /// Per-subject grade states for the recovery/retry UI.
+  final List<GradeSubjectState> _gradeSubjects = [];
+
+  /// Subjects with a retry in flight.
+  final Set<String> _gradesRetrying = {};
+
+  /// In-flight retry completers per subject (for deduplication).
+  final Map<String, Completer<void>> _gradeRetryCompleters = {};
+
   Enrollment? get enrollment => enrollments.isEmpty ? null : enrollments.first;
   int? get studentId => enrollment?.studentId;
 
@@ -215,6 +430,13 @@ class AppState extends ChangeNotifier {
 
   /// Explicit language choice; null follows the device's preferred locale.
   Locale? localePreference;
+
+  /// Per-subject grade states exposed to the UI.
+  List<GradeSubjectState> get gradeSubjects =>
+      List<GradeSubjectState>.unmodifiable(_gradeSubjects);
+
+  /// Subjects currently being retried.
+  Set<String> get gradesRetrying => Set<String>.unmodifiable(_gradesRetrying);
 
   /// Reads the persisted appearance preference (safe to call at startup).
   Future<void> loadThemeMode() async {
@@ -348,7 +570,11 @@ class AppState extends ChangeNotifier {
   }
 
   /// Called by the SIGAA link screen once the portal was reached.
-  Future<void> markClassicLinked({String? photoUrl, bool rewarm = true}) async {
+  Future<void> markClassicLinked({
+    String? photoUrl,
+    bool rewarm = true,
+    bool reloadGrades = true,
+  }) async {
     classicLinked = true;
     classicPhotoUrl = photoUrl;
     // A user-visible (re)link may point at a different account. The cached
@@ -366,7 +592,9 @@ class AppState extends ChangeNotifier {
       classicData.rewarm();
     }
     notifyListeners();
-    if (classicLinked) unawaited(ensureGradesLoaded());
+    // The automatic recovery resumes only the failed subjects, so it asks for
+    // no full reload here.
+    if (classicLinked && reloadGrades) unawaited(ensureGradesLoaded());
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_kClassicLinked, true);
@@ -604,7 +832,17 @@ class AppState extends ChangeNotifier {
     gradesLoading = false;
     gradesProgress = null;
     _gradesInFlight = null;
-    if (clearGrades) grades = const [];
+    // Cancel the pending per-subject retries: their results belong to the
+    // dead session, and their callers must not wait forever.
+    for (final completer in _gradeRetryCompleters.values) {
+      if (!completer.isCompleted) completer.complete();
+    }
+    _gradeRetryCompleters.clear();
+    _gradesRetrying.clear();
+    if (clearGrades) {
+      grades = const [];
+      _gradeSubjects.clear();
+    }
   }
 
   Future<void> _loadGrades({required bool force}) {
@@ -624,13 +862,74 @@ class AppState extends ChangeNotifier {
   bool _isCurrentGradesOp(int request, int epoch) =>
       request == _gradesRequest && epoch == _gradesEpoch && !_isDisposed;
 
+  /// Updates a subject's state and notifies. Creates the subject if it doesn't exist.
+  ///
+  /// `component` and `error` use the [keepGradeSubjectValue] sentinel: omitting
+  /// them keeps the current value, passing `null` clears it.
+  void _updateSubjectState(
+    String courseSectionId, {
+    Object? component = keepGradeSubjectValue,
+    Object? error = keepGradeSubjectValue,
+    bool? retrying,
+    int? retryAttempt,
+    String? description,
+  }) {
+    var index = _gradeSubjects.indexWhere(
+      (s) => s.courseSectionId == courseSectionId,
+    );
+    if (index < 0 && description != null) {
+      // The same subject can be known by SIGAA's id and by its name (when the
+      // course list was not loaded). Merge them into one row.
+      final byDescription = _gradeSubjects.indexWhere(
+        (s) => s.description == description,
+      );
+      if (byDescription >= 0) index = byDescription;
+    }
+    if (index >= 0) {
+      final current = _gradeSubjects[index];
+      final updated = current.copyWith(
+        component: component,
+        error: error,
+        retrying: retrying,
+        retryAttempt: retryAttempt,
+        description: description,
+      );
+      if (updated != current) {
+        _gradeSubjects[index] = updated;
+        notifyListeners();
+      }
+    } else {
+      // Create new subject state
+      final newState = GradeSubjectState(
+        courseSectionId: courseSectionId,
+        description: description ?? courseSectionId,
+        component: identical(component, keepGradeSubjectValue)
+            ? null
+            : component as GradeComponent?,
+        error: identical(error, keepGradeSubjectValue) ? null : error,
+        retrying: retrying ?? false,
+        retryAttempt: retryAttempt ?? 0,
+      );
+      _gradeSubjects.add(newState);
+      notifyListeners();
+    }
+  }
+
   Future<void> _runGradesLoad({
     required int request,
     required int epoch,
   }) async {
     final loaded = <GradeComponent>[];
     try {
-      final result = await ClassicApi(classicSource).gradeComponents(
+      final api = ClassicApi(classicSource);
+
+      // Capture course sections before loading to have section mapping
+      List<CourseSection>? currentSections;
+      if (classicContent.courses != null) {
+        currentSections = classicContent.courses;
+      }
+
+      final result = await api.gradeComponents(
         onProgress: (progress) {
           if (!_isCurrentGradesOp(request, epoch)) return;
           gradesProgress = progress;
@@ -639,10 +938,105 @@ class AppState extends ChangeNotifier {
         onGradeLoaded: (grade) {
           if (!_isCurrentGradesOp(request, epoch)) return;
           loaded.add(grade);
+
+          // Identify the subject: the grade carries the course name, so the
+          // course list maps it back to SIGAA's idTurma.
+          final matchingSection = currentSections
+              ?.where((s) => s.name == grade.description)
+              .firstOrNull;
+          final courseSectionId =
+              matchingSection?.courseSectionId ?? grade.description;
+
+          _updateSubjectState(
+            courseSectionId,
+            component: grade,
+            error: null,
+            retrying: false,
+            retryAttempt: 0,
+            description: grade.description,
+          );
+
           grades = List<GradeComponent>.unmodifiable(loaded);
           notifyListeners();
         },
+        onSubjectFailed: (failure) {
+          if (!_isCurrentGradesOp(request, epoch)) return;
+
+          // The failure already carries SIGAA's own subject id — use it
+          // instead of guessing from the name.
+          final courseSectionId = failure.courseSectionId;
+          final matchingSection = currentSections
+              ?.where((s) => s.courseSectionId == courseSectionId)
+              .firstOrNull;
+          if (matchingSection != null) {
+            // Remember the section so the subject can be resumed alone after
+            // a session recovery.
+            _failedSubjectSections[courseSectionId] = matchingSection;
+          }
+
+          // Keep any grade this subject already has: a failed reload must not
+          // destroy valid cached data.
+          _updateSubjectState(
+            courseSectionId,
+            error: failure.error,
+            retrying: false,
+            retryAttempt: 0,
+            description: failure.description,
+          );
+
+          // If sessionExpired, trigger session recovery
+          if (failure.kind == ClassicGradeFailureKind.sessionExpired &&
+              !failure.cancelled) {
+            appLog(
+              'grades: sessionExpired on subject ${failure.courseSectionId}; requesting recovery',
+            );
+            unawaited(requestSessionRecovery());
+          }
+
+          notifyListeners();
+        },
+        onRetryEvent: (event) {
+          if (!_isCurrentGradesOp(request, epoch)) return;
+
+          // Update retrying state for UI. Only a scheduled retry means the
+          // subject is being retried — `started` also fires for the very
+          // first attempt of a healthy subject.
+          switch (event.stage) {
+            case GradeRetryStage.scheduled:
+              _gradesRetrying.add(event.courseSectionId);
+              _updateSubjectState(
+                event.courseSectionId,
+                retrying: true,
+                retryAttempt: event.attempt,
+              );
+              break;
+            case GradeRetryStage.started:
+              if (_gradesRetrying.contains(event.courseSectionId)) {
+                _updateSubjectState(
+                  event.courseSectionId,
+                  retrying: true,
+                  retryAttempt: event.attempt,
+                );
+              }
+              break;
+            case GradeRetryStage.succeeded:
+            case GradeRetryStage.failed:
+            case GradeRetryStage.exhausted:
+            case GradeRetryStage.cancelled:
+              _gradesRetrying.remove(event.courseSectionId);
+              _updateSubjectState(
+                event.courseSectionId,
+                retrying: false,
+                retryAttempt: 0,
+              );
+              break;
+          }
+          notifyListeners();
+        },
+        retryPolicy: const ClassicGradeRetryPolicy(),
+        isStale: () => !_isCurrentGradesOp(request, epoch),
       );
+
       if (!_isCurrentGradesOp(request, epoch)) return;
       grades = result;
       _gradesLoaded = true;
@@ -652,6 +1046,21 @@ class AppState extends ChangeNotifier {
       gradesError = error;
       _gradesLoaded = false;
       appLog('grades: SIGAA session expired');
+
+      // Update all subjects without grades to show session expired
+      for (final subject in _gradeSubjects) {
+        if (subject.component == null && subject.error == null) {
+          _updateSubjectState(
+            subject.courseSectionId,
+            error: error,
+            retrying: false,
+            retryAttempt: 0,
+          );
+        }
+      }
+
+      // Trigger session recovery
+      unawaited(requestSessionRecovery());
     } catch (error) {
       if (!_isCurrentGradesOp(request, epoch)) return;
       gradesError = error;
@@ -663,10 +1072,155 @@ class AppState extends ChangeNotifier {
         if (!_isDisposed) {
           gradesLoading = false;
           gradesProgress = null;
+          _gradesRetrying.clear();
           notifyListeners();
         }
       }
     }
+  }
+
+  /// Retries loading grades for exactly ONE subject.
+  ///
+  /// Deduplicated per subject (concurrent calls for the same subject join one
+  /// operation). Never merges two subjects. Refuses to write into a newer
+  /// session (guarded by epoch/generation tokens).
+  Future<void> retryGradeSubject(
+    String courseSectionId, {
+    CourseSection? section,
+  }) async {
+    // Check if already retrying this subject
+    final existingCompleter = _gradeRetryCompleters[courseSectionId];
+    if (existingCompleter != null) {
+      return existingCompleter.future;
+    }
+
+    // Capture epoch/guard tokens at call time
+    final request = _gradesRequest;
+    final epoch = _gradesEpoch;
+
+    // Resolve the CourseSection
+    CourseSection? targetSection = section;
+    if (targetSection == null && classicContent.courses != null) {
+      targetSection = classicContent.courses!
+          .where((s) => s.courseSectionId == courseSectionId)
+          .firstOrNull;
+    }
+
+    // Register completer early for deduplication (even if section not found)
+    final completer = Completer<void>();
+    _gradeRetryCompleters[courseSectionId] = completer;
+    _gradesRetrying.add(courseSectionId);
+    _updateSubjectState(courseSectionId, retrying: true, retryAttempt: 1);
+    notifyListeners();
+
+    if (targetSection == null) {
+      // Cannot retry without a section — fall back to full reload
+      appLog('retryGradeSubject: no section for $courseSectionId; full reload');
+      unawaited(refreshGrades());
+      _gradesRetrying.remove(courseSectionId);
+      _updateSubjectState(courseSectionId, retrying: false, retryAttempt: 0);
+      if (identical(_gradeRetryCompleters[courseSectionId], completer)) {
+        _gradeRetryCompleters.remove(courseSectionId);
+      }
+      if (!completer.isCompleted) completer.complete();
+      return completer.future;
+    }
+    _gradesRetrying.add(courseSectionId);
+    _updateSubjectState(courseSectionId, retrying: true, retryAttempt: 1);
+    notifyListeners();
+
+    unawaited(() async {
+      try {
+        final api = ClassicApi(classicSource);
+        final grade = await api.gradeComponentFor(
+          targetSection!,
+          retryPolicy: const ClassicGradeRetryPolicy(),
+          isStale: () => !_isCurrentGradesOp(request, epoch),
+          onRetryEvent: (event) {
+            if (!_isCurrentGradesOp(request, epoch)) return;
+            switch (event.stage) {
+              case GradeRetryStage.scheduled:
+              case GradeRetryStage.started:
+                _updateSubjectState(
+                  courseSectionId,
+                  retrying: true,
+                  retryAttempt: event.attempt,
+                );
+                break;
+              case GradeRetryStage.succeeded:
+              case GradeRetryStage.failed:
+              case GradeRetryStage.exhausted:
+              case GradeRetryStage.cancelled:
+                _updateSubjectState(
+                  courseSectionId,
+                  retrying: false,
+                  retryAttempt: 0,
+                );
+                break;
+            }
+            notifyListeners();
+          },
+        );
+
+        if (!_isCurrentGradesOp(request, epoch)) return;
+
+        // Success: update subject state and grades list
+        _updateSubjectState(
+          courseSectionId,
+          component: grade,
+          error: null,
+          retrying: false,
+          retryAttempt: 0,
+        );
+
+        // Update the aggregated grades list
+        final existingIndex = grades.indexWhere(
+          (g) => g.description == grade.description,
+        );
+        final newGrades = List<GradeComponent>.of(grades);
+        if (existingIndex >= 0) {
+          newGrades[existingIndex] = grade;
+        } else {
+          newGrades.add(grade);
+        }
+        grades = List<GradeComponent>.unmodifiable(newGrades);
+
+        // Remove from failed subjects map if present
+        _failedSubjectSections.remove(courseSectionId);
+
+        notifyListeners();
+      } catch (error) {
+        if (!_isCurrentGradesOp(request, epoch)) return;
+
+        final kind = classifyClassicGradeFailure(error);
+        // Keep the grade this subject already has: a failed retry must not
+        // destroy valid cached data.
+        _updateSubjectState(
+          courseSectionId,
+          error: error,
+          retrying: false,
+          retryAttempt: 0,
+        );
+
+        // If sessionExpired, trigger session recovery
+        if (kind == ClassicGradeFailureKind.sessionExpired) {
+          appLog(
+            'retryGradeSubject: sessionExpired on $courseSectionId; requesting recovery',
+          );
+          unawaited(requestSessionRecovery());
+        }
+
+        notifyListeners();
+      } finally {
+        _gradesRetrying.remove(courseSectionId);
+        if (identical(_gradeRetryCompleters[courseSectionId], completer)) {
+          _gradeRetryCompleters.remove(courseSectionId);
+        }
+        if (!completer.isCompleted) completer.complete();
+      }
+    }());
+
+    return completer.future;
   }
 
   Future<void> _persist() async {
@@ -687,6 +1241,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    // Cancel any pending recovery so a late completion cannot publish ready
+    // or write grades.
+    _sessionEpoch++;
+    _classicRecovery.cancel();
+    _recoveryEpisodeBudget = 0;
+    _failedSubjectSections.clear();
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kToken);
     await prefs.remove(_kClassicLinked);
@@ -703,7 +1264,7 @@ class AppState extends ChangeNotifier {
     enrollments = const [];
     schedule = const [];
     grades = const [];
-    _invalidateGrades();
+    _invalidateGrades(clearGrades: true);
     classicContent.invalidateAll();
     _needsRelinkSeen = false;
     classicLinked = false;
@@ -722,6 +1283,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     classicData.removeListener(classicDataStateChanged);
+    _classicRecovery.removeListener(_onRecoveryStateChanged);
     updateController.removeListener(notifyListeners);
     updateController.dispose();
     classicContent.dispose();

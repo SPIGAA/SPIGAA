@@ -4,14 +4,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../app/navigation.dart';
+import '../../core/models/grade_subjects.dart';
+import '../../features/classic/classic_data_controller.dart'
+    show ClassicDataStatus;
 import '../../features/classic/classic_error_text.dart';
-import '../../features/classic/classic_data_controller.dart';
-import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
+import 'grade_failure_card.dart';
 import 'period_card.dart';
 import 'subject_card.dart';
 
@@ -112,26 +114,21 @@ class _GradesScreenState extends State<GradesScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final components = widget.state.grades;
+    final state = widget.state;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.gradesTitle)),
       body: RefreshIndicator(
-        onRefresh: widget.state.refresh,
+        onRefresh: state.refreshGrades,
         child: ResponsiveContent(
           maxWidth: 960,
-          child: _body(widget.state, l10n, theme, components),
+          child: _body(state, l10n, theme),
         ),
       ),
     );
   }
 
-  Widget _body(
-    AppState state,
-    AppLocalizations l10n,
-    ThemeData theme,
-    List<GradeComponent> components,
-  ) {
+  Widget _body(AppState state, AppLocalizations l10n, ThemeData theme) {
     if (!state.classicLinked) {
       return ListView(
         padding: const EdgeInsets.all(16),
@@ -140,29 +137,106 @@ class _GradesScreenState extends State<GradesScreen> {
         ],
       );
     }
+
+    // Build the combined list of subjects: successful + failed
+    final allSubjects = _buildAllSubjects(state);
+
     final specialState = _loadingOrError(state, l10n);
     if (specialState != null) return specialState;
-    if (components.isEmpty) {
+
+    if (allSubjects.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [EmptyStateCard(l10n.gradesEmpty)],
       );
     }
+
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: components.length + 1,
+      itemCount: allSubjects.length + 1,
       itemBuilder: (context, i) => i == 0
-          ? PeriodCard(components: components)
-          : SubjectCard(
-              component: components[i - 1],
-              accent: theme.colorScheme.primary,
-            ),
+          ? PeriodCard(components: state.grades)
+          : _buildSubjectItem(context, state, theme, allSubjects[i - 1]),
     );
+  }
+
+  /// Combines successful grades and failed subjects into a single ordered list.
+  ///
+  /// Order: first the successful subjects (in the order they appear in `grades`),
+  /// then the failed subjects that don't have a successful grade.
+  ///
+  /// Falls back to creating subject states from [state.grades] when
+  /// [state.gradeSubjects] is empty (for backward compatibility with tests
+  /// and manual grade setting).
+  List<GradeSubjectState> _buildAllSubjects(AppState state) {
+    // If gradeSubjects is populated (new recovery-aware flow), use it.
+    if (state.gradeSubjects.isNotEmpty) {
+      final successful = state.gradeSubjects.where((s) => s.hasGrade).toList();
+      final failed = state.gradeSubjects
+          .where((s) => s.hasError && !s.hasGrade)
+          .toList();
+
+      // Preserve the order of successful subjects as they appear in grades
+      final successfulOrdered = <GradeSubjectState>[];
+      for (final grade in state.grades) {
+        final match = successful
+            .where((s) => s.description == grade.description)
+            .firstOrNull;
+        if (match != null) {
+          successfulOrdered.add(match);
+        }
+      }
+      // Add any successful subjects not in grades (shouldn't happen, but safe)
+      for (final s in successful) {
+        if (!successfulOrdered.contains(s)) {
+          successfulOrdered.add(s);
+        }
+      }
+
+      // Failed subjects: preserve the order they were discovered
+      return [...successfulOrdered, ...failed];
+    }
+
+    // Backward compatibility: build subject states from the grades list directly.
+    return state.grades
+        .map(
+          (grade) => GradeSubjectState(
+            courseSectionId: grade.description,
+            description: grade.description,
+            component: grade,
+          ),
+        )
+        .toList();
+  }
+
+  Widget _buildSubjectItem(
+    BuildContext context,
+    AppState state,
+    ThemeData theme,
+    GradeSubjectState subject,
+  ) {
+    if (subject.hasGrade) {
+      return SubjectCard(
+        component: subject.component!,
+        accent: theme.colorScheme.primary,
+      );
+    } else {
+      return GradeFailureCard(
+        subjectState: subject,
+        state: state,
+        accent: theme.colorScheme.primary,
+      );
+    }
   }
 
   Widget? _loadingOrError(AppState state, AppLocalizations l10n) {
     final error = state.gradesError;
-    if (error != null && state.grades.isEmpty) {
+    final hasSubjects =
+        state.gradeSubjects.isNotEmpty || state.grades.isNotEmpty;
+
+    // If there's an error AND no subjects at all (neither successful nor failed),
+    // show the full-screen error state.
+    if (error != null && !hasSubjects) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -183,8 +257,9 @@ class _GradesScreenState extends State<GradesScreen> {
       );
     }
 
+    // If we have a needsRelink status and no subjects at all, show link prompt
     if (state.classicData.status == ClassicDataStatus.needsRelink &&
-        state.grades.isEmpty) {
+        !hasSubjects) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -193,10 +268,11 @@ class _GradesScreenState extends State<GradesScreen> {
       );
     }
 
+    // Loading indicator only when no subjects are visible yet
     if ((state.gradesLoading ||
             (!state.classicData.ready &&
                 state.classicSourceOverride == null)) &&
-        state.grades.isEmpty) {
+        !hasSubjects) {
       return ListView(
         children: const [
           SizedBox(
