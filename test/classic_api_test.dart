@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/data/classic/classic.dart';
+import 'package:student_portal/data/classic/classic_grade_recovery.dart';
 import 'package:student_portal/models.dart';
 
 import 'classic_fixtures.dart';
@@ -184,9 +185,21 @@ void main() {
         fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
       );
 
-      await expectLater(
-        api.gradeComponents(),
-        throwsA(isA<ClassicFormatException>()),
+      // The wrong-course report is still rejected — it is never parsed into a
+      // grade. It is now reported per subject instead of aborting the batch,
+      // so the other subjects can still load.
+      final failures = <ClassicGradeFailure>[];
+      final grades = await api.gradeComponents(onSubjectFailed: failures.add);
+
+      expect(grades, isEmpty);
+      expect(failures, hasLength(1));
+      expect(failures.single.error, isA<ClassicFormatException>());
+      expect(
+        failures.single.kind,
+        anyOf(
+          ClassicGradeFailureKind.wrongCourse,
+          ClassicGradeFailureKind.format,
+        ),
       );
     });
 

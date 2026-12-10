@@ -87,4 +87,10 @@ class FakeClassicSource implements ClassicHtmlSource {
     log.add('POST_MULTIPART ${action.path}');
     return _next(_posts, action.path);
   }
+
+  @override
+  void invalidateCache(String path) {
+    // Fake source doesn't cache GETs; each call consumes the next queued response.
+    // This is a no-op for tests but satisfies the interface.
+  }
 }

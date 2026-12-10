@@ -15,6 +15,7 @@ import '../../core/models/grades.dart';
 import '../../core/models/quiz.dart';
 import '../logging.dart';
 import 'classic_errors.dart';
+import 'classic_grade_recovery.dart';
 import 'course_parser.dart';
 import 'html_text.dart';
 import 'jsf.dart';
@@ -64,6 +65,11 @@ abstract interface class ClassicHtmlSource {
     required String fileName,
     required Uint8List fileBytes,
   });
+
+  /// Invalidates any cached response for [path], forcing a fresh fetch on the
+  /// next [get] call. Implementations that don't cache may leave this as a
+  /// no-op.
+  void invalidateCache(String path);
 }
 
 /// Fetches SIGAA pages through [source] and parses them into models.
@@ -95,9 +101,19 @@ class ClassicApi {
   /// and after each report, so the UI can show which subject is being read.
   /// [onGradeLoaded] fires as soon as each subject's report is parsed, so the
   /// screen can populate subjects while the remaining reports are fetched.
+  /// [onSubjectFailed] fires once per failed subject after retries are
+  /// exhausted (or immediately for permanent and session failures).
+  /// [onRetryEvent] emits sanitized retry lifecycle events for observability.
+  /// [retryPolicy] controls transient/jsfState-failure retries (injectable delay for tests).
+  /// [isStale] checked before every attempt; when true, stops the batch and
+  /// reports the pending failure with [ClassicGradeFailure.cancelled] = true.
   Future<List<GradeComponent>> gradeComponents({
     void Function(GradesLoadProgress progress)? onProgress,
     void Function(GradeComponent grade)? onGradeLoaded,
+    void Function(ClassicGradeFailure failure)? onSubjectFailed,
+    void Function(GradeSubjectRetryEvent event)? onRetryEvent,
+    ClassicGradeRetryPolicy? retryPolicy,
+    bool Function()? isStale,
   }) async {
     final currentSections = await courseSections();
     final listedTargets = await _gradeTargetsFromListing();
@@ -117,11 +133,38 @@ class ClassicApi {
         .map((section) => targetsById[section.courseSectionId]!)
         .toList(growable: false);
     final grades = <GradeComponent>[];
+    final policy = retryPolicy ?? const ClassicGradeRetryPolicy();
     appLog('SIGAA grades: found ${targets.length} current-semester classes');
     onProgress?.call(GradesLoadProgress(completed: 0, total: targets.length));
 
     for (var index = 0; index < targets.length; index++) {
-      final target = targets[index];
+      var target = targets[index];
+
+      // Check staleness before each subject attempt
+      if (isStale?.call() == true) {
+        final failure = ClassicGradeFailure(
+          kind: ClassicGradeFailureKind.unknown,
+          error: const ClassicStaleGradeOperationException(),
+          courseSectionId: target.courseSectionId,
+          description: target.description,
+          attempts: 0,
+          cancelled: true,
+        );
+        onSubjectFailed?.call(failure);
+        onRetryEvent?.call(
+          GradeSubjectRetryEvent(
+            stage: GradeRetryStage.cancelled,
+            courseSectionId: target.courseSectionId,
+            attempt: 0,
+            kind: null, // cancelled by staleness
+          ),
+        );
+        appLog(
+          'SIGAA grades: batch cancelled (stale) at subject ${target.courseSectionId}',
+        );
+        break;
+      }
+
       appLog('SIGAA grades: opening report ${index + 1}/${targets.length}');
       onProgress?.call(
         GradesLoadProgress(
@@ -130,24 +173,269 @@ class ClassicApi {
           currentSubject: target.description,
         ),
       );
-      final result = await _gradeReportForTarget(target);
-      if (result == null) {
-        appLog('SIGAA grades: class has no Ver Notas submenu');
-      } else {
-        final grade = parseCourseGrades(
+
+      var attempt = 0;
+      Object? lastError;
+      GradeComponent? grade;
+
+      while (true) {
+        attempt++;
+        lastError = null;
+
+        // Check staleness before each retry attempt
+        if (isStale?.call() == true) {
+          final failure = ClassicGradeFailure(
+            kind: ClassicGradeFailureKind.unknown,
+            error: const ClassicStaleGradeOperationException(),
+            courseSectionId: target.courseSectionId,
+            description: target.description,
+            attempts: attempt,
+            cancelled: true,
+          );
+          onSubjectFailed?.call(failure);
+          onRetryEvent?.call(
+            GradeSubjectRetryEvent(
+              stage: GradeRetryStage.cancelled,
+              courseSectionId: target.courseSectionId,
+              attempt: attempt,
+              kind: null, // cancelled by staleness
+            ),
+          );
+          appLog(
+            'SIGAA grades: subject ${target.courseSectionId} cancelled (stale) on attempt $attempt',
+          );
+          grade = null;
+          break;
+        }
+
+        // Emit started for this attempt (kind = null for started/succeeded)
+        onRetryEvent?.call(
+          GradeSubjectRetryEvent(
+            stage: GradeRetryStage.started,
+            courseSectionId: target.courseSectionId,
+            attempt: attempt,
+            kind: null,
+          ),
+        );
+
+        try {
+          final result = await _gradeReportForTarget(target);
+
+          if (result == null) {
+            appLog(
+              'SIGAA grades: class ${target.courseSectionId} has no Ver Notas submenu',
+            );
+            grade = null;
+          } else {
+            grade = parseCourseGrades(
+              result.report,
+              description: target.description,
+              courseHeader: result.courseHeader,
+              periodText: target.periodText,
+            );
+          }
+          // Success
+          onRetryEvent?.call(
+            GradeSubjectRetryEvent(
+              stage: GradeRetryStage.succeeded,
+              courseSectionId: target.courseSectionId,
+              attempt: attempt,
+              kind: null,
+            ),
+          );
+          break;
+        } catch (error) {
+          lastError = error;
+          final kind = classifyClassicGradeFailure(error);
+
+          appLog(
+            'SIGAA grades: subject ${target.courseSectionId} attempt $attempt failed (${kind.name})',
+          );
+
+          // Determine if we should retry: next attempt number is attempt + 1
+          final nextAttempt = attempt + 1;
+          final shouldRetry =
+              isRetryableFailureKind(kind) && policy.allowsRetry(nextAttempt);
+
+          if (shouldRetry) {
+            onRetryEvent?.call(
+              GradeSubjectRetryEvent(
+                stage: GradeRetryStage.scheduled,
+                courseSectionId: target.courseSectionId,
+                attempt: nextAttempt,
+                kind: kind,
+              ),
+            );
+            await policy.waitBefore(nextAttempt, delay: policy.delay);
+
+            // Refresh target: invalidate listing cache and rebuild from fresh listing
+            // to get a fresh ViewState (same as wrong-course recovery).
+            final refreshed = await _refreshedTarget(target);
+            if (refreshed != null) {
+              target = refreshed;
+            }
+            // If refresh fails, keep using the previous target (original error will be reported)
+            continue;
+          }
+
+          // No retry: either permanent failure (wrongCourse, format, unknown, sessionExpired)
+          // or retryable but budget exhausted.
+          final isExhausted = isRetryableFailureKind(kind);
+          onRetryEvent?.call(
+            GradeSubjectRetryEvent(
+              stage: isExhausted
+                  ? GradeRetryStage.exhausted
+                  : GradeRetryStage.failed,
+              courseSectionId: target.courseSectionId,
+              attempt: attempt,
+              kind: kind,
+            ),
+          );
+
+          final failure = ClassicGradeFailure(
+            kind: kind,
+            error: error,
+            courseSectionId: target.courseSectionId,
+            description: target.description,
+            attempts: attempt,
+            cancelled: false,
+          );
+          onSubjectFailed?.call(failure);
+          grade = null;
+          break;
+        }
+      }
+
+      if (grade != null) {
+        grades.add(grade);
+        onGradeLoaded?.call(grade);
+      }
+
+      // If the failure was sessionExpired (and not cancelled), stop the batch
+      if (lastError != null &&
+          classifyClassicGradeFailure(lastError) ==
+              ClassicGradeFailureKind.sessionExpired) {
+        appLog(
+          'SIGAA grades: session expired on subject ${target.courseSectionId}; stopping batch',
+        );
+        break;
+      }
+
+      onProgress?.call(
+        GradesLoadProgress(completed: index + 1, total: targets.length),
+      );
+    }
+
+    return grades;
+  }
+
+  /// Loads exactly one subject's grades (used to resume only failed subjects).
+  ///
+  /// Performs a fresh listing fetch, finds the subject's form, opens it,
+  /// fetches the "Ver Notas" report, and parses it. Throws the underlying
+  /// error so the caller can classify it.
+  Future<GradeComponent> gradeComponentFor(
+    CourseSection section, {
+    ClassicGradeRetryPolicy? retryPolicy,
+    bool Function()? isStale,
+    void Function(GradeSubjectRetryEvent event)? onRetryEvent,
+  }) async {
+    // Fresh listing to get the current form for this section
+    final listedTargets = await _gradeTargetsFromListing();
+    _GradeTarget target = listedTargets
+        .where((t) => t.courseSectionId == section.courseSectionId)
+        .firstOrNull!;
+    // Note: null check above ensures target is non-null
+
+    final policy = retryPolicy ?? const ClassicGradeRetryPolicy();
+    var attempt = 0;
+
+    while (true) {
+      attempt++;
+
+      if (isStale?.call() == true) {
+        throw const ClassicStaleGradeOperationException();
+      }
+
+      // Emit started for this attempt
+      onRetryEvent?.call(
+        GradeSubjectRetryEvent(
+          stage: GradeRetryStage.started,
+          courseSectionId: section.courseSectionId,
+          attempt: attempt,
+          kind: null,
+        ),
+      );
+
+      try {
+        final result = await _gradeReportForTarget(target);
+        if (result == null) {
+          throw const ClassicFormatException('class has no Ver Notas submenu');
+        }
+        // Success
+        onRetryEvent?.call(
+          GradeSubjectRetryEvent(
+            stage: GradeRetryStage.succeeded,
+            courseSectionId: section.courseSectionId,
+            attempt: attempt,
+            kind: null,
+          ),
+        );
+        return parseCourseGrades(
           result.report,
           description: target.description,
           courseHeader: result.courseHeader,
           periodText: target.periodText,
         );
-        grades.add(grade);
-        onGradeLoaded?.call(grade);
+      } catch (error) {
+        final kind = classifyClassicGradeFailure(error);
+
+        appLog(
+          'SIGAA grades: subject ${section.courseSectionId} attempt $attempt failed (${kind.name})',
+        );
+
+        // Determine if we should retry: next attempt number is attempt + 1
+        final nextAttempt = attempt + 1;
+        final shouldRetry =
+            isRetryableFailureKind(kind) && policy.allowsRetry(nextAttempt);
+
+        if (shouldRetry) {
+          onRetryEvent?.call(
+            GradeSubjectRetryEvent(
+              stage: GradeRetryStage.scheduled,
+              courseSectionId: section.courseSectionId,
+              attempt: nextAttempt,
+              kind: kind,
+            ),
+          );
+          await policy.waitBefore(nextAttempt, delay: policy.delay);
+
+          // Refresh target: invalidate listing cache and rebuild from fresh listing
+          // to get a fresh ViewState (same as wrong-course recovery).
+          final refreshed = await _refreshedTarget(target);
+          if (refreshed != null) {
+            target = refreshed;
+          }
+          // If refresh fails, keep using the previous target
+          continue;
+        }
+
+        // No retry: either permanent failure or retryable but budget exhausted
+        final isExhausted = isRetryableFailureKind(kind);
+        onRetryEvent?.call(
+          GradeSubjectRetryEvent(
+            stage: isExhausted
+                ? GradeRetryStage.exhausted
+                : GradeRetryStage.failed,
+            courseSectionId: section.courseSectionId,
+            attempt: attempt,
+            kind: kind,
+          ),
+        );
+
+        rethrow;
       }
-      onProgress?.call(
-        GradesLoadProgress(completed: index + 1, total: targets.length),
-      );
     }
-    return grades;
   }
 
   /// Academic indices and curricular progress shown in the portal profile.
@@ -295,9 +583,7 @@ class ClassicApi {
 
     for (var index = 0; index < sections.length; index++) {
       final section = sections[index];
-      appLog(
-        'SIGAA attendance: opening class ${index + 1}/${sections.length}',
-      );
+      appLog('SIGAA attendance: opening class ${index + 1}/${sections.length}');
       onProgress?.call(
         AttendanceLoadProgress(
           completed: index,
@@ -627,6 +913,7 @@ class ClassicApi {
         throw const ClassicFormatException('SIGAA class row has no class id');
       }
       if (!seen.add(courseSectionId)) continue;
+
       targets.add((
         courseSectionId: courseSectionId,
         courseCode: courseCode,
@@ -636,6 +923,27 @@ class ClassicApi {
       ));
     }
     return targets;
+  }
+
+  /// Refreshes a target by invalidating the class-listing cache and rebuilding
+  /// the target from a fresh listing. This provides a fresh ViewState for retries
+  /// (transient/jsfState failures), matching the wrong-course recovery behavior.
+  /// Returns the refreshed target if found, or null if the subject is missing
+  /// from the fresh listing (in which case the caller should use the original target).
+  Future<_GradeTarget?> _refreshedTarget(_GradeTarget target) async {
+    appLog('SIGAA grades: refreshing target for ${target.courseSectionId}');
+    source.invalidateCache(coursesPath);
+    final freshTargets = await _gradeTargetsFromListing();
+    final freshTarget = freshTargets
+        .where((t) => t.courseSectionId == target.courseSectionId)
+        .firstOrNull;
+    if (freshTarget == null) {
+      appLog(
+        'SIGAA grades: section ${target.courseSectionId} not found in fresh listing; using previous target',
+      );
+      return null;
+    }
+    return freshTarget;
   }
 
   Future<({Document report, String courseHeader})?> _gradeReportForTarget(
@@ -648,6 +956,7 @@ class ClassicApi {
         validateCourseSection: true,
         expectedCourseCode: target.courseCode,
       );
+
       final courseHeader = courseCodeLine(course)!;
       JsfForm form;
       try {
@@ -656,18 +965,20 @@ class ClassicApi {
         return null;
       }
 
-      return (
-        report: await _post(form, expectedGradeCourseCode: target.courseCode),
-        courseHeader: courseHeader,
+      final report = await _post(
+        form,
+        expectedGradeCourseCode: target.courseCode,
       );
+
+      return (report: report, courseHeader: courseHeader);
     } on ClassicWrongCourseException {
       if (!retryWrongCourse) rethrow;
-      appLog('SIGAA grades: class mismatch; reopening and retrying once');
+      appLog('SIGAA grades: class mismatch; retrying once with same target');
       return _gradeReportForTarget(target, retryWrongCourse: false);
     }
   }
 
-  String _courseCodeFromHeader(String header) =>
+  static String _courseCodeFromHeader(String header) =>
       header.replaceFirst(RegExp(r'\s+-\s*$'), '').split(' - ').first.trim();
 
   Future<Document> _post(
