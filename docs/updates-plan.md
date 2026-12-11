@@ -847,13 +847,23 @@ the installed package.
 API 28+:
 
 ```kotlin
-val flags = PackageManager.GET_SIGNING_CERTIFICATES
+// GET_SIGNATURES is requested as well (deprecated but still supported):
+// on Android 10 (API 29) an archive parsed with GET_SIGNING_CERTIFICATES alone
+// comes back with an empty signingInfo, so no certificate could be read and
+// every update failed verification before the installer was started.
+val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
 val archive = pm.getPackageArchiveInfo(path, flags)
 val installed = pm.getPackageInfo(packageName, flags)
 // compare archive.packageName == packageName
-// compare SHA-256 of archive.signingInfo.apkContentsSigners
-//          with installed.signingInfo.apkContentsSigners
+// compare SHA-256 of archive signingInfo.apkContentsSigners (fallback:
+//          info.signatures when the signers list is empty)
+//          with the same value from the installed package
 ```
+
+Do **not** compare `signingInfo.signingCertificateHistory`: for package archives it is empty on
+some platform versions (reproduced on API 29) even when the APK is correctly v2-signed, which
+rejects valid updates. Compare the current signers instead; a rotated key still matches because the
+downloaded APK is always signed with the certificate currently installed.
 
 API 24–27:
 
@@ -878,6 +888,8 @@ Additional rules:
   localized error instead of a generic "app not installed".
 - Return structured error codes such as `PERMISSION`, `SIGNATURE_MISMATCH`, `BAD_APK`, `IO`, and
   `PACKAGE_MISMATCH`.
+- Log the failure reason (package mismatch, or the archive/installed digest sets) so a device-only
+  failure can be diagnosed from logcat.
 
 ## 9. CI/CD and release workflows
 

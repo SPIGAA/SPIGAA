@@ -444,6 +444,10 @@ class UpdateService {
       rethrow;
     } on PlatformException catch (e) {
       final code = e.code.toUpperCase();
+      appLog(
+        'UpdateService.installDownloadedUpdate: native error code=${e.code} '
+        'message=${e.message}',
+      );
       if (code.contains('PERMISSION')) {
         throw UpdateServiceException(
           UpdateServiceError.installPermission,

@@ -152,6 +152,10 @@ class ApkInstaller(private val activity: MainActivity) : MethodChannel.MethodCal
         } ?: throw ApkInstallException("BAD_APK", "Could not read APK package info.")
 
         if (archive.packageName != packageName) {
+            android.util.Log.e(
+                "ApkInstaller",
+                "Package mismatch: archive=${archive.packageName} installed=$packageName",
+            )
             throw ApkInstallException("BAD_APK", "APK package does not match installed app.")
         }
 
@@ -165,13 +169,22 @@ class ApkInstaller(private val activity: MainActivity) : MethodChannel.MethodCal
         val archiveCerts = signingDigests(archive)
         val installedCerts = signingDigests(installed)
         if (archiveCerts.isEmpty() || installedCerts.isEmpty() || archiveCerts != installedCerts) {
+            android.util.Log.e(
+                "ApkInstaller",
+                "Signature check failed: archive=$archiveCerts installed=$installedCerts",
+            )
             throw ApkInstallException("SIGNATURE_MISMATCH", "APK signing certificate does not match.")
         }
     }
 
     private fun signingFlags(): Int {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
+            // Ask for the legacy certificate list as well: on Android 10 an
+            // archive parsed with GET_SIGNING_CERTIFICATES alone comes back
+            // with an empty signingInfo, which made every downloaded update
+            // fail verification before the installer could run.
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
         } else {
             @Suppress("DEPRECATION")
             PackageManager.GET_SIGNATURES
@@ -180,11 +193,19 @@ class ApkInstaller(private val activity: MainActivity) : MethodChannel.MethodCal
 
     private fun signingDigests(info: android.content.pm.PackageInfo): Set<String> {
         val certs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = info.signingInfo ?: return emptySet()
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
+            // Compare the certificates that actually signed each APK.
+            //
+            // `signingCertificateHistory` must not be used here: for a package
+            // archive (getPackageArchiveInfo) on Android 10 it is empty even
+            // when the APK is correctly v2-signed. Rotated keys still match
+            // because the archive is always signed with the current
+            // certificate, which is what the current signers report.
+            val signers = info.signingInfo?.apkContentsSigners
+            if (!signers.isNullOrEmpty()) {
+                signers
             } else {
-                signingInfo.signingCertificateHistory
+                @Suppress("DEPRECATION")
+                info.signatures ?: return emptySet()
             }
         } else {
             @Suppress("DEPRECATION")
