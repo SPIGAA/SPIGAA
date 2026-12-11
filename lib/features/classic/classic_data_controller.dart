@@ -17,6 +17,7 @@ import 'package:webview_all/webview_all.dart';
 import '../../data/classic/classic.dart';
 import '../../data/logging.dart';
 import 'classic_login_js.dart';
+import 'classic_session_recovery.dart';
 
 /// Lifecycle of the SIGAA session WebView.
 enum ClassicDataStatus {
@@ -76,14 +77,60 @@ class ClassicDataController extends ChangeNotifier
   Completer<void> _warmed = Completer<void>();
   Timer? _warmTimer;
   Timer? _autoRelinkPoll;
-  Completer<bool>? _autoRelinkResult;
+  Completer<ClassicRelinkOutcome>? _autoRelinkResult;
   String? _autoRelinkUsername;
   String? _autoRelinkPassword;
   DateTime? _autoRelinkStartedAt;
   bool _autoRelinkPostClick = false;
   int _autoRelinkClicks = 0;
+
+  /// Whether a relink flow is in progress (set during relinkWithCredentials,
+  /// cleared when the relink completes or is cancelled). While true,
+  /// _onPageFinished does NOT publish [ClassicDataStatus.ready] — it waits
+  /// for the validation probe to succeed via [confirmSessionReady].
+  bool _inRelinkFlow = false;
   final _cache = <String, _Entry>{};
   Future<void> _requestsBusy = Future<void>.value();
+
+  /// Returns a fresh, non-JSF cached response for [path], or null if the entry
+  /// is expired, contains JSF ViewState, or is missing. Evicts JSF and
+  /// expired entries on access. For testing use only.
+  @visibleForTesting
+  String? cachedResponseFor(String path, DateTime now) {
+    final entry = _cache[path];
+    if (entry == null) return null;
+    if (now.difference(entry.at) >= _ttl) {
+      _cache.remove(path);
+      return null;
+    }
+    if (containsJsfViewState(entry.html)) {
+      _cache.remove(path);
+      appLog(
+        'classicData: GET ${redactLogPath(path)} evicted JSF ViewState entry',
+      );
+      return null;
+    }
+    appLog(
+      'classicData: GET ${redactLogPath(path)} cache hit '
+      '(${entry.html.length} chars)',
+    );
+    return entry.html;
+  }
+
+  /// Seeds the cache with a synthetic entry at a specific timestamp.
+  /// For testing use only.
+  @visibleForTesting
+  void seedCacheForTest(String path, String html, DateTime at) {
+    _cache[path] = _Entry(html, at);
+  }
+
+  /// Whether the cache holds any entry for [path] (regardless of freshness or
+  /// JSF content). For testing use only.
+  @visibleForTesting
+  bool hasCachedEntry(String path) => _cache.containsKey(path);
+
+  /// Whether [html] is eligible for caching: it must NOT contain JSF ViewState.
+  static bool isCacheableHtml(String html) => !containsJsfViewState(html);
 
   WebViewController? get webViewController => _controller;
   bool get attached => _controller != null;
@@ -167,25 +214,41 @@ class ClassicDataController extends ChangeNotifier
   }
 
   /// Re-authenticates through the existing hidden WebView without navigating
-  /// away from the user's current app screen. Returns false if the saved
-  /// credentials were rejected, the challenge needed manual interaction, or
-  /// the portal could not be reached in time.
-  Future<bool> relinkWithCredentials({
+  /// away from the user's current app screen.
+  ///
+  /// Returns a [ClassicRelinkOutcome] classifying the result:
+  /// - [ClassicRelinkOutcome.success]: portal reached (session still needs
+  ///   validation via [validateSession] before the controller publishes `ready`)
+  /// - [ClassicRelinkOutcome.credentialsRejected]: login form returned after
+  ///   submit (stored password refused)
+  /// - [ClassicRelinkOutcome.humanVerificationRequired]: Turnstile token never
+  ///   arrived (submit button stayed disabled)
+  /// - [ClassicRelinkOutcome.timedOut]: relink flow timed out
+  /// - [ClassicRelinkOutcome.failed]: any other error
+  ///
+  /// During the relink the controller stays in [ClassicDataStatus.warming]
+  /// and does NOT publish [ClassicDataStatus.ready] when the portal URL is
+  /// reached. The caller must call [validateSession] and then
+  /// [confirmSessionReady] to complete the transition.
+  Future<ClassicRelinkOutcome> relinkWithCredentials({
     required String username,
     required String password,
   }) async {
     final controller = _controller;
-    if (controller == null || _autoRelinkResult != null) return false;
+    if (controller == null || _autoRelinkResult != null) {
+      return ClassicRelinkOutcome.failed;
+    }
 
     _cache.clear();
     _warmTimer?.cancel();
     _warmed = Completer<void>();
-    _autoRelinkResult = Completer<bool>();
+    _autoRelinkResult = Completer<ClassicRelinkOutcome>();
     _autoRelinkUsername = username;
     _autoRelinkPassword = password;
     _autoRelinkStartedAt = DateTime.now();
     _autoRelinkPostClick = false;
     _autoRelinkClicks = 0;
+    _inRelinkFlow = true;
     status = ClassicDataStatus.warming;
     notifyListeners();
     appLog('classicData: starting saved-credential relink');
@@ -198,14 +261,19 @@ class ClassicDataController extends ChangeNotifier
       return await result.future.timeout(
         _autoRelinkTimeout,
         onTimeout: () {
+          // Complete the completer directly with timedOut to avoid
+          // racing with _markNeedsRelink.
+          if (!result.isCompleted) {
+            result.complete(ClassicRelinkOutcome.timedOut);
+          }
           _markNeedsRelink('automatic login timed out');
-          return false;
+          return ClassicRelinkOutcome.timedOut;
         },
       );
     } catch (error) {
       appLog('classicData: automatic relink failed (${error.runtimeType})');
       _markNeedsRelink('automatic login request failed');
-      return false;
+      return ClassicRelinkOutcome.failed;
     } finally {
       _autoRelinkPoll?.cancel();
       _autoRelinkPoll = null;
@@ -215,6 +283,7 @@ class ClassicDataController extends ChangeNotifier
       _autoRelinkStartedAt = null;
       _autoRelinkPostClick = false;
       _autoRelinkClicks = 0;
+      _inRelinkFlow = false;
     }
   }
 
@@ -232,18 +301,82 @@ class ClassicDataController extends ChangeNotifier
     }
   }
 
+  /// Validates that the current WebView session is authenticated.
+  ///
+  /// Performs one authenticated in-page fetch of the portal page **without**
+  /// waiting for the readiness gate (this method *is* the probe that decides
+  /// readiness). Returns `true` if the response is an authenticated portal
+  /// page (not the login page, not `expirada.jsp`, not a captcha wall).
+  ///
+  /// This method bypasses [_ensureReady] intentionally — it must work even
+  /// when the controller is still in [ClassicDataStatus.warming] during a
+  /// relink flow.
+  ///
+  /// The probe runs through the request serialization to avoid clobbering
+  /// concurrent requests' shared result slot (`window.__sigR`).
+  Future<bool> validateSession() async {
+    final controller = _controller;
+    if (controller == null) return false;
+    try {
+      // Fetch the portal page directly with credentials; do not wait for
+      // the warm-up completer. This is the validation probe.
+      final html = await _requestWithoutReady(
+        'fetch(${jsonEncode(portalPath)}, {credentials: "include"})'
+        '.then(function(r){ return r.text(); })',
+        label: 'GET /portais/discente/discente.jsf (validation)',
+      );
+      // Authenticated portal page should NOT contain the login form markers.
+      final isLoginPage =
+          html.contains('user.login') ||
+          html.contains('verTelaLogin.do') ||
+          html.contains('expirada.jsp') ||
+          html.contains('cf-turnstile');
+      appLog('classicData: validation probe loginPage=$isLoginPage');
+      if (isLoginPage) {
+        // Validation failed — session is not authenticated. Move controller
+        // out of warming so it doesn't get stuck waiting for _warmed.
+        _markNeedsRelink('validation probe returned login page');
+      }
+      return !isLoginPage;
+    } catch (error) {
+      appLog('classicData: validation probe failed (${error.runtimeType})');
+      // On error, also mark needs relink to avoid staying stuck in warming.
+      _markNeedsRelink('validation probe error');
+      return false;
+    }
+  }
+
+  /// Confirms the session is ready after a successful validation.
+  ///
+  /// Publishes [ClassicDataStatus.ready], completes the warm-up completer,
+  /// and notifies listeners. Only called after [validateSession] returns
+  /// `true` during a relink flow, or when the initial warm-up reaches the
+  /// portal naturally.
+  void confirmSessionReady() {
+    if (status == ClassicDataStatus.ready) return;
+    _warmTimer?.cancel();
+    status = ClassicDataStatus.ready;
+    if (!_warmed.isCompleted) _warmed.complete();
+    appLog('classicData: session confirmed ready');
+    notifyListeners();
+  }
+
   /// Drops the platform view on host unmount without clearing the WebView's
   /// cookies. Logout uses [clearSession] instead.
+  ///
+  /// Cancels any in-flight relink and ensures the controller never stays
+  /// stuck in [ClassicDataStatus.warming].
   void detach() {
     _warmTimer?.cancel();
     _autoRelinkPoll?.cancel();
     _autoRelinkPoll = null;
     if (_autoRelinkResult case final result? when !result.isCompleted) {
-      result.complete(false);
+      result.complete(ClassicRelinkOutcome.failed);
     }
     _autoRelinkResult = null;
     _autoRelinkUsername = null;
     _autoRelinkPassword = null;
+    _inRelinkFlow = false;
     _controller = null;
     _cache.clear();
     status = ClassicDataStatus.idle;
@@ -254,6 +387,9 @@ class ClassicDataController extends ChangeNotifier
   }
 
   /// Clears the SIGAA WebView session before dropping it on logout.
+  ///
+  /// Cancels any in-flight relink and ensures the controller never stays
+  /// stuck in [ClassicDataStatus.warming].
   Future<void> clearSession() async {
     try {
       await WebViewCookieManager().clearCookies();
@@ -283,14 +419,10 @@ class ClassicDataController extends ChangeNotifier
 
   @override
   Future<String> get(String path) async {
-    final cached = _cache[path];
     final now = DateTime.now();
-    if (cached != null && now.difference(cached.at) < _ttl) {
-      appLog(
-        'classicData: GET ${redactLogPath(path)} cache hit '
-        '(${cached.html.length} chars)',
-      );
-      return cached.html;
+    final cached = cachedResponseFor(path, now);
+    if (cached != null) {
+      return cached;
     }
 
     final safePath = redactLogPath(path);
@@ -300,9 +432,18 @@ class ClassicDataController extends ChangeNotifier
       '.then(function(r){ return r.text(); })',
       label: 'GET $safePath',
     );
-    _cache[path] = _Entry(html, DateTime.now());
+    if (isCacheableHtml(html)) {
+      _cache[path] = _Entry(html, DateTime.now());
+    } else {
+      appLog('classicData: GET $safePath not cached (contains JSF ViewState)');
+    }
     return html;
   }
+
+  /// Returns true if [html] contains a JSF ViewState hidden input.
+  /// Such pages carry server-side view state that must not be cached.
+  static bool containsJsfViewState(String html) =>
+      html.contains('javax.faces.ViewState');
 
   @override
   Future<String> post(Uri action, Map<String, String> fields) =>
@@ -382,6 +523,13 @@ class ClassicDataController extends ChangeNotifier
     );
   }
 
+  @override
+  void invalidateCache(String path) {
+    if (_cache.remove(path) != null) {
+      appLog('classicData: invalidated cache for ${redactLogPath(path)}');
+    }
+  }
+
   /// Serializes every in-page request. They share the WebView's `__sigR` result
   /// slot and SIGAA's JSF ViewState; overlapping fetches can return another
   /// request's body or advance the server-side class state unexpectedly.
@@ -402,14 +550,27 @@ class ClassicDataController extends ChangeNotifier
   Future<String> _request(String expr, {required String label}) =>
       _serializeRequests(() => _requestUnlocked(expr, label: label));
 
-  Future<String> _requestUnlocked(String expr, {required String label}) async {
+  /// Runs one in-page fetch without waiting for the readiness gate.
+  /// Used by the validation probe during relink.
+  Future<String> _requestWithoutReady(String expr, {required String label}) =>
+      _serializeRequests(
+        () => _requestUnlocked(expr, label: label, requireReady: false),
+      );
+
+  Future<String> _requestUnlocked(
+    String expr, {
+    required String label,
+    bool requireReady = true,
+  }) async {
     final stopwatch = Stopwatch()..start();
     appLog(
       'classicData: $label waiting; controller=${status.name}, '
       'page=${_lastPagePath ?? '(none)'}',
     );
     try {
-      await _ensureReady();
+      if (requireReady) {
+        await _ensureReady();
+      }
     } catch (error) {
       appLog(
         'classicData: $label readiness failed after '
@@ -586,27 +747,84 @@ class ClassicDataController extends ChangeNotifier
     final path = _safePath(url);
     _lastPagePath = path;
     appLog('classicData: page finished path=$path');
+
     if (isClassicPortalUrl(url)) {
       _warmTimer?.cancel();
-      status = ClassicDataStatus.ready;
-      if (!_warmed.isCompleted) _warmed.complete();
-      appLog('classicData: portal ready (path=${_safePath(url)})');
-      notifyListeners();
-      final relinkResult = _autoRelinkResult;
-      if (relinkResult != null && !relinkResult.isCompleted) {
-        appLog('classicData: saved-credential relink reached the portal');
-        relinkResult.complete(true);
+      // During a relink flow, do NOT publish ready yet — wait for
+      // validateSession + confirmSessionReady from the recovery orchestrator.
+      if (_inRelinkFlow) {
+        appLog('classicData: relink reached portal; awaiting validation');
+        final relinkResult = _autoRelinkResult;
+        if (relinkResult != null && !relinkResult.isCompleted) {
+          relinkResult.complete(ClassicRelinkOutcome.success);
+        }
+      } else {
+        // Normal warm-up: publish ready immediately.
+        status = ClassicDataStatus.ready;
+        if (!_warmed.isCompleted) _warmed.complete();
+        appLog('classicData: portal ready (path=${_safePath(url)})');
+        notifyListeners();
       }
     } else if (isClassicLoginUrl(url) || url.contains('expirada')) {
       if (_autoRelinkResult != null) {
-        appLog('classicData: preparing saved credentials on login page');
-        _autoRelinkPostClick = false;
-        unawaited(_fillAndPollAutoRelinkForm());
+        // We're in a relink flow and landed back on the login page.
+        // Distinguish: credentials rejected (form returned after submit)
+        // vs human verification required (submit button still disabled).
+        if (_autoRelinkPostClick) {
+          // A submit was attempted. Check if the button is disabled
+          // (Turnstile token never arrived) → humanVerificationRequired.
+          // Otherwise the form came back with an error → credentialsRejected.
+          final controller = _controller;
+          if (controller != null) {
+            unawaited(_checkTurnstileAndCompleteRelink(controller));
+          } else {
+            _completeRelinkWithOutcome(
+              ClassicRelinkOutcome.credentialsRejected,
+            );
+          }
+        } else {
+          // First visit to login page in this relink flow — fill and poll.
+          appLog('classicData: preparing saved credentials on login page');
+          _autoRelinkPostClick = false;
+          unawaited(_fillAndPollAutoRelinkForm());
+        }
       } else {
         _markNeedsRelink('redirected to ${_safePath(url)}');
       }
     }
     // Any other URL (Radware interstitial) keeps waiting: it redirects here.
+  }
+
+  /// Checks the Turnstile submit button state on the login page and
+  /// completes the relink with the appropriate outcome.
+  Future<void> _checkTurnstileAndCompleteRelink(
+    WebViewController controller,
+  ) async {
+    try {
+      final ready = decodeJsBool(
+        await controller.runJavaScriptReturningResult(submitReadyJs),
+      );
+      if (ready) {
+        // Button is enabled but we're back on login page → credentials rejected.
+        _completeRelinkWithOutcome(ClassicRelinkOutcome.credentialsRejected);
+      } else {
+        // Button still disabled → Turnstile never gave a token.
+        _completeRelinkWithOutcome(
+          ClassicRelinkOutcome.humanVerificationRequired,
+        );
+      }
+    } catch (_) {
+      // JS error — assume credentials rejected.
+      _completeRelinkWithOutcome(ClassicRelinkOutcome.credentialsRejected);
+    }
+  }
+
+  void _completeRelinkWithOutcome(ClassicRelinkOutcome outcome) {
+    final result = _autoRelinkResult;
+    if (result != null && !result.isCompleted) {
+      appLog('classicData: relink outcome=${outcome.name}');
+      result.complete(outcome);
+    }
   }
 
   void _onPageStarted(String url) {
@@ -651,6 +869,10 @@ class ClassicDataController extends ChangeNotifier
       return;
     }
     if (DateTime.now().difference(_autoRelinkStartedAt!) > _autoRelinkTimeout) {
+      final result = _autoRelinkResult!;
+      if (!result.isCompleted) {
+        result.complete(ClassicRelinkOutcome.timedOut);
+      }
       _markNeedsRelink('automatic login timed out');
       return;
     }
@@ -676,14 +898,18 @@ class ClassicDataController extends ChangeNotifier
   void _markNeedsRelink(String why) {
     if (status == ClassicDataStatus.needsRelink) {
       final result = _autoRelinkResult;
-      if (result != null && !result.isCompleted) result.complete(false);
+      if (result != null && !result.isCompleted) {
+        result.complete(ClassicRelinkOutcome.failed);
+      }
       return;
     }
     appLog('classicData: relink required ($why)');
     status = ClassicDataStatus.needsRelink;
     if (!_warmed.isCompleted) _warmed.complete();
     final result = _autoRelinkResult;
-    if (result != null && !result.isCompleted) result.complete(false);
+    if (result != null && !result.isCompleted) {
+      result.complete(ClassicRelinkOutcome.failed);
+    }
     notifyListeners();
   }
 

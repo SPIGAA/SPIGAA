@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/data/classic/classic.dart';
+import 'package:student_portal/data/classic/classic_grade_recovery.dart';
 import 'package:student_portal/models.dart';
 
 import 'classic_fixtures.dart';
@@ -184,9 +185,21 @@ void main() {
         fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
       );
 
-      await expectLater(
-        api.gradeComponents(),
-        throwsA(isA<ClassicFormatException>()),
+      // The wrong-course report is still rejected — it is never parsed into a
+      // grade. It is now reported per subject instead of aborting the batch,
+      // so the other subjects can still load.
+      final failures = <ClassicGradeFailure>[];
+      final grades = await api.gradeComponents(onSubjectFailed: failures.add);
+
+      expect(grades, isEmpty);
+      expect(failures, hasLength(1));
+      expect(failures.single.error, isA<ClassicFormatException>());
+      expect(
+        failures.single.kind,
+        anyOf(
+          ClassicGradeFailureKind.wrongCourse,
+          ClassicGradeFailureKind.format,
+        ),
       );
     });
 
@@ -214,6 +227,314 @@ void main() {
         );
       },
     );
+
+    // === New C2 regression tests (coordinated contracts) ===
+
+    test('submenu response with mismatched courseCode is rejected (absences returns other course)', () async {
+      // Open course A's base page, then request absences which returns course B's page.
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'), // Course A: TEST101
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('attendance.html')
+            .replaceFirst('TEST101', 'TEST102'), // Course B: TEST102
+      );
+
+      final doc = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.absences(doc),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+    });
+
+    test('expected courseCode is passed through submenu operations (participants/absences/courseNews/tasks/quizzes)', () async {
+      // We verify the guard is active by having each submenu return a mismatched courseCode
+      // and expecting ClassicWrongCourseException.
+      // The test queues POST responses for each submenu call to a different course's fixture.
+
+      // 1) participants() -> returns course B's participants page
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('participants.html').replaceFirst('TEST101', 'TEST102'),
+      );
+      final doc = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.participants(doc),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+      fake.log.clear();
+
+      // 2) absences() -> returns course B's attendance page
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('attendance.html').replaceFirst('TEST101', 'TEST102'),
+      );
+      final doc2 = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.absences(doc2),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+      fake.log.clear();
+
+      // 3) courseNews() -> returns course B's news page
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('news.html').replaceFirst('TEST101', 'TEST102'),
+      );
+      final doc3 = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.courseNews(doc3),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+      fake.log.clear();
+
+      // 4) tasks() -> returns course B's tasks page
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('tasks.html').replaceFirst('TEST101', 'TEST102'),
+      );
+      final doc4 = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.tasks(doc4),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+      fake.log.clear();
+
+      // 5) quizzes() -> returns course B's quizzes page
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'),
+      );
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('quizzes.html').replaceFirst('TEST101', 'TEST102'),
+      );
+      final doc5 = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.quizzes(doc5),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+    });
+
+    test('lessons toggle POST receives expectedCourseCode (paged lesson fixture -> toggle response mismatched -> rejected)', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'), // Course A
+      );
+      // First POST to lessons returns paginated view for course A
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('paginated_lessons.html'),
+      );
+      // Toggle POST returns the list view but for course B (mismatched)
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('lessons.html').replaceFirst('TEST101', 'TEST102'),
+      );
+
+      final doc = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.lessons(doc),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+    });
+
+    test('lessons initial submenu rejects a mismatched courseCode', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      fake.onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base_a.html'), // Course A
+      );
+      // The initial Principal submenu answers with course B's page.
+      fake.onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('paginated_lessons.html').replaceFirst('TEST101', 'TEST102'),
+      );
+
+      final doc = await api.openCourseSection(fixtureCourseSectionId());
+      await expectLater(
+        api.lessons(doc),
+        throwsA(isA<ClassicWrongCourseException>()),
+      );
+    });
+
+    test('wrong-course grade response triggers cache invalidation + fresh listing (GET coursesPath twice, turmas POST twice)', () async {
+      // Two course sections in the portal
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      // First listing fetch
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+      // First turmas POST for section A
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      // Grade report returns wrong course (OTHER999)
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+      // Fresh listing fetch (after invalidateCache)
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+      // Retry turmas POST for same section A
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      // Correct grade report
+      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+
+      final failures = <ClassicGradeFailure>[];
+      await api.gradeComponents(onSubjectFailed: failures.add);
+
+      // Verify: GET coursesPath happened twice, POST turmas.jsf happened twice
+      final getCoursesCount = fake.log
+          .where((entry) => entry == 'GET ${ClassicApi.coursesPath}')
+          .length;
+      final postTurmasCount = fake.log
+          .where((entry) => entry == 'POST /sigaa/portais/discente/turmas.jsf')
+          .length;
+      expect(getCoursesCount, 2);
+      expect(postTurmasCount, 2);
+    });
+
+    test('original courseSectionId reconstructed correctly (retried POST carries original idTurma)', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+
+      final failures = <ClassicGradeFailure>[];
+      await api.gradeComponents(onSubjectFailed: failures.add);
+
+      // Both turmas POSTs should have the same idTurma (fixture-section-a)
+      // The form field from the onclick is 'formTurmas:open', not 'formTurmas'
+      final turmasPosts = fake.postFieldsLog
+          .where(
+            (fields) => fields.any(
+              (f) => f.key == 'formTurmas:open' && f.value == 'formTurmas:open',
+            ),
+          )
+          .toList();
+      expect(turmasPosts, hasLength(2));
+      for (final fields in turmasPosts) {
+        final idTurma = fields.firstWhere((f) => f.key == 'idTurma').value;
+        expect(idTurma, 'fixture-section-a');
+      }
+    });
+
+    test('wrong-course retry happens at most once (two wrong-course grade reports -> no third POST / returns failure)', () async {
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      // First wrong-course report
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+      // Retry with fresh listing
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      // Second wrong-course report (still wrong) -> should fail, no third retry
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+
+      final failures = <ClassicGradeFailure>[];
+      final grades = await api.gradeComponents(onSubjectFailed: failures.add);
+
+      expect(grades, isEmpty);
+      expect(failures, hasLength(1));
+      expect(failures.single.kind, ClassicGradeFailureKind.wrongCourse);
+      // Only two POSTs to ava/index.jsf (first + retry), not three
+      final postGradesCount = fake.log
+          .where((entry) => entry == 'POST /sigaa/ava/index.jsf')
+          .length;
+      expect(postGradesCount, 2);
+    });
+
+    test('missing section in fresh listing does not substitute another section (original wrong-course failure preserved)', () async {
+      // Fresh listing omits the section that failed; the retry should not
+      // pick a different section and the original failure is reported.
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+      // Fresh listing has only section B (fixture-section-b), not section A
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas_single_b.html'));
+      // No retry POST for section A because it's missing from fresh listing
+
+      final failures = <ClassicGradeFailure>[];
+      final grades = await api.gradeComponents(onSubjectFailed: failures.add);
+
+      expect(grades, isEmpty);
+      expect(failures, hasLength(1));
+      expect(failures.single.kind, ClassicGradeFailureKind.wrongCourse);
+      // Only one turmas POST (no retry for missing section)
+      final postTurmasCount = fake.log
+          .where((entry) => entry == 'POST /sigaa/portais/discente/turmas.jsf')
+          .length;
+      expect(postTurmasCount, 1);
+    });
+
+    test('second wrong-course result fails rather than retrying indefinitely', () async {
+      // This is essentially the same as "wrong-course retry happens at most once"
+      // but spelled out as a distinct assertion: after the internal retry, a second
+      // wrong-course throws rather than scheduling another retry. The outer attempt
+      // count remains 1 because the wrong-course retry happens inside
+      // _gradeReportForTarget, not via the outer retry loop.
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+      fake.onPost(
+        '/sigaa/ava/index.jsf',
+        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+      );
+
+      final failures = <ClassicGradeFailure>[];
+      final grades = await api.gradeComponents(onSubjectFailed: failures.add);
+
+      expect(grades, isEmpty);
+      expect(failures, hasLength(1));
+      expect(failures.single.kind, ClassicGradeFailureKind.wrongCourse);
+      // Outer attempt count is 1 (the wrong-course retry is internal to
+      // _gradeReportForTarget). Verify exactly two grade report POSTs occurred.
+      expect(failures.single.attempts, 1);
+      final postGradesCount = fake.log
+          .where((entry) => entry == 'POST /sigaa/ava/index.jsf')
+          .length;
+      expect(postGradesCount, 2);
+    });
   });
 
   group('class flow', () {

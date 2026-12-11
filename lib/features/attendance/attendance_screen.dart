@@ -4,12 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
-import '../../data/classic/classic.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
+import '../classic/classic_content_controller.dart';
+import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../courses/class_detail_screen.dart';
 import 'subject_attendance_card.dart';
@@ -37,27 +38,25 @@ class AttendanceScreen extends StatefulWidget {
 }
 
 class _AttendanceScreenState extends State<AttendanceScreen> {
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
-
-  List<SubjectAttendance> _subjects = const [];
-  final Set<String> _retrying = {};
-  final ValueNotifier<AttendanceLoadProgress?> _progress = ValueNotifier(null);
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _progressSnackBar;
   bool _snackBarPending = false;
   bool _snackBarDismissed = false;
-  Object? _fatalError;
-  bool _loading = false;
-  bool _attempted = false;
-  int _request = 0;
+  late bool _lastLinked = widget.state.classicLinked;
+
+  ClassicContentController get _content => widget.state.classicContent;
 
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    _maybeLoad();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _syncProgressSnackBar(),
-    );
+    _content.addListener(_onContentChanged);
+    // Deferred: starting a fetch notifies the shared controller, which can
+    // rebuild other listeners that are still being mounted this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _maybeLoad();
+      _syncProgressSnackBar();
+    });
   }
 
   @override
@@ -65,7 +64,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.state != widget.state) {
       oldWidget.state.removeListener(_onStateChanged);
+      oldWidget.state.classicContent.removeListener(_onContentChanged);
       widget.state.addListener(_onStateChanged);
+      _content.addListener(_onContentChanged);
+      _lastLinked = widget.state.classicLinked;
+      _progressSnackBar?.close();
+      _progressSnackBar = null;
+      _snackBarPending = false;
+      _snackBarDismissed = false;
     }
     if (!oldWidget.active && widget.active) _maybeLoad();
     WidgetsBinding.instance.addPostFrameCallback(
@@ -76,57 +82,45 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   @override
   void dispose() {
     widget.state.removeListener(_onStateChanged);
+    _content.removeListener(_onContentChanged);
     _progressSnackBar?.close();
-    _progress.dispose();
-    _request++;
     super.dispose();
   }
 
+  /// Lazy by design: never touches the network until this destination is
+  /// selected and the site is linked. `ensure` is idempotent, so repeated
+  /// pulses (shell rebuilds, AppState notifications) join the same load.
   void _maybeLoad() {
-    if (!widget.active || !widget.state.classicLinked || _loading) return;
-    if (!_attempted) {
-      unawaited(_load());
-      return;
-    }
-    final error = _fatalError;
-    if (error != null &&
-        classicNeedsRelink(error) &&
-        (widget.state.classicSourceOverride != null ||
-            widget.state.classicData.ready)) {
-      unawaited(_load());
-    }
+    if (!widget.active || !widget.state.classicLinked) return;
+    unawaited(_content.ensureAttendance());
   }
 
   void _onStateChanged() {
     if (!mounted) return;
-    if (!widget.state.classicLinked) {
-      if (_attempted ||
-          _subjects.isNotEmpty ||
-          _fatalError != null ||
-          _loading) {
-        setState(_clear);
-        _syncProgressSnackBar();
-      }
-      return;
+    final linked = widget.state.classicLinked;
+    final linkedChanged = linked != _lastLinked;
+    _lastLinked = linked;
+    // Rebuild for status changes too: the body renders a re-link prompt from
+    // `classicData.status` even when cached attendance rows are still present.
+    if (linkedChanged || linked) setState(() {});
+    if (linked) {
+      if (widget.active) _maybeLoad();
+    } else {
+      _syncProgressSnackBar();
     }
-    _maybeLoad();
   }
 
-  void _clear() {
-    _request++;
-    _loading = false;
-    _attempted = false;
-    _subjects = const [];
-    _progress.value = null;
-    _fatalError = null;
-    _retrying.clear();
+  void _onContentChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _syncProgressSnackBar();
   }
 
   /// Shows one long-lived snackbar while subjects load and closes it when the
   /// load ends or the Attendance destination is no longer selected.
   void _syncProgressSnackBar() {
     if (!mounted) return;
-    final loading = _loading && widget.active;
+    final loading = _content.attendanceLoading && widget.active;
     if (loading) {
       if (_progressSnackBar != null || _snackBarPending || _snackBarDismissed) {
         return;
@@ -134,13 +128,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       _snackBarPending = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _snackBarPending = false;
-        if (!mounted || !_loading || !widget.active) return;
+        if (!mounted || !_content.attendanceLoading || !widget.active) return;
         final messenger = ScaffoldMessenger.maybeOf(context);
         if (messenger == null) return;
         final controller = messenger.showSnackBar(
           SnackBar(
             duration: const Duration(hours: 1),
-            content: _AttendanceProgressSnackBar(progress: _progress),
+            content: _AttendanceProgressSnackBar(controller: _content),
           ),
         );
         _progressSnackBar = controller;
@@ -160,90 +154,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
   }
 
-  Future<void> _load() async {
-    if (!widget.state.classicLinked) return;
-    final request = ++_request;
-    final loaded = <SubjectAttendance>[];
-    setState(() {
-      _loading = true;
-      _attempted = true;
-      _fatalError = null;
-      _progress.value = null;
-      _retrying.clear();
-    });
-    _syncProgressSnackBar();
-
-    try {
-      final result = await _api.attendanceSummary(
-        onProgress: (progress) {
-          if (!mounted || request != _request) return;
-          _progress.value = progress;
-        },
-        onSubjectLoaded: (subject) {
-          if (!mounted || request != _request) return;
-          loaded.add(subject);
-          setState(() => _subjects = List.unmodifiable(loaded));
-        },
-      );
-      if (!mounted || request != _request) return;
-      setState(() {
-        _subjects = List.unmodifiable(result);
-        _loading = false;
-      });
-      _syncProgressSnackBar();
-    } on ClassicNeedsRelinkException catch (error) {
-      if (!mounted || request != _request) return;
-      setState(() {
-        _fatalError = error;
-        _loading = false;
-      });
-      _syncProgressSnackBar();
-    } catch (error) {
-      if (!mounted || request != _request) return;
-      setState(() {
-        _fatalError = error;
-        _loading = false;
-      });
-      _syncProgressSnackBar();
-    }
-  }
-
-  Future<void> _retry(SubjectAttendance subject) async {
-    final id = subject.courseSection.courseSectionId;
-    if (_retrying.contains(id)) return;
-    final request = _request;
-    setState(() => _retrying.add(id));
-    try {
-      final updated = await _api.attendanceFor(subject.courseSection);
-      if (!mounted || request != _request) return;
-      setState(() {
-        _subjects = [
-          for (final item in _subjects)
-            if (item.courseSection.courseSectionId == id) updated else item,
-        ];
-      });
-    } on ClassicNeedsRelinkException catch (error) {
-      if (!mounted || request != _request) return;
-      setState(() => _fatalError = error);
-    } catch (error) {
-      if (!mounted || request != _request) return;
-      setState(() {
-        _subjects = [
-          for (final item in _subjects)
-            if (item.courseSection.courseSectionId == id)
-              SubjectAttendance(
-                courseSection: subject.courseSection,
-                error: error,
-              )
-            else
-              item,
-        ];
-      });
-    } finally {
-      if (mounted && request == _request) {
-        setState(() => _retrying.remove(id));
-      }
-    }
+  Future<void> _refresh() {
+    if (!widget.state.classicLinked) return Future<void>.value();
+    return _content.refreshAttendance();
   }
 
   void _openSubject(SubjectAttendance subject) {
@@ -265,7 +178,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.attendanceTitle)),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: ResponsiveContent(maxWidth: 960, child: _body(l10n)),
       ),
     );
@@ -284,9 +197,26 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       );
     }
 
-    final error = _fatalError;
-    if (_subjects.isEmpty) {
-      if (_loading) {
+    final error = _content.attendanceError;
+    final loading = _content.attendanceLoading;
+    final subjects = _content.attendance ?? const <SubjectAttendance>[];
+
+    // A dead session wins over cached/partial rows: retries and refreshes
+    // cannot succeed until the portal is re-linked.
+    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ClassicLinkPrompt(
+            state: widget.state,
+            message: l10n.classicRelinkNeeded,
+          ),
+        ],
+      );
+    }
+
+    if (subjects.isEmpty) {
+      if (loading) {
         return ListView(
           children: const [
             SizedBox(
@@ -296,7 +226,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ],
         );
       }
-      if (!_attempted) {
+      if (error == null && _content.attendance == null) {
         // Inactive destinations stay mounted inside the shell's IndexedStack;
         // avoid an animating spinner (and any fetch) until selected.
         if (!widget.active) return const SizedBox.shrink();
@@ -316,17 +246,31 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       );
     }
 
+    // A per-subject page can fail with a dead session while the summary itself
+    // succeeded. Promote that to the same re-link prompt the old screen showed
+    // instead of leaving rows with a generic retry that cannot work.
+    if (_content.attendanceNeedsRelink) {
+      for (final subject in subjects) {
+        final rowError = subject.error;
+        if (rowError != null && classicNeedsRelink(rowError)) {
+          return _errorBody(rowError, l10n);
+        }
+      }
+    }
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
         if (error != null)
-          _InlineError(state: widget.state, error: error, onRetry: _load),
-        for (final subject in _subjects)
+          _InlineError(state: widget.state, error: error, onRetry: _refresh),
+        for (final subject in subjects)
           SubjectAttendanceCard(
             subject: subject,
-            retrying: _retrying.contains(subject.courseSection.courseSectionId),
+            retrying: _content.attendanceRetrying.contains(
+              subject.courseSection.courseSectionId,
+            ),
             onTap: () => _openSubject(subject),
-            onRetry: () => _retry(subject),
+            onRetry: () => _content.retryAttendance(subject.courseSection),
           ),
       ],
     );
@@ -344,7 +288,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         else ...[
           EmptyStateCard(classicErrorText(error, l10n)),
           const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          FilledButton.tonal(
+            onPressed: _refresh,
+            child: Text(l10n.retryButton),
+          ),
         ],
       ],
     );
@@ -352,15 +299,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 }
 
 class _AttendanceProgressSnackBar extends StatelessWidget {
-  const _AttendanceProgressSnackBar({required this.progress});
+  const _AttendanceProgressSnackBar({required this.controller});
 
-  final ValueNotifier<AttendanceLoadProgress?> progress;
+  final ClassicContentController controller;
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AttendanceLoadProgress?>(
-      valueListenable: progress,
-      builder: (context, progress, _) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final progress = controller.attendanceProgress;
         final l10n = context.l10n;
         final total = progress?.total ?? 0;
         final completed = progress?.completed ?? 0;

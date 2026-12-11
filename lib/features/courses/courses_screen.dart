@@ -1,14 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
-import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
+import '../classic/classic_data_controller.dart';
 import 'class_detail_screen.dart';
 
 /// Courses: classes enrolled in the current period, straight from the
@@ -24,66 +22,51 @@ class CoursesScreen extends StatefulWidget {
 }
 
 class _CoursesScreenState extends State<CoursesScreen> {
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
-
-  List<CourseSection>? _courseSections;
-  Object? _error;
-  bool _loading = false;
+  late bool _lastLinked = widget.state.classicLinked;
 
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    _load();
+    widget.state.classicContent.addListener(_onContentChanged);
+    // Deferred: starting a fetch notifies the shared controller, which can
+    // rebuild other listeners that are still being mounted this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.state.classicLinked) {
+        widget.state.classicContent.ensureCourses();
+      }
+    });
   }
 
   @override
   void dispose() {
     widget.state.removeListener(_onStateChanged);
+    widget.state.classicContent.removeListener(_onContentChanged);
     super.dispose();
   }
 
-  /// The first load can outlive (or precede) link/warm-up state changes:
-  /// retry whenever AppState moves and we still have nothing.
+  /// On every AppState move (link, warm-up, relink, logout) the controller is
+  /// asked for its data again; `ensure` is idempotent and joins in-flight
+  /// work, so this reloads only when an invalidation cleared the cache.
   void _onStateChanged() {
-    final relinkCompleted =
-        widget.state.classicData.status == ClassicDataStatus.ready &&
-        _error != null &&
-        classicNeedsRelink(_error!);
-    if (widget.state.classicLinked &&
-        !_loading &&
-        ((_courseSections == null && _error == null) || relinkCompleted)) {
-      _load();
-    }
+    if (!mounted) return;
+    final linked = widget.state.classicLinked;
+    final linkedChanged = linked != _lastLinked;
+    _lastLinked = linked;
+    // Rebuild for status changes too: the body renders a re-link prompt from
+    // `classicData.status` even when cached courses are still present.
+    if (linkedChanged || linked) setState(() {});
+    if (linked) widget.state.classicContent.ensureCourses();
   }
 
-  Future<void> _load() async {
-    if (!widget.state.classicLinked) {
-      setState(() {
-        _courseSections = null;
-        _error = null;
-        _loading = false;
-      });
-      return;
-    }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final courseSections = await _api.courseSections();
-      if (!mounted) return;
-      setState(() {
-        _courseSections = courseSections;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e;
-        _loading = false;
-      });
-    }
+  void _onContentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _refresh() {
+    if (!widget.state.classicLinked) return Future<void>.value();
+    return widget.state.classicContent.refreshCourses();
   }
 
   @override
@@ -92,7 +75,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.coursesTitle)),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: ResponsiveContent(maxWidth: 960, child: _body(l10n)),
       ),
     );
@@ -108,8 +91,25 @@ class _CoursesScreenState extends State<CoursesScreen> {
       );
     }
 
-    final error = _error;
-    if (error != null && _courseSections == null) {
+    final content = widget.state.classicContent;
+    final error = content.coursesError;
+    final courseSections = content.courses;
+
+    // A dead session wins over cached rows: a retry cannot work until the
+    // portal is re-linked.
+    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ClassicLinkPrompt(
+            state: widget.state,
+            message: l10n.classicRelinkNeeded,
+          ),
+        ],
+      );
+    }
+
+    if (error != null && courseSections == null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -121,13 +121,15 @@ class _CoursesScreenState extends State<CoursesScreen> {
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),
             const SizedBox(height: 16),
-            FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+            FilledButton.tonal(
+              onPressed: _refresh,
+              child: Text(l10n.retryButton),
+            ),
           ],
         ],
       );
     }
 
-    final courseSections = _courseSections;
     if (courseSections == null) {
       return ListView(
         children: const [

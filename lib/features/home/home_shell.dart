@@ -65,6 +65,9 @@ class _HomeShellState extends State<HomeShell> {
       ),
       _Destination(Icons.school_outlined, Icons.school, l10n.navCourses),
     ];
+    // The tabbed screens keep one element identity for the whole shell
+    // lifetime. Only the surrounding scaffold/navigation adapts to width, so
+    // crossing a breakpoint never disposes a screen or its state.
     final content = Stack(
       children: [
         IndexedStack(
@@ -80,66 +83,96 @@ class _HomeShellState extends State<HomeShell> {
             CoursesScreen(state: widget.state),
           ],
         ),
-        ClassicDataHost(state: widget.state),
       ],
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < _tabletBreakpoint) {
-          return Scaffold(
-            body: content,
-            bottomNavigationBar: _FloatingNavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: widget.state.selectHomeTab,
-              destinations: [
-                for (final item in destinations)
-                  NavigationDestination(
-                    icon: Icon(item.icon),
-                    selectedIcon: Icon(item.selectedIcon),
-                    label: item.label,
-                  ),
-              ],
-            ),
-          );
-        }
+    final navigationDestinations = [
+      for (final item in destinations)
+        NavigationDestination(
+          icon: Icon(item.icon),
+          selectedIcon: Icon(item.selectedIcon),
+          label: item.label,
+        ),
+    ];
 
-        final extended = constraints.maxWidth >= _extendedRailBreakpoint;
-        return Scaffold(
-          body: SafeArea(
-            child: Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _index,
-                  onDestinationSelected: widget.state.selectHomeTab,
-                  extended: extended,
-                  labelType: extended ? null : NavigationRailLabelType.all,
-                  leading: SizedBox(
-                    width: extended ? 256 : 72,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 12, bottom: 16),
-                      child: _ProfileRailCard(
-                        state: widget.state,
-                        extended: extended,
+    // One outer Stack: the scaffold (responsive chrome only) and the hidden
+    // SIGAA host are siblings, so the host survives every width change and
+    // detaches only when the shell itself unmounts (logout / sign-in).
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < _tabletBreakpoint;
+              final extended = constraints.maxWidth >= _extendedRailBreakpoint;
+
+              return Scaffold(
+                body: SafeArea(
+                  // The phone layout keeps its old behavior: the screens' own
+                  // AppBars paint the status bar, and the floating bar handles
+                  // the bottom inset. The desktop layout insets all sides
+                  // around the rail. Only the insets change here — the
+                  // SafeArea stays in the same position, so the content keeps
+                  // its element identity.
+                  top: !compact,
+                  bottom: !compact,
+                  left: !compact,
+                  right: !compact,
+                  child: Row(
+                    children: [
+                      if (!compact)
+                        NavigationRail(
+                          selectedIndex: _index,
+                          onDestinationSelected: widget.state.selectHomeTab,
+                          extended: extended,
+                          labelType: extended
+                              ? null
+                              : NavigationRailLabelType.all,
+                          leading: SizedBox(
+                            width: extended ? 256 : 72,
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                top: 12,
+                                bottom: 16,
+                              ),
+                              child: _ProfileRailCard(
+                                state: widget.state,
+                                extended: extended,
+                              ),
+                            ),
+                          ),
+                          destinations: [
+                            for (final item in destinations)
+                              NavigationRailDestination(
+                                icon: Icon(item.icon),
+                                selectedIcon: Icon(item.selectedIcon),
+                                label: Text(item.label),
+                              ),
+                          ],
+                        ),
+                      if (!compact) const VerticalDivider(width: 1),
+                      // Keyed so the content element is matched across the
+                      // rail insertion/removal as the row's children change.
+                      Expanded(
+                        key: const ValueKey('home-content'),
+                        child: content,
                       ),
-                    ),
+                    ],
                   ),
-                  destinations: [
-                    for (final item in destinations)
-                      NavigationRailDestination(
-                        icon: Icon(item.icon),
-                        selectedIcon: Icon(item.selectedIcon),
-                        label: Text(item.label),
-                      ),
-                  ],
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: content),
-              ],
-            ),
+                bottomNavigationBar: compact
+                    ? _FloatingNavigationBar(
+                        selectedIndex: _index,
+                        onDestinationSelected: widget.state.selectHomeTab,
+                        destinations: navigationDestinations,
+                      )
+                    : null,
+              );
+            },
           ),
-        );
-      },
+        ),
+        Positioned.fill(child: ClassicDataHost(state: widget.state)),
+      ],
     );
   }
 }

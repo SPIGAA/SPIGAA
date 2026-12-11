@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<body>
+  <form id="formTurmas" action="/sigaa/portais/discente/turmas.jsf" method="post">
+    <input type="hidden" name="idTurma" value="fixture-section-a"/>
+    <input type="hidden" name="javax.faces.ViewState" value="turmas-state"/>
+  </form>
+  <table class="listagem">
+    <thead>
+      <tr>
+        <td>Disciplina</td>
+        <td>Turma</td>
+        <td>Alunos</td>
+        <td>Créditos</td>
+        <td>Horário</td>
+        <td></td>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td class="periodo" colspan="6">2026.2</td></tr>
+      <tr>
+        <td>TEST101 - Synthetic Course A</td><td>A</td><td>25</td><td>4</td><td>4T34</td>
+        <td><a onclick="jsfcljs(document.getElementById('formTurmas'),{'formTurmas:open':'formTurmas:open','idTurma':'fixture-section-a'},'');return false">Acessar</a></td>
+      </tr>
+      <tr>
+        <td>TEST102 - Synthetic Course B</td><td>B</td><td>22</td><td>4</td><td>5T12</td>
+        <td><a onclick="jsfcljs(document.getElementById('formTurmas'),{'formTurmas:open':'formTurmas:open','idTurma':'fixture-section-b'},'');return false">Acessar</a></td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>
