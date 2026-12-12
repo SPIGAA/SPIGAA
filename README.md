@@ -9,6 +9,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Flutter-Framework-02569B?logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-Language-0175C2?logo=dart&logoColor=white" alt="Dart" />
+  <a href="https://www.codefactor.io/repository/github/spigaa/spigaa"><img src="https://www.codefactor.io/repository/github/spigaa/spigaa/badge" alt="CodeFactor" /></a>
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0" />
 </p>
 
