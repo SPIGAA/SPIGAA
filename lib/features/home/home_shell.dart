@@ -12,6 +12,23 @@ import '../attendance/attendance_screen.dart';
 import '../profile/profile_screen.dart';
 import '../../widgets/user_avatar.dart';
 
+/// Scope that provides the dynamic bottom navigation bar clearance.
+/// In compact (phone) mode this equals the floating pill height + bottom inset.
+/// In desktop/tablet mode (NavigationRail) this is 0.
+class BottomBarClearanceScope extends InheritedNotifier<ValueNotifier<double>> {
+  const BottomBarClearanceScope({
+    super.key,
+    required super.notifier,
+    required super.child,
+  });
+
+  static double of(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<BottomBarClearanceScope>();
+    return scope?.notifier?.value ?? 0.0;
+  }
+}
+
 /// Bottom navigation shell: Home, Schedule, Grades, Attendance, Classes.
 ///
 /// Also hosts [ClassicDataHost] — the off-screen WebView session that feeds
@@ -32,6 +49,10 @@ class _HomeShellState extends State<HomeShell> {
 
   int _index = 0;
 
+  final _floatingNavKey = GlobalKey();
+  final _clearanceNotifier = ValueNotifier<double>(0.0);
+  bool _clearanceMeasured = false;
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +63,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     widget.state.removeListener(_syncSelectedTab);
+    _clearanceNotifier.dispose();
     super.dispose();
   }
 
@@ -49,6 +71,32 @@ class _HomeShellState extends State<HomeShell> {
     if (_index != widget.state.homeTabIndex) {
       setState(() => _index = widget.state.homeTabIndex);
     }
+  }
+
+  void _measureClearance(bool compact) {
+    if (!compact) {
+      if (_clearanceNotifier.value != 0.0) {
+        _clearanceNotifier.value = 0.0;
+      }
+      _clearanceMeasured = false;
+      return;
+    }
+    if (_clearanceMeasured) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final renderBox =
+          _floatingNavKey.currentContext?.findRenderObject() as RenderBox?;
+      if (renderBox == null || !renderBox.hasSize) return;
+
+      final pillHeight = renderBox.size.height;
+      final bottomInset = MediaQuery.of(context).padding.bottom;
+      // The floating bar has a 12px bottom margin in its SafeArea minimum.
+      // Use the max of the system inset and 12px to account for the gap.
+      final gap = bottomInset > 12 ? bottomInset : 12.0;
+      _clearanceNotifier.value = pillHeight + gap;
+      _clearanceMeasured = true;
+    });
   }
 
   @override
@@ -65,9 +113,6 @@ class _HomeShellState extends State<HomeShell> {
       ),
       _Destination(Icons.school_outlined, Icons.school, l10n.navCourses),
     ];
-    // The tabbed screens keep one element identity for the whole shell
-    // lifetime. Only the surrounding scaffold/navigation adapts to width, so
-    // crossing a breakpoint never disposes a screen or its state.
     final content = Stack(
       children: [
         IndexedStack(
@@ -95,9 +140,6 @@ class _HomeShellState extends State<HomeShell> {
         ),
     ];
 
-    // One outer Stack: the scaffold (responsive chrome only) and the hidden
-    // SIGAA host are siblings, so the host survives every width change and
-    // detaches only when the shell itself unmounts (logout / sign-in).
     return Stack(
       children: [
         Positioned.fill(
@@ -106,14 +148,11 @@ class _HomeShellState extends State<HomeShell> {
               final compact = constraints.maxWidth < _tabletBreakpoint;
               final extended = constraints.maxWidth >= _extendedRailBreakpoint;
 
+              _measureClearance(compact);
+
               return Scaffold(
+                extendBody: compact,
                 body: SafeArea(
-                  // The phone layout keeps its old behavior: the screens' own
-                  // AppBars paint the status bar, and the floating bar handles
-                  // the bottom inset. The desktop layout insets all sides
-                  // around the rail. Only the insets change here — the
-                  // SafeArea stays in the same position, so the content keeps
-                  // its element identity.
                   top: !compact,
                   bottom: !compact,
                   left: !compact,
@@ -151,17 +190,21 @@ class _HomeShellState extends State<HomeShell> {
                           ],
                         ),
                       if (!compact) const VerticalDivider(width: 1),
-                      // Keyed so the content element is matched across the
-                      // rail insertion/removal as the row's children change.
+                      // Wrap content with BottomBarClearanceScope so screens can
+                      // read the dynamic clearance for bottom padding.
                       Expanded(
                         key: const ValueKey('home-content'),
-                        child: content,
+                        child: BottomBarClearanceScope(
+                          notifier: _clearanceNotifier,
+                          child: content,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 bottomNavigationBar: compact
                     ? _FloatingNavigationBar(
+                        key: _floatingNavKey,
                         selectedIndex: _index,
                         onDestinationSelected: widget.state.selectHomeTab,
                         destinations: navigationDestinations,
@@ -178,12 +221,9 @@ class _HomeShellState extends State<HomeShell> {
 }
 
 /// Floating pill-style bottom bar used on phones.
-///
-/// The [NavigationBar] keeps its semantics (and selected index), while the
-/// surrounding material supplies the inset, rounded shape and shadow that
-/// lift it off the page background.
 class _FloatingNavigationBar extends StatelessWidget {
   const _FloatingNavigationBar({
+    super.key,
     required this.selectedIndex,
     required this.onDestinationSelected,
     required this.destinations,
@@ -198,6 +238,10 @@ class _FloatingNavigationBar extends StatelessWidget {
     final theme = Theme.of(context);
     const barHeight = 64.0;
     const radius = barHeight / 2;
+
+    final pillColor = theme.colorScheme.surfaceContainerHigh.withValues(
+      alpha: 0.65,
+    );
 
     return SafeArea(
       top: false,
@@ -216,7 +260,7 @@ class _FloatingNavigationBar extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
           child: Material(
-            color: theme.colorScheme.surfaceContainerHigh,
+            color: pillColor,
             child: NavigationBarTheme(
               data: const NavigationBarThemeData(
                 iconTheme: WidgetStatePropertyAll(IconThemeData(size: 28)),
@@ -226,12 +270,10 @@ class _FloatingNavigationBar extends StatelessWidget {
                 onDestinationSelected: onDestinationSelected,
                 destinations: destinations,
                 labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
-                // Only the filled/unfilled icon marks the active destination.
                 indicatorColor: Colors.transparent,
-                // No ripple/press highlight when a destination is tapped.
-                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
+                // overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                // backgroundColor: Colors.transparent,
+                // surfaceTintColor: Colors.transparent,
                 elevation: 0,
                 height: barHeight,
               ),
