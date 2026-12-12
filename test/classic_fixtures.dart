@@ -94,3 +94,71 @@ class FakeClassicSource implements ClassicHtmlSource {
     // This is a no-op for tests but satisfies the interface.
   }
 }
+
+/// The course page for one of the two same-name sections. The form action is
+/// rewritten to the grade-report endpoint, like the other grade fixtures do.
+String sameNameCoursePage(String courseCode) => fixture('course_base.html')
+    .replaceFirst('TEST101', courseCode)
+    .replaceFirst(
+      '/sigaa/ensino/turma/consultar_turma.jsf',
+      '/sigaa/ava/index.jsf',
+    );
+
+/// Serves two current sections that share the same display name
+/// ("Synthetic Course") but have distinct `idTurma`s, so only the id can tell
+/// them apart. Used to prove identity never falls back to the description.
+///
+/// Course pages are answered by `idTurma`; grade reports have no subject field,
+/// so they are queued in request order (the batch is sequential).
+class TwoSectionGradeSource extends FakeClassicSource {
+  TwoSectionGradeSource({
+    Set<String> failingSubjects = const {},
+    Map<String, int> maxFailuresBySubject = const {},
+    this._failure = const ClassicNeedsRelinkException(),
+    List<String> gradeReports = const [
+      'grades.html',
+      'grades_same_name_b.html',
+    ],
+  }) : _failing = failingSubjects,
+       _maxFailures = maxFailuresBySubject,
+       _reports = List.of(gradeReports) {
+    onGet(ClassicApi.portalPath, fixture('portal_same_name.html'));
+    onGet(ClassicApi.coursesPath, fixture('turmas_same_name.html'));
+  }
+
+  static const String sectionA = 'fixture-section-a';
+  static const String sectionB = 'fixture-section-b';
+
+  final Set<String> _failing;
+  final Map<String, int> _maxFailures;
+  final Object _failure;
+  final List<String> _reports;
+  final Map<String, int> _attempts = {};
+
+  int attemptsFor(String subjectId) => _attempts[subjectId] ?? 0;
+
+  /// Appends grade reports for later loads (each successful subject consumes one).
+  void queueReports(Iterable<String> fixtureNames) =>
+      _reports.addAll(fixtureNames);
+
+  @override
+  Future<String> post(Uri action, Map<String, String> fields) async {
+    if (action.path == '/sigaa/portais/discente/turmas.jsf') {
+      final idTurma = fields['idTurma'];
+      if (idTurma != null) {
+        final attempts = (_attempts[idTurma] ?? 0) + 1;
+        _attempts[idTurma] = attempts;
+        if (_failing.contains(idTurma) &&
+            attempts <= (_maxFailures[idTurma] ?? 0)) {
+          throw _failure;
+        }
+      }
+      if (idTurma == sectionA) return sameNameCoursePage('TEST101');
+      if (idTurma == sectionB) return sameNameCoursePage('TEST102');
+    }
+    if (action.path == '/sigaa/ava/index.jsf' && _reports.isNotEmpty) {
+      return fixture(_reports.removeAt(0));
+    }
+    return super.post(action, fields);
+  }
+}

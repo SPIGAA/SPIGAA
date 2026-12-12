@@ -4,12 +4,83 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:student_portal/models.dart';
+import 'package:student_portal/data/auth_service.dart';
+import 'package:student_portal/data/classic/classic.dart';
+import 'package:student_portal/data/session.dart';
 import 'package:student_portal/state/app_state.dart';
+import 'package:student_portal/state/classic_credentials.dart';
 import 'package:student_portal/features/grades/grades_screen.dart';
 
+import 'classic_fixtures.dart';
 import 'localized_app.dart';
+
+const _syntheticStudentId = 700001;
+
+class _StubAuth extends AuthService {
+  @override
+  Future<Session> login(String username, String password) async => Session(
+    accessToken: 'test-access',
+    refreshToken: 'test-refresh',
+    expiresAt: DateTime.now().add(const Duration(hours: 1)),
+  );
+}
+
+class _StubCredentials extends ClassicCredentialsStore {
+  @override
+  Future<void> save(String username, String password) async {}
+}
+
+http.Client _mockClient() => MockClient((request) async {
+  switch (request.url.path) {
+    case '/user':
+      return http.Response(
+        '{"usuario":"student","nome":"Test","sobrenome":"Student",'
+        '"email":"student@example.invalid"}',
+        200,
+      );
+    case '/v1/matriculas':
+      return http.Response(
+        '[{"matricula":1001,"idDiscente":$_syntheticStudentId,'
+        '"curso":"Sample course","ano":2026,"periodo":2}]',
+        200,
+      );
+    case '/v1/horarios/$_syntheticStudentId':
+      return http.Response('[]', 200);
+    default:
+      return http.Response('Unexpected Meu IFSC request', 500);
+  }
+});
+
+/// A logged-in state whose SIGAA transport is the in-memory fixture source.
+Future<AppState> _linkedState(ClassicHtmlSource source) async {
+  SharedPreferences.setMockInitialValues({});
+  final state = AppState(
+    auth: _StubAuth(),
+    client: _mockClient(),
+    classicCredentials: _StubCredentials(),
+    classicSourceOverride: source,
+  )..classicLinked = true;
+  addTearDown(state.dispose);
+  await state.login('student', 'password');
+  return state;
+}
+
+FakeClassicSource _singleCourseSource() => FakeClassicSource()
+  ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+  ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
+  ..onPost(
+    '/sigaa/portais/discente/turmas.jsf',
+    fixture('course_base.html').replaceFirst(
+      '/sigaa/ensino/turma/consultar_turma.jsf',
+      '/sigaa/ava/index.jsf',
+    ),
+  )
+  ..onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
 
 GradeComponent _comp(
   String name,
@@ -33,9 +104,7 @@ Future<void> _pump(WidgetTester tester, List<GradeComponent> grades) async {
 }
 
 void main() {
-  testWidgets('prompts to link SIGAA before loading grades', (
-    tester,
-  ) async {
+  testWidgets('prompts to link SIGAA before loading grades', (tester) async {
     final state = AppState();
     await pumpLocalized(tester, GradesScreen(state: state));
 
@@ -256,4 +325,69 @@ void main() {
     expect(find.text('9.0'), findsNWidgets(2));
     expect(find.text('calculada'), findsNothing);
   });
+
+  // Identity regressions: a refresh must never duplicate a subject card.
+  testWidgets('a refresh after the courses load keeps one card per subject', (
+    tester,
+  ) async {
+    final source = _singleCourseSource();
+    final state = await _linkedState(source);
+
+    // Cold start (no course list yet), then the courses screen loads it and the
+    // user pulls to refresh — the sequence that used to double every card.
+    await state.ensureGradesLoaded();
+    await state.classicContent.ensureCourses();
+    await state.refreshGrades();
+
+    await pumpLocalized(tester, GradesScreen(state: state));
+
+    expect(find.text('Synthetic Course'), findsOneWidget);
+    expect(state.gradeSubjects, hasLength(1));
+  });
+
+  testWidgets('two sections sharing a display name render as two cards, '
+      'each with its own grade', (tester) async {
+    final state = await _linkedState(TwoSectionGradeSource());
+
+    await state.ensureGradesLoaded();
+    await pumpLocalized(tester, GradesScreen(state: state));
+
+    expect(find.text('Synthetic Course'), findsNWidgets(2));
+    // Section A's report shows 3.0, section B's shows 7.0.
+    expect(find.text('3.0'), findsOneWidget);
+    expect(find.text('7.0'), findsOneWidget);
+    expect(state.gradeSubjects, hasLength(2));
+  });
+
+  testWidgets(
+    'ambiguous descriptions never associate a grade with an arbitrary section',
+    (tester) async {
+      final state = await _linkedState(TwoSectionGradeSource());
+      await state.ensureGradesLoaded();
+      expect(state.gradeSubjects, hasLength(2));
+
+      // Replace the aggregated list with DISTINCT instances that only share the
+      // display name, in the opposite order (a reload can legitimately deliver
+      // new instances). Neither object identity nor a unique description can
+      // associate them, so the UI must keep each subject's own component and
+      // deterministic order instead of pairing a grade with the first
+      // same-named row it finds.
+      state.grades = [
+        _comp('Synthetic Course', 7, const []),
+        _comp('Synthetic Course', 3, const []),
+      ];
+
+      await pumpLocalized(tester, GradesScreen(state: state));
+
+      expect(find.text('Synthetic Course'), findsNWidgets(2));
+      // Each section shows its own official average, exactly once.
+      expect(find.text('3.0'), findsOneWidget);
+      expect(find.text('7.0'), findsOneWidget);
+      // Deterministic subject order (A then B), not an arbitrary reassignment.
+      expect(
+        tester.getTopLeft(find.text('3.0')).dy,
+        lessThan(tester.getTopLeft(find.text('7.0')).dy),
+      );
+    },
+  );
 }

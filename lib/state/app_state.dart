@@ -864,6 +864,10 @@ class AppState extends ChangeNotifier {
 
   /// Updates a subject's state and notifies. Creates the subject if it doesn't exist.
   ///
+  /// The subject's identity is [courseSectionId] (SIGAA's `idTurma`) and nothing
+  /// else. [description] is presentation data: two sections may share a name, so
+  /// it must never be used to match rows.
+  ///
   /// `component` and `error` use the [keepGradeSubjectValue] sentinel: omitting
   /// them keeps the current value, passing `null` clears it.
   void _updateSubjectState(
@@ -874,17 +878,9 @@ class AppState extends ChangeNotifier {
     int? retryAttempt,
     String? description,
   }) {
-    var index = _gradeSubjects.indexWhere(
+    final index = _gradeSubjects.indexWhere(
       (s) => s.courseSectionId == courseSectionId,
     );
-    if (index < 0 && description != null) {
-      // The same subject can be known by SIGAA's id and by its name (when the
-      // course list was not loaded). Merge them into one row.
-      final byDescription = _gradeSubjects.indexWhere(
-        (s) => s.description == description,
-      );
-      if (byDescription >= 0) index = byDescription;
-    }
     if (index >= 0) {
       final current = _gradeSubjects[index];
       final updated = current.copyWith(
@@ -899,6 +895,15 @@ class AppState extends ChangeNotifier {
         notifyListeners();
       }
     } else {
+      // A status-only update for an unknown id must never invent a subject:
+      // that is how invisible "phantom" rows used to be created for every
+      // retry event (the API reports the real idTurma, which could differ from
+      // the name-keyed row that existed at the time).
+      if (description == null &&
+          identical(component, keepGradeSubjectValue) &&
+          identical(error, keepGradeSubjectValue)) {
+        return;
+      }
       // Create new subject state
       final newState = GradeSubjectState(
         courseSectionId: courseSectionId,
@@ -915,6 +920,45 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Collapses [_gradeSubjects] to exactly one row per `courseSectionId`.
+  ///
+  /// Delegates to [reconcileGradeSubjectRows], which keeps `retrying` truthful:
+  /// it is derived from [_gradesRetrying] (the authoritative in-flight set)
+  /// instead of being inherited from a merged duplicate, so a finished
+  /// operation never leaves a stale spinner behind while a retry that belongs
+  /// to another active operation is preserved.
+  ///
+  /// Identity is `courseSectionId` only: two sections that legitimately share a
+  /// name stay two independent rows (see
+  /// docs/cross-subject-contamination-audit.md). Only status residue is dropped;
+  /// anything already visible survives, including rows absent from the latest
+  /// partial result, so a batch interrupted by session expiry cannot lose a
+  /// grade (docs/recovery-contract.md: "valid cached grades are never replaced
+  /// by an empty or invalid list").
+  void _reconcileGradeSubjects() {
+    final reconciled = reconcileGradeSubjectRows(
+      _gradeSubjects,
+      activeRetries: _gradesRetrying,
+    );
+
+    var changed = reconciled.length != _gradeSubjects.length;
+    for (var i = 0; !changed && i < reconciled.length; i++) {
+      changed = reconciled[i] != _gradeSubjects[i];
+    }
+    if (!changed) return;
+    _gradeSubjects
+      ..clear()
+      ..addAll(reconciled);
+  }
+
+  /// The grade currently attached to [courseSectionId], if any.
+  GradeComponent? _subjectComponent(String courseSectionId) {
+    for (final subject in _gradeSubjects) {
+      if (subject.courseSectionId == courseSectionId) return subject.component;
+    }
+    return null;
+  }
+
   Future<void> _runGradesLoad({
     required int request,
     required int epoch,
@@ -923,7 +967,8 @@ class AppState extends ChangeNotifier {
     try {
       final api = ClassicApi(classicSource);
 
-      // Capture course sections before loading to have section mapping
+      // Captured before loading only so a failed subject can be remembered for
+      // a single-subject resume. Subject identity never depends on it.
       List<CourseSection>? currentSections;
       if (classicContent.courses != null) {
         currentSections = classicContent.courses;
@@ -935,18 +980,12 @@ class AppState extends ChangeNotifier {
           gradesProgress = progress;
           notifyListeners();
         },
-        onGradeLoaded: (grade) {
+        onGradeLoaded: (courseSectionId, grade) {
           if (!_isCurrentGradesOp(request, epoch)) return;
           loaded.add(grade);
 
-          // Identify the subject: the grade carries the course name, so the
-          // course list maps it back to SIGAA's idTurma.
-          final matchingSection = currentSections
-              ?.where((s) => s.name == grade.description)
-              .firstOrNull;
-          final courseSectionId =
-              matchingSection?.courseSectionId ?? grade.description;
-
+          // The API delivers SIGAA's own idTurma, so the subject is keyed by
+          // identity even when the course list has not been loaded yet.
           _updateSubjectState(
             courseSectionId,
             component: grade,
@@ -1000,7 +1039,9 @@ class AppState extends ChangeNotifier {
 
           // Update retrying state for UI. Only a scheduled retry means the
           // subject is being retried — `started` also fires for the very
-          // first attempt of a healthy subject.
+          // first attempt of a healthy subject. The event carries the subject
+          // name, so a status update for a subject whose grade has not arrived
+          // yet targets (and creates) the row under its real id.
           switch (event.stage) {
             case GradeRetryStage.scheduled:
               _gradesRetrying.add(event.courseSectionId);
@@ -1008,6 +1049,7 @@ class AppState extends ChangeNotifier {
                 event.courseSectionId,
                 retrying: true,
                 retryAttempt: event.attempt,
+                description: event.description,
               );
               break;
             case GradeRetryStage.started:
@@ -1016,6 +1058,7 @@ class AppState extends ChangeNotifier {
                   event.courseSectionId,
                   retrying: true,
                   retryAttempt: event.attempt,
+                  description: event.description,
                 );
               }
               break;
@@ -1028,6 +1071,7 @@ class AppState extends ChangeNotifier {
                 event.courseSectionId,
                 retrying: false,
                 retryAttempt: 0,
+                description: event.description,
               );
               break;
           }
@@ -1070,9 +1114,23 @@ class AppState extends ChangeNotifier {
       if (request == _gradesRequest && epoch == _gradesEpoch) {
         _gradesInFlight = null;
         if (!_isDisposed) {
+          // Heal any residue from rows created under an earlier key scheme and
+          // collapse to one row per courseSectionId. Runs only for the current,
+          // non-disposed operation.
+          //
+          // This operation is finishing, so none of its own retries are in
+          // flight anymore: drop their entries first, but keep the entries
+          // owned by a single-subject retry that is still running so its
+          // spinner and retry attempt survive.
+          _gradesRetrying.removeWhere(
+            (id) => !_gradeRetryCompleters.containsKey(id),
+          );
+          // Reconcile against that cleaned set, the authoritative in-flight
+          // state at this point, so a finished operation can never leave a
+          // stale `retrying` flag behind.
+          _reconcileGradeSubjects();
           gradesLoading = false;
           gradesProgress = null;
-          _gradesRetrying.clear();
           notifyListeners();
         }
       }
@@ -1145,6 +1203,7 @@ class AppState extends ChangeNotifier {
                   courseSectionId,
                   retrying: true,
                   retryAttempt: event.attempt,
+                  description: event.description,
                 );
                 break;
               case GradeRetryStage.succeeded:
@@ -1155,6 +1214,7 @@ class AppState extends ChangeNotifier {
                   courseSectionId,
                   retrying: false,
                   retryAttempt: 0,
+                  description: event.description,
                 );
                 break;
             }
@@ -1164,7 +1224,10 @@ class AppState extends ChangeNotifier {
 
         if (!_isCurrentGradesOp(request, epoch)) return;
 
-        // Success: update subject state and grades list
+        // Success: update subject state and grades list. The previous component
+        // is captured first so the aggregated list is updated in place by
+        // identity — never by display name, which another section may share.
+        final previousComponent = _subjectComponent(courseSectionId);
         _updateSubjectState(
           courseSectionId,
           component: grade,
@@ -1174,9 +1237,9 @@ class AppState extends ChangeNotifier {
         );
 
         // Update the aggregated grades list
-        final existingIndex = grades.indexWhere(
-          (g) => g.description == grade.description,
-        );
+        final existingIndex = previousComponent == null
+            ? -1
+            : grades.indexWhere((g) => identical(g, previousComponent));
         final newGrades = List<GradeComponent>.of(grades);
         if (existingIndex >= 0) {
           newGrades[existingIndex] = grade;

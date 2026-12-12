@@ -186,7 +186,7 @@ http.Client _mockClient() => MockClient((request) async {
   }
 });
 
-Future<AppState> _loggedInState(_GatedClassicSource source) async {
+Future<AppState> _loggedInState(ClassicHtmlSource source) async {
   SharedPreferences.setMockInitialValues({});
   final state = AppState(
     auth: _StubAuth(),
@@ -422,16 +422,243 @@ void main() {
 
     await state.ensureGradesLoaded();
 
-    // The subject should be in gradeSubjects with a grade.
-    // When classicContent.courses is not loaded, the courseSectionId
-    // falls back to the grade description ('Synthetic Course').
-    final subjectA = state.gradeSubjects
-        .where((s) => s.courseSectionId == 'Synthetic Course')
-        .firstOrNull;
-    expect(subjectA, isNotNull);
-    expect(subjectA!.hasGrade, isTrue);
+    // The subject is keyed by SIGAA's idTurma — delivered by the API with the
+    // grade — even though the course list was never loaded in this session.
+    expect(state.gradeSubjects, hasLength(1));
+    final subjectA = state.gradeSubjects.single;
+    expect(subjectA.courseSectionId, 'fixture-section-a');
+    expect(subjectA.description, 'Synthetic Course');
+    expect(subjectA.hasGrade, isTrue);
     expect(subjectA.hasError, isFalse);
     expect(state.grades.length, 1);
+  });
+
+  // --- Subject identity regressions (see docs/recovery-contract.md) ---
+
+  test('an all-success load creates exactly one row per subject', () async {
+    final source = _fixtureSource();
+    final state = await _loggedInState(source);
+
+    await state.ensureGradesLoaded();
+
+    // Retry lifecycle events (`succeeded` fires for every subject before its
+    // grade) must not leave status-only "phantom" rows behind.
+    expect(state.gradeSubjects, hasLength(state.grades.length));
+    expect(state.gradeSubjects.every((s) => s.hasGrade), isTrue);
+    expect(state.classicContent.courses, isNull);
+  });
+
+  test(
+    'cold start, then courses load, then refresh keeps one row per subject',
+    () async {
+      final source = _fixtureSource();
+      final state = await _loggedInState(source);
+
+      // Cold start: grades load before any course list exists.
+      await state.ensureGradesLoaded();
+      expect(state.classicContent.courses, isNull);
+
+      // The courses screen loads the section list, then the user pulls to
+      // refresh — the exact sequence that used to duplicate every card.
+      await state.classicContent.ensureCourses();
+      await state.refreshGrades();
+
+      expect(state.gradeSubjects, hasLength(1));
+      final subject = state.gradeSubjects.single;
+      expect(subject.courseSectionId, 'fixture-section-a');
+      expect(subject.description, 'Synthetic Course');
+      expect(subject.hasGrade, isTrue);
+      expect(
+        state.gradeSubjects.where((s) => s.hasGrade),
+        hasLength(state.grades.length),
+      );
+    },
+  );
+
+  test('two sections sharing a display name stay independent '
+      'through loading, retries and reconciliation', () async {
+    // Subject A fails transiently once, so the retry lifecycle (scheduled ->
+    // started -> succeeded) fires for a subject whose name equals B's.
+    final source = TwoSectionGradeSource(
+      failingSubjects: {TwoSectionGradeSource.sectionA},
+      maxFailuresBySubject: {TwoSectionGradeSource.sectionA: 1},
+      failure: const ClassicException('transport blip'),
+    );
+    final state = await _loggedInState(source);
+
+    await state.ensureGradesLoaded();
+
+    expect(state.gradeSubjects, hasLength(2));
+    final subjectA = state.gradeSubjects.firstWhere(
+      (s) => s.courseSectionId == TwoSectionGradeSource.sectionA,
+    );
+    final subjectB = state.gradeSubjects.firstWhere(
+      (s) => s.courseSectionId == TwoSectionGradeSource.sectionB,
+    );
+    expect(subjectA.description, 'Synthetic Course');
+    expect(subjectB.description, 'Synthetic Course');
+    expect(subjectA.hasGrade, isTrue);
+    expect(subjectB.hasGrade, isTrue);
+    // A transiently retried subject ends with no stale retry state.
+    expect(subjectA.retrying, isFalse);
+    expect(subjectA.retryAttempt, 0);
+    expect(state.gradesRetrying, isEmpty);
+    // Each section keeps ITS OWN report, not the other's.
+    expect(subjectA.component!.officialAverage, 3);
+    expect(subjectB.component!.officialAverage, 7);
+    expect(state.grades, hasLength(2));
+    expect(source.attemptsFor(TwoSectionGradeSource.sectionA), 2);
+  });
+
+  test('a status-only retry for an unknown id creates no subject row', () async {
+    final source = _fixtureSource();
+    final state = await _loggedInState(source);
+    await state.ensureGradesLoaded();
+    expect(state.gradeSubjects, hasLength(1));
+
+    // `retryGradeSubject` performs the same description-less status update the
+    // API's retry events do. It runs synchronously up to the reload, so the
+    // assertion below observes the guard itself — not a later reconciliation.
+    final retry = state.retryGradeSubject('unknown-section-xyz');
+
+    expect(
+      state.gradeSubjects.map((s) => s.courseSectionId),
+      isNot(contains('unknown-section-xyz')),
+    );
+    expect(state.gradeSubjects, hasLength(1));
+
+    await retry;
+    await state.ensureGradesLoaded();
+
+    expect(state.gradeSubjects, hasLength(1));
+  });
+
+  test('session expiry mid-batch keeps the loaded grade and the failure '
+      '(courses still unloaded)', () async {
+    final source = TwoSectionGradeSource(
+      failingSubjects: {TwoSectionGradeSource.sectionB},
+      maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 5},
+      failure: const ClassicNeedsRelinkException(),
+      gradeReports: const ['grades.html'],
+    );
+    final state = await _loggedInState(source);
+
+    await state.ensureGradesLoaded();
+
+    expect(state.classicContent.courses, isNull);
+    expect(state.gradeSubjects, hasLength(2));
+    final subjectA = state.gradeSubjects.firstWhere(
+      (s) => s.courseSectionId == TwoSectionGradeSource.sectionA,
+    );
+    final subjectB = state.gradeSubjects.firstWhere(
+      (s) => s.courseSectionId == TwoSectionGradeSource.sectionB,
+    );
+    expect(subjectA.hasGrade, isTrue);
+    expect(subjectA.error, isNull);
+    expect(subjectB.hasError, isTrue);
+    expect(subjectB.error, isA<ClassicNeedsRelinkException>());
+    expect(state.grades, hasLength(1));
+  });
+
+  test(
+    'a failed subject keeps its error across a successful refresh',
+    () async {
+      final source = TwoSectionGradeSource(
+        failingSubjects: {TwoSectionGradeSource.sectionB},
+        maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 2},
+        failure: const ClassicFormatException('bad markup'),
+        gradeReports: const ['grades.html', 'grades.html'],
+      );
+      final state = await _loggedInState(source);
+
+      await state.ensureGradesLoaded();
+      await state.refreshGrades();
+
+      expect(state.gradeSubjects, hasLength(2));
+      var subjectB = state.gradeSubjects.firstWhere(
+        (s) => s.courseSectionId == TwoSectionGradeSource.sectionB,
+      );
+      expect(subjectB.hasError, isTrue);
+      expect(subjectB.hasGrade, isFalse);
+
+      // A third load succeeds for B: the error is cleared in place, not merged
+      // into a second row.
+      source.queueReports(['grades.html', 'grades_same_name_b.html']);
+      await state.refreshGrades();
+
+      expect(state.gradeSubjects, hasLength(2));
+      subjectB = state.gradeSubjects.firstWhere(
+        (s) => s.courseSectionId == TwoSectionGradeSource.sectionB,
+      );
+      expect(subjectB.hasGrade, isTrue);
+      expect(subjectB.error, isNull);
+    },
+  );
+
+  test('a failed reload keeps previously loaded subjects visible', () async {
+    final source = _fixtureSource();
+    final state = await _loggedInState(source);
+    await state.ensureGradesLoaded();
+    expect(state.grades, hasLength(1));
+
+    // The next portal read dies with SIGAA's session marker.
+    source.holdNextPortalRequest(
+      response:
+          '<html><body>Sessão expirada. '
+          '<a href="expirada.jsp">entrar</a></body></html>',
+    );
+    final refresh = state.refreshGrades();
+    await source.entered(1);
+    source.release(1);
+    await refresh;
+
+    expect(state.gradesError, isA<ClassicNeedsRelinkException>());
+    expect(state.grades, hasLength(1));
+    expect(state.gradeSubjects, hasLength(1));
+    expect(state.gradeSubjects.single.hasGrade, isTrue);
+  });
+
+  test('an empty reload does not discard already loaded subjects', () async {
+    final source = _fixtureSource();
+    final state = await _loggedInState(source);
+    await state.ensureGradesLoaded();
+    expect(state.gradeSubjects, hasLength(1));
+
+    // A valid but empty portal: no current classes, so the batch has nothing to
+    // load. Reconciliation must keep the grade the user can already see.
+    source.holdNextPortalRequest(response: '<html><body></body></html>');
+    final reload = state.refreshGrades();
+    await source.entered(1);
+    source.release(1);
+    await reload;
+
+    expect(state.gradesError, isNull);
+    expect(state.gradeSubjects, hasLength(1));
+    expect(state.gradeSubjects.single.hasGrade, isTrue);
+  });
+
+  test('a superseded operation cannot reconcile or mutate newer state', () async {
+    final source = _fixtureSource();
+    final state = await _loggedInState(source);
+    await state.ensureGradesLoaded();
+    expect(state.gradeSubjects, hasLength(1));
+
+    // The stale operation would load nothing (empty portal) if it could write.
+    source.holdNextPortalRequest(response: '<html><body></body></html>');
+    final stale = state.refreshGrades();
+    await source.entered(1);
+
+    await state.refreshGrades();
+    expect(state.grades, hasLength(1));
+
+    source.release(1);
+    await stale;
+    await Future<void>.delayed(Duration.zero);
+
+    expect(state.grades, hasLength(1));
+    expect(state.gradeSubjects, hasLength(1));
+    expect(state.gradeSubjects.single.hasGrade, isTrue);
+    expect(state.gradesError, isNull);
   });
 
   test(

@@ -117,7 +117,7 @@ void main() {
       final loaded = <GradeComponent>[];
       final result = await api.gradeComponents(
         onProgress: events.add,
-        onGradeLoaded: loaded.add,
+        onGradeLoaded: (id, grade) => loaded.add(grade),
       );
 
       expect(events, isNotEmpty);

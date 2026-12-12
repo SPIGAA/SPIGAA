@@ -255,11 +255,13 @@ void main() {
       const event = GradeSubjectRetryEvent(
         stage: GradeRetryStage.started,
         courseSectionId: 'sec-1',
+        description: 'Test Course',
         attempt: 2,
         kind: null,
       );
       expect(event.stage, GradeRetryStage.started);
       expect(event.courseSectionId, 'sec-1');
+      expect(event.description, 'Test Course');
       expect(event.attempt, 2);
       expect(event.kind, isNull);
     });
@@ -268,6 +270,7 @@ void main() {
       const event = GradeSubjectRetryEvent(
         stage: GradeRetryStage.failed,
         courseSectionId: 'sec-1',
+        description: 'Test Course',
         attempt: 1,
         kind: ClassicGradeFailureKind.wrongCourse,
       );

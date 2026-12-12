@@ -77,6 +77,16 @@ enum GradeRetryStage {
   exhausted,  // retry budget exhausted — subject failed transiently/jsfState but all retries used
   cancelled,  // batch cancelled because operation was superseded (stale)
 }
+
+class GradeSubjectRetryEvent {
+  const GradeSubjectRetryEvent({
+    required this.stage,
+    required this.courseSectionId, // SIGAA's idTurma — the only identity
+    required this.description,     // display name, presentation only
+    required this.attempt,
+    this.kind,                     // null for started/succeeded/cancelled
+  });
+}
 ```
 
 ### Retry Policy
@@ -120,7 +130,8 @@ class ClassicGradeRetryPolicy {
 ```dart
 Future<List<GradeComponent>> gradeComponents({
   void Function(GradesLoadProgress progress)? onProgress,
-  void Function(GradeComponent grade)? onGradeLoaded,
+  // Subject identity travels with the grade: SIGAA's idTurma, never the name.
+  void Function(String courseSectionId, GradeComponent grade)? onGradeLoaded,
   void Function(ClassicGradeFailure failure)? onSubjectFailed,
   void Function(GradeSubjectRetryEvent event)? onRetryEvent,
   ClassicGradeRetryPolicy? retryPolicy,
@@ -146,7 +157,7 @@ Future<GradeComponent> gradeComponentFor(
    - `wrongCourse` → **no additional retry**: the existing fresh-listing recovery inside `_gradeReportForTarget` already had its one attempt. If it still fails, the subject is reported as `wrongCourse` (permanent).
    - `format` / `unknown` → no retry, report immediately.
 4. `isStale()` is checked before every attempt. When it returns true the remaining subjects are skipped and the pending failure is reported with `cancelled: true` plus a `GradeRetryStage.cancelled` event.
-5. `onGradeLoaded` fires as today for every successful subject (the UI keeps showing them while other subjects fail). `onSubjectFailed` fires once per failed subject, after retries are exhausted (or immediately for permanent and session failures).
+5. `onGradeLoaded` fires as today for every successful subject (the UI keeps showing them while other subjects fail), delivering that subject's `idTurma` together with the grade so callers never have to map a display name back to an id. `onSubjectFailed` fires once per failed subject, after retries are exhausted (or immediately for permanent and session failures).
 6. `gradeComponents()` returns only the successful components. The returned list must never contain a partially parsed / invalid subject.
 7. `gradeComponentFor(section)` reuses the listing to find that subject's open form and loads just that subject. It throws the underlying error so the caller can classify it.
 
@@ -282,6 +293,29 @@ class GradeSubjectState {
 - `List<GradeSubjectState> gradeSubjects` — one entry per known subject, successful or failed
 - `Set<String> gradesRetrying` — subjects with a retry in flight
 - `Future<void> retryGradeSubject(String courseSectionId)` — retries exactly one subject, deduplicated per subject, never merging two subjects, and refusing to write into a newer session (epoch/generation guarded like the rest of the grades lifecycle)
+
+**Canonical identity invariant**: a grade subject is identified **only** by
+`courseSectionId` (SIGAA's `idTurma`) throughout loading, retries, recovery and
+rendering. `description` is presentation data: nothing guarantees distinct display
+names (two sections of one course share its name), so records are never matched,
+merged, deduplicated or dropped by description. `_reconcileGradeSubjects()` runs at
+the end of every current, non-disposed load operation and collapses `gradeSubjects`
+to one row per `courseSectionId`, merging component, error and retry state and
+dropping only rows with no component, no error and no retry in flight. Status-only
+updates for an unknown id (no description, component or error) never create a row.
+
+**Retry flags are derived, never inherited**: reconciliation normalizes `retrying`
+against the set of retries actually in flight for the finishing operation (minus the
+ids owned by a still-running `retryGradeSubject`), so a duplicate row's stale
+`retrying = true` cannot survive the operation that produced it. `retryAttempt` is
+kept from the highest merged attempt while a retry is active and reset to 0 once it
+is not, matching the existing lifecycle semantics.
+
+**Grades screen association**: subject cards are ordered by the subject's own
+`courseSectionId` order. A grade is paired with a row by component identity
+(`identical`) first; the display name is used only when exactly one remaining row
+has it, so two sections sharing a name never get an arbitrary cross-assignment. Each
+`courseSectionId` is emitted at most once.
 
 **Valid cached grades are never replaced by an empty or invalid list**: a failed reload keeps the previously loaded subjects visible.
 

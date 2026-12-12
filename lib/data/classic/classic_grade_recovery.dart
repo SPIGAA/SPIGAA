@@ -77,12 +77,19 @@ class GradeSubjectRetryEvent {
   const GradeSubjectRetryEvent({
     required this.stage,
     required this.courseSectionId,
+    required this.description,
     required this.attempt,
     this.kind, // null for started/succeeded/cancelled; set for scheduled/failed/exhausted
   });
 
   final GradeRetryStage stage;
+
+  /// SIGAA's `idTurma` — the only identity of the subject.
   final String courseSectionId;
+
+  /// Human-readable subject name. Presentation only, never an identity.
+  final String description;
+
   final int attempt;
   final ClassicGradeFailureKind? kind;
 }
