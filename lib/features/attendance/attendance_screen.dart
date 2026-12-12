@@ -13,6 +13,7 @@ import '../classic/classic_content_controller.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../courses/class_detail_screen.dart';
+import '../home/home_shell.dart';
 import 'subject_attendance_card.dart';
 
 /// App-wide attendance summary: every current class on one screen.
@@ -185,9 +186,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Widget _body(AppLocalizations l10n) {
+    // Use dynamic bottom bar clearance so the last card stops cleanly
+    // above the floating nav pill. The clearance already includes the
+    // pill height + bottom inset/gap.
+    final clearance = BottomBarClearanceScope.of(context);
+
     if (!widget.state.classicLinked) {
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
         children: [
           ClassicLinkPrompt(
             state: widget.state,
@@ -259,7 +265,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
       children: [
         if (error != null)
           _InlineError(state: widget.state, error: error, onRetry: _refresh),
