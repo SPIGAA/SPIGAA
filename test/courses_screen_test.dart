@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:student_portal/data/classic/classic.dart';
 import 'package:student_portal/features/courses/class_detail_screen.dart';
 import 'package:student_portal/features/courses/class_news_detail_screen.dart';
+import 'package:student_portal/features/courses/course_card.dart';
 import 'package:student_portal/features/courses/courses_screen.dart';
 import 'package:student_portal/models.dart';
 import 'package:student_portal/state/app_state.dart';
@@ -47,7 +48,32 @@ void main() {
     await pumpLocalized(tester, CoursesScreen(state: state));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ListTile), findsWidgets);
+    expect(find.byType(CourseCard), findsOneWidget);
+    expect(find.text('Synthetic Course'), findsOneWidget);
+    expect(find.text('Synthetic Room • Synthetic Schedule'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tapping a class card opens its detail', (tester) async {
+    final fake = FakeClassicSource()
+      ..onGet(ClassicApi.portalPath, fixture('portal.html'))
+      ..onPost(
+        '/sigaa/portais/discente/discente.jsf',
+        fixture('course_base.html'),
+      )
+      ..onPost(
+        '/sigaa/ensino/turma/consultar_turma.jsf',
+        fixture('lessons.html'),
+      );
+    final state = linkedState(fake);
+
+    await pumpLocalized(tester, CoursesScreen(state: state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(CourseCard));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ClassDetailScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

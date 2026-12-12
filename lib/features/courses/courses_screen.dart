@@ -7,7 +7,9 @@ import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_data_controller.dart';
+import '../home/home_shell.dart';
 import 'class_detail_screen.dart';
+import 'course_card.dart';
 
 /// Courses: classes enrolled in the current period, straight from the
 /// portal's "Componente Curricular" table (one portal fetch — the same page
@@ -76,12 +78,12 @@ class _CoursesScreenState extends State<CoursesScreen> {
       appBar: AppBar(title: Text(l10n.coursesTitle)),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: ResponsiveContent(maxWidth: 960, child: _body(l10n)),
+        child: ResponsiveContent(maxWidth: 960, child: _body(context, l10n)),
       ),
     );
   }
 
-  Widget _body(AppLocalizations l10n) {
+  Widget _body(BuildContext context, AppLocalizations l10n) {
     if (!widget.state.classicLinked) {
       return ListView(
         padding: const EdgeInsets.all(16),
@@ -147,19 +149,19 @@ class _CoursesScreenState extends State<CoursesScreen> {
       );
     }
 
+    // Use dynamic bottom bar clearance so the last card stops cleanly
+    // above the floating nav pill. The clearance already includes the
+    // pill height + bottom inset/gap.
+    final clearance = BottomBarClearanceScope.of(context);
+
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
       itemCount: courseSections.length,
       itemBuilder: (context, index) {
         final courseSection = courseSections[index];
-        final details = [
-          if (courseSection.location != null) courseSection.location!,
-          if (courseSection.scheduleText != null) courseSection.scheduleText!,
-        ].join(' • ');
-        return ListTile(
-          title: Text(courseSection.name),
-          subtitle: details.isEmpty ? null : Text(details),
-          trailing: const Icon(Icons.chevron_right),
+        return CourseCard(
+          key: ValueKey('course-card-${courseSection.courseSectionId}'),
+          courseSection: courseSection,
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(
