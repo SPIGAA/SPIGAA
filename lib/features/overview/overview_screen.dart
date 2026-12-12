@@ -7,6 +7,7 @@ import '../../widgets/user_avatar.dart';
 import '../../widgets/responsive_content.dart';
 import '../activities/activities_card.dart';
 import '../news/portal_news_card.dart';
+import '../home/home_shell.dart';
 import 'academic_summary_card.dart';
 import '../profile/profile_screen.dart';
 import 'today_classes.dart';
@@ -108,7 +109,12 @@ class OverviewScreen extends StatelessWidget {
                     ],
                   )
                 : ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      16,
+                      16,
+                      BottomBarClearanceScope.of(context),
+                    ),
                     children: [
                       TodayClasses(slots: today),
                       const SizedBox(height: 16),

@@ -13,6 +13,7 @@ import '../../state/app_state.dart';
 import '../../widgets/class_slot_card.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
+import '../home/home_shell.dart';
 
 /// Schedule: a continuously repeating weekday strip and day pager (opening on
 /// today), with the selected day's classes below.
@@ -200,7 +201,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: ResponsiveContent(
               maxWidth: 960,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  BottomBarClearanceScope.of(context),
+                ),
                 children: [EmptyStateCard(l10n.scheduleEmpty)],
               ),
             ),
@@ -443,10 +449,14 @@ class _DayList extends StatelessWidget {
     final isToday = weekday.weekday == todayWeekday;
     final now = DateTime.now();
 
+    // Use dynamic bottom bar clearance so the last class card stops cleanly
+    // above the floating nav pill.
+    final clearance = BottomBarClearanceScope.of(context);
+
     return RefreshIndicator(
       onRefresh: state.refresh,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
         children: [
           if (classes.isEmpty)
             EmptyStateCard(l10n.scheduleEmpty)

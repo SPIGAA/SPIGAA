@@ -14,6 +14,7 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
+import '../home/home_shell.dart';
 import 'grade_failure_card.dart';
 import 'period_card.dart';
 import 'subject_card.dart';
@@ -130,9 +131,14 @@ class _GradesScreenState extends State<GradesScreen> {
   }
 
   Widget _body(AppState state, AppLocalizations l10n, ThemeData theme) {
+    // Use dynamic bottom bar clearance so the last card stops cleanly
+    // above the floating nav pill. The clearance already includes the
+    // pill height + bottom inset/gap.
+    final clearance = BottomBarClearanceScope.of(context);
+
     if (!state.classicLinked) {
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
         children: [
           ClassicLinkPrompt(state: state, message: l10n.gradesUnlinked),
         ],
@@ -147,13 +153,13 @@ class _GradesScreenState extends State<GradesScreen> {
 
     if (allSubjects.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
         children: [EmptyStateCard(l10n.gradesEmpty)],
       );
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
       itemCount: allSubjects.length + 1,
       itemBuilder: (context, i) => i == 0
           ? PeriodCard(components: state.grades)
