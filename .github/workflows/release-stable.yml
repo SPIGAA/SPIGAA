@@ -21,8 +21,49 @@ env:
   APPLICATION_ID: com.SPIGAA.SPIGAA
 
 jobs:
+  ios:
+    name: Build iOS IPA
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build iOS IPA
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          export BUILD_NAME="${GITHUB_REF_NAME#v}"
+          bash scripts/build-ios-sideload.sh
+          cp build/ios/ipa/StudentPortal-sideload.ipa spigaa-ios.ipa
+
+      # Zipped (default) artifact: it is only a hand-off to the release job.
+      - name: Upload iOS IPA for release job
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: spigaa-ios.ipa
+          retention-days: 1
+          if-no-files-found: error
+
   build-and-release:
     name: Build and Release Stable
+    needs: ios
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -279,12 +320,18 @@ jobs:
             done <<< "$DIGESTS"
           done
 
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-ipa
+
       - name: Generate SHA-256 checksums
         run: |
           sha256sum \
             spigaa-android-armeabi-v7a.apk \
             spigaa-android-arm64-v8a.apk \
             spigaa-android-x86_64.apk \
+            spigaa-ios.ipa \
           > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -389,6 +436,7 @@ jobs:
             spigaa-android-armeabi-v7a.apk
             spigaa-android-arm64-v8a.apk
             spigaa-android-x86_64.apk
+            spigaa-ios.ipa
             SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

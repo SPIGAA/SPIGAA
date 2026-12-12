@@ -27,8 +27,52 @@ env:
   EXPERIMENTAL_TAG: experimental
 
 jobs:
+  ios:
+    name: Build iOS IPA
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # Same gate as the release job. No secrets are used here.
+    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
+    steps:
+      - name: Check out the exact validated commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build iOS IPA
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          set -euo pipefail
+          bash scripts/build-ios-sideload.sh
+          cp build/ios/ipa/StudentPortal-sideload.ipa spigaa-dev-ios.ipa
+
+      # Zipped (default) artifact: it is only a hand-off to the release job.
+      - name: Upload iOS IPA for release job
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: spigaa-dev-ios.ipa
+          retention-days: 1
+          if-no-files-found: error
+
   build-and-release:
     name: Build and Release Experimental
+    needs: ios
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # Defense in depth: the trigger filters Build App/main, but every relevant
@@ -360,6 +404,11 @@ jobs:
           fi
           echo "Experimental manifest URL verified; Stable URL absent."
 
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-ipa
+
       - name: Stage fixed-name APK assets and build release description
         shell: bash
         env:
@@ -529,6 +578,7 @@ jobs:
             spigaa-dev-armeabi-v7a.apk
             spigaa-dev-arm64-v8a.apk
             spigaa-dev-x86_64.apk
+            spigaa-dev-ios.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

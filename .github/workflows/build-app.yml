@@ -154,6 +154,46 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  ios:
+    name: iOS (unsigned IPA)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    needs: analyze-and-test
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build iOS IPA
+        env:
+          BUILD_NAME: ${{ github.event_name == 'pull_request' && 'PR' || 'manual' }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash scripts/build-ios-sideload.sh
+
+      - name: Stage iOS IPA
+        run: cp build/ios/ipa/StudentPortal-sideload.ipa "$GITHUB_WORKSPACE/spigaa-ios.ipa"
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: spigaa-ios.ipa
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
   android:
     name: Android (${{ matrix.flavor }}, arm64)
     runs-on: ubuntu-24.04
