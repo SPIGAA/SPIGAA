@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -18,7 +18,12 @@ command -v pod >/dev/null || {
   exit 1
 }
 
-flutter build ipa --release --no-codesign
+EXTRA_ARGS=()
+[[ -n "${BUILD_NAME:-}" ]] && EXTRA_ARGS+=(--build-name "$BUILD_NAME")
+[[ -n "${BUILD_NUMBER:-}" ]] && EXTRA_ARGS+=(--build-number "$BUILD_NUMBER")
+
+# ${arr[@]+...} avoids "unbound variable" on an empty array in macOS bash 3.2
+flutter build ipa --release --no-codesign ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 ARCHIVE="$ROOT/build/ios/archive/Runner.xcarchive"
 APP="$ARCHIVE/Products/Applications/Runner.app"
