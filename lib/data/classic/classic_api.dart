@@ -100,7 +100,9 @@ class ClassicApi {
   /// [onProgress] fires once the current classes are known and again before
   /// and after each report, so the UI can show which subject is being read.
   /// [onGradeLoaded] fires as soon as each subject's report is parsed, so the
-  /// screen can populate subjects while the remaining reports are fetched.
+  /// screen can populate subjects while the remaining reports are fetched. It
+  /// delivers the subject's `idTurma` together with the grade, so callers key
+  /// subjects by identity instead of guessing from the display name.
   /// [onSubjectFailed] fires once per failed subject after retries are
   /// exhausted (or immediately for permanent and session failures).
   /// [onRetryEvent] emits sanitized retry lifecycle events for observability.
@@ -109,7 +111,7 @@ class ClassicApi {
   /// reports the pending failure with [ClassicGradeFailure.cancelled] = true.
   Future<List<GradeComponent>> gradeComponents({
     void Function(GradesLoadProgress progress)? onProgress,
-    void Function(GradeComponent grade)? onGradeLoaded,
+    void Function(String courseSectionId, GradeComponent grade)? onGradeLoaded,
     void Function(ClassicGradeFailure failure)? onSubjectFailed,
     void Function(GradeSubjectRetryEvent event)? onRetryEvent,
     ClassicGradeRetryPolicy? retryPolicy,
@@ -155,6 +157,7 @@ class ClassicApi {
           GradeSubjectRetryEvent(
             stage: GradeRetryStage.cancelled,
             courseSectionId: target.courseSectionId,
+            description: target.description,
             attempt: 0,
             kind: null, // cancelled by staleness
           ),
@@ -197,6 +200,7 @@ class ClassicApi {
             GradeSubjectRetryEvent(
               stage: GradeRetryStage.cancelled,
               courseSectionId: target.courseSectionId,
+              description: target.description,
               attempt: attempt,
               kind: null, // cancelled by staleness
             ),
@@ -213,6 +217,7 @@ class ClassicApi {
           GradeSubjectRetryEvent(
             stage: GradeRetryStage.started,
             courseSectionId: target.courseSectionId,
+            description: target.description,
             attempt: attempt,
             kind: null,
           ),
@@ -239,6 +244,7 @@ class ClassicApi {
             GradeSubjectRetryEvent(
               stage: GradeRetryStage.succeeded,
               courseSectionId: target.courseSectionId,
+              description: target.description,
               attempt: attempt,
               kind: null,
             ),
@@ -262,6 +268,7 @@ class ClassicApi {
               GradeSubjectRetryEvent(
                 stage: GradeRetryStage.scheduled,
                 courseSectionId: target.courseSectionId,
+                description: target.description,
                 attempt: nextAttempt,
                 kind: kind,
               ),
@@ -287,6 +294,7 @@ class ClassicApi {
                   ? GradeRetryStage.exhausted
                   : GradeRetryStage.failed,
               courseSectionId: target.courseSectionId,
+              description: target.description,
               attempt: attempt,
               kind: kind,
             ),
@@ -308,7 +316,7 @@ class ClassicApi {
 
       if (grade != null) {
         grades.add(grade);
-        onGradeLoaded?.call(grade);
+        onGradeLoaded?.call(target.courseSectionId, grade);
       }
 
       // If the failure was sessionExpired (and not cancelled), stop the batch
@@ -362,6 +370,7 @@ class ClassicApi {
         GradeSubjectRetryEvent(
           stage: GradeRetryStage.started,
           courseSectionId: section.courseSectionId,
+          description: target.description,
           attempt: attempt,
           kind: null,
         ),
@@ -377,6 +386,7 @@ class ClassicApi {
           GradeSubjectRetryEvent(
             stage: GradeRetryStage.succeeded,
             courseSectionId: section.courseSectionId,
+            description: target.description,
             attempt: attempt,
             kind: null,
           ),
@@ -404,6 +414,7 @@ class ClassicApi {
             GradeSubjectRetryEvent(
               stage: GradeRetryStage.scheduled,
               courseSectionId: section.courseSectionId,
+              description: target.description,
               attempt: nextAttempt,
               kind: kind,
             ),
@@ -428,6 +439,7 @@ class ClassicApi {
                 ? GradeRetryStage.exhausted
                 : GradeRetryStage.failed,
             courseSectionId: section.courseSectionId,
+            description: target.description,
             attempt: attempt,
             kind: kind,
           ),

@@ -165,7 +165,9 @@ void main() {
         fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
 
         final loaded = <GradeComponent>[];
-        final grades = await api.gradeComponents(onGradeLoaded: loaded.add);
+        final grades = await api.gradeComponents(
+          onGradeLoaded: (id, grade) => loaded.add(grade),
+        );
 
         expect(grades.length, 1);
         expect(loaded.length, 1);
@@ -300,7 +302,7 @@ void main() {
             delay: (d) async {},
           ),
           onRetryEvent: retries.add,
-          onGradeLoaded: loaded.add,
+          onGradeLoaded: (id, grade) => loaded.add(grade),
         );
 
         // Verify retry logic was triggered (refreshed target called)
@@ -354,7 +356,7 @@ void main() {
       final loaded = <GradeComponent>[];
       final grades = await api.gradeComponents(
         onSubjectFailed: failures.add,
-        onGradeLoaded: loaded.add,
+        onGradeLoaded: (id, grade) => loaded.add(grade),
         retryPolicy: const ClassicGradeRetryPolicy(maxRetries: 0),
       );
 
@@ -407,7 +409,7 @@ void main() {
           ),
           onSubjectFailed: failures.add,
           onRetryEvent: retries.add,
-          onGradeLoaded: loaded.add,
+          onGradeLoaded: (id, grade) => loaded.add(grade),
         );
 
         // Subject exhausted (2 attempts, both failed)
@@ -453,7 +455,7 @@ void main() {
           delay: (d) async {},
         ),
         onRetryEvent: retries.add,
-        onGradeLoaded: loaded.add,
+        onGradeLoaded: (id, grade) => loaded.add(grade),
       );
 
       // Verify jsfState triggered refreshed target
@@ -496,7 +498,7 @@ void main() {
         ),
         onSubjectFailed: failures.add,
         onRetryEvent: retries.add,
-        onGradeLoaded: loaded.add,
+        onGradeLoaded: (id, grade) => loaded.add(grade),
       );
 
       expect(grades.length, 0);

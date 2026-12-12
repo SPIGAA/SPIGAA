@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/l10n.dart';
 import '../../app/navigation.dart';
 import '../../core/models/grade_subjects.dart';
+import '../../core/models/grades.dart';
 import '../../features/classic/classic_data_controller.dart'
     show ClassicDataStatus;
 import '../../features/classic/classic_error_text.dart';
@@ -162,8 +163,12 @@ class _GradesScreenState extends State<GradesScreen> {
 
   /// Combines successful grades and failed subjects into a single ordered list.
   ///
-  /// Order: first the successful subjects (in the order they appear in `grades`),
-  /// then the failed subjects that don't have a successful grade.
+  /// Order: first the successful subjects (in the order their grades arrived in
+  /// `grades`), then the failed subjects that don't have a successful grade.
+  ///
+  /// Identity is `courseSectionId` only. `description` is presentation data, so
+  /// it only breaks ties when picking the next subject to show — two different
+  /// sections can legitimately share a name. Each row is emitted at most once.
   ///
   /// Falls back to creating subject states from [state.grades] when
   /// [state.gradeSubjects] is empty (for backward compatibility with tests
@@ -176,24 +181,27 @@ class _GradesScreenState extends State<GradesScreen> {
           .where((s) => s.hasError && !s.hasGrade)
           .toList();
 
-      // Preserve the order of successful subjects as they appear in grades
+      final emitted = <String>{};
       final successfulOrdered = <GradeSubjectState>[];
+      // Preserve the order of successful subjects as they appear in grades,
+      // consuming a distinct subject per grade so a shared name cannot make the
+      // same row appear twice.
       for (final grade in state.grades) {
-        final match = successful
-            .where((s) => s.description == grade.description)
-            .firstOrNull;
+        final match = _nextGradeSubject(successful, grade, emitted);
         if (match != null) {
+          emitted.add(match.courseSectionId);
           successfulOrdered.add(match);
         }
       }
       // Add any successful subjects not in grades (shouldn't happen, but safe)
       for (final s in successful) {
-        if (!successfulOrdered.contains(s)) {
-          successfulOrdered.add(s);
-        }
+        if (emitted.add(s.courseSectionId)) successfulOrdered.add(s);
       }
 
-      // Failed subjects: preserve the order they were discovered
+      // Failed subjects: preserve the order they were discovered. Re-check the
+      // emitted ids so no subject can be rendered twice.
+      failed.removeWhere((s) => emitted.contains(s.courseSectionId));
+
       return [...successfulOrdered, ...failed];
     }
 
@@ -207,6 +215,34 @@ class _GradesScreenState extends State<GradesScreen> {
           ),
         )
         .toList();
+  }
+
+  /// The next not-yet-emitted successful subject for [grade].
+  ///
+  /// Association order:
+  /// 1. the exact row that owns this component (the loader stores the very
+  ///    instance it delivers), which is unambiguous;
+  /// 2. the display name, but **only** when exactly one remaining subject has
+  ///    it — with two sections sharing a name there is no way to tell which one
+  ///    the grade belongs to, so no association is made and the rows keep their
+  ///    own deterministic order instead of an arbitrary one.
+  GradeSubjectState? _nextGradeSubject(
+    List<GradeSubjectState> successful,
+    GradeComponent grade,
+    Set<String> emitted,
+  ) {
+    for (final subject in successful) {
+      if (emitted.contains(subject.courseSectionId)) continue;
+      if (identical(subject.component, grade)) return subject;
+    }
+    GradeSubjectState? unique;
+    for (final subject in successful) {
+      if (emitted.contains(subject.courseSectionId)) continue;
+      if (subject.description != grade.description) continue;
+      if (unique != null) return null; // ambiguous — never guess
+      unique = subject;
+    }
+    return unique;
   }
 
   Widget _buildSubjectItem(
