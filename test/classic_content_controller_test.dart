@@ -191,17 +191,22 @@ void main() {
 
         final oldEnsure = controller.ensureCourses();
         final newRefresh = controller.refreshCourses();
-        expect(source.getRequests, 2);
 
-        // The newer operation finishes first.
-        source.gates[1].completer.complete();
-        await newRefresh;
-        expect(controller.courses, hasLength(2));
-        expect(controller.coursesLoading, isFalse);
+        // The shared WebView carries one logical operation at a time: the
+        // refresh waits for the in-flight ensure instead of interleaving with
+        // it.
+        expect(source.getRequests, 1);
 
-        // The older operation then finishes; it must not change the value.
+        // The superseded operation settles first; its result is discarded.
         source.gates[0].completer.complete();
         await oldEnsure;
+        expect(controller.courses, isNull);
+        expect(controller.coursesLoading, isTrue);
+
+        // Now the refresh runs and its result is the one that survives.
+        expect(source.getRequests, 2);
+        source.gates[1].completer.complete();
+        await newRefresh;
         expect(controller.courses, hasLength(2));
         expect(controller.coursesLoading, isFalse);
       },
@@ -225,14 +230,19 @@ void main() {
         expect(controller.coursesLoading, isFalse);
 
         final freshEnsure = controller.ensureCourses();
-        expect(source.getRequests, 2);
 
-        source.gates[1].completer.complete();
-        await freshEnsure;
-        expect(controller.courses, hasLength(2));
+        // The fresh load waits for the invalidated operation's request to
+        // settle: the transport still carries the old read.
+        expect(source.getRequests, 1);
 
         source.gates[0].completer.complete();
         await staleEnsure;
+
+        // The invalidated operation settles, then the fresh load starts.
+        await pumpEventQueue();
+        expect(source.getRequests, 2);
+        source.gates[1].completer.complete();
+        await freshEnsure;
         expect(controller.courses, hasLength(2));
       },
     );
@@ -564,7 +574,7 @@ void main() {
     });
 
     test(
-      'a failed refresh clears stale data and a later refresh recovers',
+      'a failed refresh keeps stale data and a later refresh recovers',
       () async {
         final source = FlakySource()
           ..onGet(_portalPath, fixture('portal_two_courses.html'));
@@ -581,8 +591,10 @@ void main() {
           );
         await controller.refreshCourses();
 
-        expect(controller.courses, isNull);
-        expect(controller.coursesError, isA<ClassicFormatException>());
+        // A failed refresh never blanks a usable list: the previous data stays
+        // visible and the failure is not surfaced as an empty/error state.
+        expect(controller.courses, hasLength(2));
+        expect(controller.coursesError, isNull);
         expect(controller.coursesLoading, isFalse);
 
         final callsAfterError = source.getCalls;
@@ -590,7 +602,7 @@ void main() {
         expect(
           source.getCalls,
           callsAfterError,
-          reason: 'ensure must not auto-retry an observable error',
+          reason: 'ensure must not auto-retry while data is already shown',
         );
 
         await controller.refreshCourses();

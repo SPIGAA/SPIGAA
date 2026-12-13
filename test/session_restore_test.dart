@@ -13,6 +13,8 @@ import 'package:student_portal/features/login/login_screen.dart';
 import 'package:student_portal/features/login/session_restore_screen.dart';
 import 'package:student_portal/state/app_state.dart';
 
+import 'cache/fake_cache_store.dart';
+
 const _syntheticStudentId = 700001;
 
 void main() {
@@ -72,7 +74,7 @@ void main() {
       }
     });
 
-    final state = AppState(client: client);
+    final state = AppState(client: client, cacheStore: FakeCacheStore());
     await tester.pumpWidget(
       StudentPortalApp(state: state, locale: const Locale('en')),
     );
@@ -103,7 +105,7 @@ void main() {
       const savedSession = 'saved-access|saved-refresh|1900000000000';
       SharedPreferences.setMockInitialValues({'session_json': savedSession});
       final client = MockClient((_) async => http.Response('Unavailable', 503));
-      final state = AppState(client: client);
+      final state = AppState(client: client, cacheStore: FakeCacheStore());
 
       await tester.pumpWidget(
         StudentPortalApp(state: state, locale: const Locale('en')),

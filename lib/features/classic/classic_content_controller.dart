@@ -20,6 +20,12 @@ import 'package:flutter/scheduler.dart';
 
 import '../../core/models/classic.dart';
 import '../../data/classic/classic.dart';
+import '../../data/cache/cache_repository.dart';
+import '../../data/logging.dart';
+import '../../data/sync/classic_operation_queue.dart';
+import '../../data/sync/resource_spec.dart';
+import '../../data/sync/sync_coordinator.dart';
+import '../../data/sync/sync_state.dart';
 
 /// Builds the API used by the controller. Tests inject this to observe or
 /// gate individual calls without touching the real transport.
@@ -29,9 +35,27 @@ class ClassicContentController extends ChangeNotifier {
   ClassicContentController({
     required ClassicHtmlSource source,
     ClassicApiFactory? apiFactory,
-  }) : _api = (apiFactory ?? (source) => ClassicApi(source))(source);
+    ClassicOperationQueue? operationQueue,
+    SyncCoordinator? coordinator,
+  }) : _api = (apiFactory ?? (source) => ClassicApi(source))(source),
+       _queue = operationQueue ?? ClassicOperationQueue(),
+       // ignore: prefer_initializing_formals
+       _coordinator = coordinator;
 
   final ClassicApi _api;
+
+  /// Queue that serializes the logical operations sharing the SIGAA WebView.
+  ///
+  /// It is owned by `AppState` and shared with the grade loader, so a content
+  /// load and a grade load can never interleave. A controller built without
+  /// one gets a private queue, which only serializes its own operations.
+  final ClassicOperationQueue _queue;
+
+  /// Optional sync coordinator for offline cache and background refresh.
+  final SyncCoordinator? _coordinator;
+
+  /// Accessor for the sync coordinator (tests and observers).
+  SyncCoordinator? get syncCoordinator => _coordinator;
 
   final _courses = _Slot<List<CourseSection>>();
   final _news = _Slot<List<PortalNews>>();
@@ -89,60 +113,185 @@ class ClassicContentController extends ChangeNotifier {
 
   Future<void> ensureCourses() {
     if (_disposed) return Future<void>.value();
-    return _ensure(_courses, refreshCourses);
+    return _ensure(
+      _courses,
+      ResourceCatalog.courses,
+      () => _beginQueued(
+        _courses,
+        'courses',
+        ClassicOperationPriority.foreground,
+        _api.courseSections,
+        spec: ResourceCatalog.courses,
+      ),
+    );
   }
 
   Future<void> refreshCourses() {
     if (_disposed) return Future<void>.value();
-    return _begin(_courses, _api.courseSections);
+    return _beginQueued(
+      _courses,
+      'courses',
+      ClassicOperationPriority.user,
+      _api.courseSections,
+      spec: ResourceCatalog.courses,
+      force: true,
+    );
   }
 
   // ------------------------------------------------------------------- news
 
   Future<void> ensureNews() {
     if (_disposed) return Future<void>.value();
-    return _ensure(_news, refreshNews);
+    return _ensure(
+      _news,
+      ResourceCatalog.portalNews,
+      () => _beginQueued(
+        _news,
+        'portal-news',
+        ClassicOperationPriority.foreground,
+        _api.portalNews,
+        spec: ResourceCatalog.portalNews,
+      ),
+    );
   }
 
   Future<void> refreshNews() {
     if (_disposed) return Future<void>.value();
-    return _begin(_news, _api.portalNews);
+    return _beginQueued(
+      _news,
+      'portal-news',
+      ClassicOperationPriority.user,
+      _api.portalNews,
+      spec: ResourceCatalog.portalNews,
+      force: true,
+    );
   }
 
   // ------------------------------------------------------------- activities
 
   Future<void> ensureActivities() {
     if (_disposed) return Future<void>.value();
-    return _ensure(_activities, refreshActivities);
+    return _ensure(
+      _activities,
+      ResourceCatalog.activities,
+      () => _beginQueued(
+        _activities,
+        'activities',
+        ClassicOperationPriority.foreground,
+        _api.activities,
+        spec: ResourceCatalog.activities,
+      ),
+    );
   }
 
   Future<void> refreshActivities() {
     if (_disposed) return Future<void>.value();
-    return _begin(_activities, _api.activities);
+    return _beginQueued(
+      _activities,
+      'activities',
+      ClassicOperationPriority.user,
+      _api.activities,
+      spec: ResourceCatalog.activities,
+      force: true,
+    );
   }
 
   // ------------------------------------------------------- academic summary
 
   Future<void> ensureAcademicSummary() {
     if (_disposed) return Future<void>.value();
-    return _ensure(_academicSummary, refreshAcademicSummary);
+    return _ensure(
+      _academicSummary,
+      ResourceCatalog.academicSummary,
+      () => _beginQueued(
+        _academicSummary,
+        'academic-summary',
+        ClassicOperationPriority.foreground,
+        _api.academicSummary,
+        spec: ResourceCatalog.academicSummary,
+      ),
+    );
   }
 
   Future<void> refreshAcademicSummary() {
     if (_disposed) return Future<void>.value();
-    return _begin(_academicSummary, _api.academicSummary);
+    return _beginQueued(
+      _academicSummary,
+      'academic-summary',
+      ClassicOperationPriority.user,
+      _api.academicSummary,
+      spec: ResourceCatalog.academicSummary,
+      force: true,
+    );
   }
 
   // ------------------------------------------------------------- attendance
 
   Future<void> ensureAttendance() {
     if (_disposed) return Future<void>.value();
-    return _ensure(_attendance, refreshAttendance);
+    return _ensureAttendanceCached();
   }
 
   Future<void> refreshAttendance() {
     if (_disposed) return Future<void>.value();
-    return _loadAttendance();
+    return _loadAttendance(
+      priority: ClassicOperationPriority.user,
+      force: true,
+    );
+  }
+
+  /// Reads attendance cache first, then triggers a refresh if stale.
+  Future<void> _ensureAttendanceCached() {
+    final slot = _attendance;
+    final inFlight = slot.inFlight;
+    if (inFlight != null) return inFlight.future;
+    if (slot.value != null || slot.error != null) return Future<void>.value();
+    final coordinator = _coordinator;
+    if (coordinator == null || coordinator.accountKey == null) {
+      return _loadAttendance(priority: ClassicOperationPriority.foreground);
+    }
+    final epoch = _epoch;
+    final generation = ++slot.generation;
+    slot.loading = true;
+    final completer = Completer<void>();
+    slot.inFlight = completer;
+    _notify();
+    unawaited(() async {
+      try {
+        List<CacheRecord<SubjectAttendance>> records = const [];
+        try {
+          records = await coordinator.readAllCached(ResourceCatalog.attendance);
+        } catch (_) {}
+        if (!_isCurrent(slot, epoch, generation)) return;
+        if (records.isNotEmpty) {
+          slot
+            ..value = List<SubjectAttendance>.unmodifiable(
+              records.map((r) => r.value),
+            )
+            ..loading = false;
+          _notify();
+        }
+        if (!_isCurrent(slot, epoch, generation)) return;
+        final needsRefresh =
+            records.isEmpty ||
+            records.any(
+              (r) => coordinator.needsRefresh(ResourceCatalog.attendance, r),
+            );
+        if (!needsRefresh) {
+          slot.loading = false;
+          _notify();
+          return;
+        }
+        await _loadAttendance(
+          priority: ClassicOperationPriority.foreground,
+          force: true,
+        );
+      } finally {
+        if (!completer.isCompleted) completer.complete();
+        if (identical(slot.inFlight, completer)) slot.inFlight = null;
+      }
+    }());
+    return completer.future;
   }
 
   /// Re-reads one class's attendance page. Calls for the same class share one
@@ -176,14 +325,29 @@ class ClassicContentController extends ChangeNotifier {
     _notify();
 
     unawaited(() async {
-      SubjectAttendance result;
+      SubjectAttendance? result;
       try {
-        result = await _api.attendanceFor(effectiveSection);
+        result = await _runOperationValue<SubjectAttendance>(
+          'attendance-retry',
+          ClassicOperationPriority.user,
+          () => _api.attendanceFor(effectiveSection),
+        );
       } catch (error) {
         result = SubjectAttendance(
           courseSection: effectiveSection,
           error: error,
         );
+      }
+
+      if (result == null) {
+        // The operation was refused (session transition or poisoned
+        // transport): leave the visible row untouched.
+        _attendanceRetrying.remove(id);
+        if (identical(_attendanceRetries[id], completer)) {
+          _attendanceRetries.remove(id);
+        }
+        if (!completer.isCompleted) completer.complete();
+        return;
       }
 
       if (_epoch == epoch && _attendanceRetryEpoch == retryEpoch) {
@@ -209,6 +373,22 @@ class ClassicContentController extends ChangeNotifier {
         _notify();
       }
 
+      // Persist successful retry row to cache only when it still belongs to
+      // the current session/retry epoch.
+      if (result.error == null &&
+          _epoch == epoch &&
+          _attendanceRetryEpoch == retryEpoch &&
+          _coordinator != null &&
+          _coordinator.accountKey != null) {
+        try {
+          await _coordinator.record(
+            spec: ResourceCatalog.attendance,
+            value: result,
+            scope: id,
+          );
+        } catch (_) {}
+      }
+
       if (identical(_attendanceRetries[id], completer)) {
         _attendanceRetries.remove(id);
       }
@@ -218,12 +398,16 @@ class ClassicContentController extends ChangeNotifier {
     return completer.future;
   }
 
-  Future<void> _loadAttendance() {
+  Future<void> _loadAttendance({
+    required ClassicOperationPriority priority,
+    bool force = false,
+  }) {
     final slot = _attendance;
     final epoch = _epoch;
     final generation = ++slot.generation;
+    // Keep a previously shown list while the refresh runs: a failed refresh
+    // must never turn cached attendance into an empty/error state.
     slot
-      ..value = null
       ..error = null
       ..loading = true;
     _attendanceProgress = null;
@@ -234,63 +418,105 @@ class ClassicContentController extends ChangeNotifier {
     _notify();
 
     unawaited(() async {
+      var ran = false;
       try {
-        final result = await _api.attendanceSummary(
-          onProgress: (progress) {
-            if (!_isCurrent(slot, epoch, generation)) return;
-            _attendanceProgress = progress;
-            _notify();
-          },
-          onSubjectLoaded: (subject) {
-            if (!_isCurrent(slot, epoch, generation)) return;
-            final id = subject.courseSection.courseSectionId;
-            // A retry that already finished for this row wins over the
-            // summary's version of it.
-            final effective = _attendanceRetryOverrides[id] ?? subject;
-            final current = slot.value;
-            final next = current == null
-                ? <SubjectAttendance>[]
-                : List<SubjectAttendance>.of(current);
-            final index = next.indexWhere(
-              (item) =>
-                  item.courseSection.courseSectionId ==
-                  effective.courseSection.courseSectionId,
-            );
-            if (index >= 0) {
-              next[index] = effective;
-            } else {
-              next.add(effective);
+        await _queue.run<void>(
+          label: 'attendance',
+          priority: priority,
+          body: (token) async {
+            ran = true;
+            try {
+              final result = await _api.attendanceSummary(
+                onProgress: (progress) {
+                  if (!_isCurrent(slot, epoch, generation)) return;
+                  _attendanceProgress = progress;
+                  _notify();
+                },
+                onSubjectLoaded: (subject) {
+                  if (!_isCurrent(slot, epoch, generation)) return;
+                  final id = subject.courseSection.courseSectionId;
+                  // A retry that already finished for this row wins over the
+                  // summary's version of it.
+                  final effective = _attendanceRetryOverrides[id] ?? subject;
+                  final current = slot.value;
+                  final next = current == null
+                      ? <SubjectAttendance>[]
+                      : List<SubjectAttendance>.of(current);
+                  final index = next.indexWhere(
+                    (item) =>
+                        item.courseSection.courseSectionId ==
+                        effective.courseSection.courseSectionId,
+                  );
+                  if (index >= 0) {
+                    next[index] = effective;
+                  } else {
+                    next.add(effective);
+                  }
+                  slot.value = List<SubjectAttendance>.unmodifiable(next);
+                  _notify();
+                },
+              );
+              if (!_isCurrent(slot, epoch, generation)) return;
+              final merged = List<SubjectAttendance>.of(result);
+              for (final entry in _attendanceRetryOverrides.entries) {
+                final index = merged.indexWhere(
+                  (item) => item.courseSection.courseSectionId == entry.key,
+                );
+                if (index >= 0) {
+                  merged[index] = entry.value;
+                } else {
+                  merged.add(entry.value);
+                }
+              }
+              // Persist first, then publish: a failed persistence must not
+              // make the screen believe the new list is safely stored.
+              if (_coordinator != null && _coordinator.accountKey != null) {
+                for (final subject in merged) {
+                  if (subject.error != null) continue;
+                  try {
+                    await _coordinator.record(
+                      spec: ResourceCatalog.attendance,
+                      value: subject,
+                      scope: subject.courseSection.courseSectionId,
+                    );
+                  } catch (_) {}
+                }
+              }
+              if (!_isCurrent(slot, epoch, generation)) return;
+
+              slot
+                ..value = List<SubjectAttendance>.unmodifiable(merged)
+                ..loading = false;
+              _attendanceProgress = null;
+              _attendanceRetryOverrides.clear();
+              _notify();
+            } catch (error) {
+              if (!_isCurrent(slot, epoch, generation)) return;
+              // Stale-while-revalidate: keep cached value on failure
+              if (slot.value != null) {
+                slot.loading = false;
+                _attendanceProgress = null;
+                _notify();
+              } else {
+                slot
+                  ..error = error
+                  ..loading = false;
+                _attendanceProgress = null;
+                _notify();
+              }
             }
-            slot.value = List<SubjectAttendance>.unmodifiable(next);
-            _notify();
           },
         );
-        if (!_isCurrent(slot, epoch, generation)) return;
-        final merged = List<SubjectAttendance>.of(result);
-        for (final entry in _attendanceRetryOverrides.entries) {
-          final index = merged.indexWhere(
-            (item) => item.courseSection.courseSectionId == entry.key,
-          );
-          if (index >= 0) {
-            merged[index] = entry.value;
-          } else {
-            merged.add(entry.value);
-          }
-        }
-        slot
-          ..value = List<SubjectAttendance>.unmodifiable(merged)
-          ..loading = false;
-        _attendanceProgress = null;
-        _attendanceRetryOverrides.clear();
-        _notify();
-      } catch (error) {
-        if (!_isCurrent(slot, epoch, generation)) return;
-        slot
-          ..error = error
-          ..loading = false;
-        _attendanceProgress = null;
-        _notify();
+      } on ClassicOperationRejected catch (error) {
+        appLog('classicContent: "attendance" refused (${error.runtimeType})');
+      } on ClassicOperationUnhealthy {
+        appLog('classicContent: "attendance" skipped, transport unhealthy');
       } finally {
+        if (!ran && _isCurrent(slot, epoch, generation)) {
+          // The operation never started: the slot must not stay loading.
+          slot.loading = false;
+          _notify();
+        }
         if (_isCurrent(slot, epoch, generation) &&
             identical(slot.inFlight, completer)) {
           slot.inFlight = null;
@@ -314,19 +540,93 @@ class ClassicContentController extends ChangeNotifier {
 
   // ------------------------------------------------------------------ shared
 
-  /// Returns the existing data immediately, joins an operation already in
-  /// flight, or starts the first load. An error is left untouched: retrying is
-  /// always an explicit UI action.
-  Future<void> _ensure<T>(_Slot<T> slot, Future<void> Function() refresh) {
+  /// Runs [body] as one logical operation and returns its value.
+  ///
+  /// Returns null when the operation was refused, so the caller can leave the
+  /// visible data untouched.
+  Future<T?> _runOperationValue<T>(
+    String label,
+    ClassicOperationPriority priority,
+    Future<T> Function() body,
+  ) async {
+    try {
+      return await _queue.run<T>(
+        label: label,
+        priority: priority,
+        body: (token) => body(),
+      );
+    } on ClassicOperationRejected catch (error) {
+      appLog('classicContent: "$label" refused (${error.runtimeType})');
+      return null;
+    } on ClassicOperationUnhealthy {
+      appLog('classicContent: "$label" skipped, transport unhealthy');
+      return null;
+    }
+  }
+
+  /// Cache-first ensure: reads from cache, publishes if available, then refreshes if stale.
+  Future<void> _ensure<T>(
+    _Slot<T> slot,
+    ResourceSpec<T> spec,
+    Future<void> Function() load,
+  ) {
     final inFlight = slot.inFlight;
     if (inFlight != null) return inFlight.future;
     if (slot.value != null || slot.error != null) return Future<void>.value();
-    return refresh();
+    final coordinator = _coordinator;
+    if (coordinator == null || coordinator.accountKey == null) return load();
+    final epoch = _epoch;
+    final generation = ++slot.generation;
+    slot.loading = true;
+    final completer = Completer<void>();
+    slot.inFlight = completer;
+    _notify();
+    unawaited(() async {
+      try {
+        CacheRecord<T>? record;
+        try {
+          record = await coordinator.readCached(spec);
+        } catch (_) {
+          record = null;
+        }
+        if (!_isCurrent(slot, epoch, generation)) return;
+        if (record != null) {
+          slot
+            ..value = record.value
+            ..loading = false;
+          _notify();
+        }
+        if (!_isCurrent(slot, epoch, generation)) return;
+        if (!coordinator.needsRefresh(spec, record)) {
+          slot.loading = false;
+          _notify();
+          return;
+        }
+        await load();
+      } finally {
+        if (!completer.isCompleted) completer.complete();
+        if (identical(slot.inFlight, completer)) slot.inFlight = null;
+      }
+    }());
+    return completer.future;
   }
 
-  /// Starts one logical load for [slot]. Starting a newer operation bumps the
-  /// slot generation, so the previous one can no longer write anything.
-  Future<void> _begin<T>(_Slot<T> slot, Future<T> Function() fetch) {
+  /// Starts one logical load for [slot] under the queue permit.
+  ///
+  /// The slot is prepared synchronously, so concurrent callers join this
+  /// operation instead of starting a second one; the fetch itself runs
+  /// inside the queue body, which holds the permit for the whole call.
+  ///
+  /// Starting a newer operation bumps the slot generation, so the previous
+  /// one can no longer write anything.
+  Future<void> _beginQueued<T>(
+    _Slot<T> slot,
+    String label,
+    ClassicOperationPriority priority,
+    Future<T> Function() fetch, {
+    ResourceSpec<T>? spec,
+    bool force = false,
+  }) {
     final epoch = _epoch;
     final generation = ++slot.generation;
     slot
@@ -338,23 +638,81 @@ class ClassicContentController extends ChangeNotifier {
     _notify();
 
     unawaited(() async {
+      var ran = false;
       try {
-        final value = await fetch();
-        if (!_isCurrent(slot, epoch, generation)) return;
-        slot
-          ..value = value
-          ..loading = false;
-        _notify();
-      } catch (error) {
-        if (!_isCurrent(slot, epoch, generation)) return;
-        // Drop stale data on failure so the error (and retry affordance) is
-        // visible instead of being hidden behind the old list.
-        slot
-          ..value = null
-          ..error = error
-          ..loading = false;
-        _notify();
+        await _queue.run<void>(
+          label: label,
+          priority: priority,
+          body: (token) async {
+            ran = true;
+            final coordinator = _coordinator;
+            if (coordinator != null &&
+                coordinator.accountKey != null &&
+                spec != null) {
+              // Use sync coordinator for cache write and stale-while-revalidate
+              final result = await coordinator.sync<T>(
+                spec: spec,
+                fetch: fetch,
+                force: force,
+                isStale: () => !_isCurrent(slot, epoch, generation),
+              );
+              if (!_isCurrent(slot, epoch, generation)) return;
+              if (result.value != null) {
+                slot
+                  ..value = result.value
+                  ..loading = false;
+                _notify();
+              } else if (slot.value != null) {
+                // Stale-while-revalidate: keep cached data on failed refresh
+                slot.loading = false;
+                _notify();
+              } else if (result.outcome == SyncOutcome.cancelled) {
+                // Cancelled: just stop loading, don't set error
+                slot.loading = false;
+                _notify();
+              } else {
+                slot
+                  ..error =
+                      result.error ?? StateError('sync ${result.outcome.name}')
+                  ..loading = false;
+                _notify();
+              }
+            } else {
+              // Direct fetch without coordinator
+              try {
+                final value = await fetch();
+                if (!_isCurrent(slot, epoch, generation)) return;
+                slot
+                  ..value = value
+                  ..loading = false;
+                _notify();
+              } catch (error) {
+                if (!_isCurrent(slot, epoch, generation)) return;
+                // Stale-while-revalidate: keep cached value on failure
+                if (slot.value != null) {
+                  slot.loading = false;
+                  _notify();
+                } else {
+                  slot
+                    ..value = null
+                    ..error = error
+                    ..loading = false;
+                  _notify();
+                }
+              }
+            }
+          },
+        );
+      } on ClassicOperationRejected catch (error) {
+        appLog('classicContent: "$label" refused (${error.runtimeType})');
+      } on ClassicOperationUnhealthy {
+        appLog('classicContent: "$label" skipped, transport unhealthy');
       } finally {
+        if (!ran && _isCurrent(slot, epoch, generation)) {
+          // The operation never started: the slot must not stay loading.
+          slot.loading = false;
+          _notify();
+        }
         if (_isCurrent(slot, epoch, generation) &&
             identical(slot.inFlight, completer)) {
           slot.inFlight = null;

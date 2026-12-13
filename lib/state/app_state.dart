@@ -9,9 +9,21 @@ import '../app/navigation.dart';
 import '../app/theme.dart';
 import '../core/models/grade_subjects.dart';
 import '../models.dart';
+import '../data/cache/account_store.dart';
+import '../data/cache/cache_location.dart';
+import '../data/cache/cache_repository.dart';
+import '../data/cache/cache_store.dart';
 import '../data/classic/classic.dart';
 import '../data/classic/classic_grade_recovery.dart';
 import '../data/services.dart';
+import '../data/sync/classic_operation_queue.dart';
+import '../data/sync/classic_operation_runner.dart';
+import '../data/sync/classic_transport_fence.dart';
+import '../data/sync/resource_spec.dart';
+import '../data/sync/sync_coordinator.dart';
+import '../data/sync/sync_engine.dart';
+import '../data/sync/sync_notice.dart';
+import '../data/sync/sync_state.dart';
 import '../features/classic/classic_content_controller.dart';
 import '../features/classic/classic_data_controller.dart';
 import '../features/classic/classic_session_recovery.dart';
@@ -40,13 +52,35 @@ class AppState extends ChangeNotifier {
     this.classicSourceOverride,
     ClassicContentController? classicContentOverride,
     this.classicRecoveryOverride,
+    AccountStore? accountStore,
+    CacheStore? cacheStore,
+    ClassicOperationQueue? operationQueue,
   }) : _client = client ?? http.Client(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
+       _cacheStore =
+           cacheStore ??
+           FileCacheStore(resolveRoot: CacheLocation().resolveRoot),
+       _classicQueue = operationQueue ?? ClassicOperationQueue(),
        updateController = updateController ?? UpdateController() {
     _auth = auth ?? AuthService(client: _client);
+    _accountStore =
+        accountStore ??
+        AccountStore(hasCachedData: () => _cacheStore.hasAnyData());
+    _cacheRepository = CacheRepository(
+      store: _cacheStore,
+      accountKey: () => accountKey,
+    );
+    syncCoordinator = SyncCoordinator(
+      engine: SyncEngine(repository: _cacheRepository),
+      repository: _cacheRepository,
+    );
     classicContent =
         classicContentOverride ??
-        ClassicContentController(source: classicSource);
+        ClassicContentController(
+          source: classicSource,
+          operationQueue: _classicQueue,
+          coordinator: syncCoordinator,
+        );
     classicData.addListener(classicDataStateChanged);
     this.updateController.addListener(notifyListeners);
     _initRecovery();
@@ -77,6 +111,56 @@ class AppState extends ChangeNotifier {
   final http.Client _client;
   late final AuthService _auth;
   final ClassicCredentialsStore _classicCredentials;
+
+  /// Canonical account binding (identity + session record).
+  late final AccountStore _accountStore;
+
+  /// Persistent cache used to purge an account's data on logout/switch.
+  final CacheStore _cacheStore;
+
+  late final CacheRepository _cacheRepository;
+  late final SyncCoordinator syncCoordinator;
+
+  /// Queue that serializes the logical operations sharing the SIGAA WebView.
+  ///
+  /// Owned here and injected into [classicContent], so a content load and a
+  /// grade load can never interleave on the same JSF ViewState.
+  final ClassicOperationQueue _classicQueue;
+
+  /// Fence used when the session ends: it proves that no logical operation
+  /// and no issued WebView call is still running before the session is reset.
+  late final ClassicTransportFence _classicFence;
+
+  /// The bound account, or null when no account is bound yet.
+  CachedAccount? _account;
+
+  /// Directory-safe identity of the bound account, or null when unbound.
+  String? get accountKey => _account?.accountKey;
+
+  /// The logical-operation queue shared with [classicContent].
+  ClassicOperationQueue get classicQueue => _classicQueue;
+
+  /// Runner the UI surfaces use to run their logical SIGAA operations.
+  ///
+  /// It wraps the same [classicQueue] the grade loader and the content
+  /// controller use, so a screen load (a class detail, a quiz, a news list)
+  /// can never interleave with them on the shared JSF session.
+  late final ClassicOperationRunner _classicRunner = ClassicOperationRunner(
+    _classicQueue,
+  );
+
+  /// Runner over the shared [classicQueue], for the UI surfaces.
+  ClassicOperationRunner get classicRunner => _classicRunner;
+
+  /// Returns the sync state for a given resource.
+  SyncState syncStateFor(String resource, {String? scope}) =>
+      syncCoordinator.stateFor(resource, scope: scope);
+
+  /// Returns all pending sync notices.
+  List<SyncNotice> get syncNotices => syncCoordinator.notices;
+
+  /// Clears all sync notices.
+  void clearSyncNotices() => syncCoordinator.clearNotices();
 
   /// Injected session recovery (tests); the default one drives the WebView.
   final ClassicSessionRecovery? classicRecoveryOverride;
@@ -143,10 +227,13 @@ class AppState extends ChangeNotifier {
       _needsRelinkSeen = true;
       // The session died: recover it automatically. Concurrent detections
       // (this transition + a grade failure) join the same cycle.
-      unawaited(requestSessionRecovery());
+      _requestDetachedRecovery();
     }
 
     if (current == ClassicDataStatus.ready && previous != current) {
+      // A ready session means a fresh (or recovered) transport: a poisoned
+      // one is gone, so the queue may accept operations again.
+      _classicQueue.resetAfterAttach();
       if (_needsRelinkSeen) {
         // Session recovery: whatever was loaded belongs to the dead session.
         // Invalidate both caches so stale completions can never write and the
@@ -173,17 +260,68 @@ class AppState extends ChangeNotifier {
 
   /// Initializes the session recovery and listens for state changes.
   void _initRecovery() {
+    _classicFence = ClassicTransportFence(
+      queue: _classicQueue,
+      transportIdle: (timeout) => classicData.transportIdle(timeout: timeout),
+      poisonTransport: () => classicData.clearSession(),
+    );
     _classicRecovery =
         classicRecoveryOverride ??
         ClassicSessionRecovery(
           credentials: _classicCredentials,
-          relink: (username, password) => classicData.relinkWithCredentials(
-            username: username,
-            password: password,
-          ),
-          validateSession: classicData.validateSession,
+          relink: (username, password) => relinkClassic(username, password),
+          validateSession: _validateClassicSession,
         );
     _classicRecovery.addListener(_onRecoveryStateChanged);
+  }
+
+  /// Probes the shared session through the queue.
+  ///
+  /// The probe is one authenticated fetch on the shared transport, so it
+  /// takes part in the queue like every other operation: it must never
+  /// overlap with a logical JSF operation. A refused probe means the session
+  /// is being torn down — it is not authenticated.
+  Future<bool> _validateClassicSession() async {
+    try {
+      return await _classicQueue.run<bool>(
+        label: 'classic-validate-session',
+        priority: ClassicOperationPriority.user,
+        body: (token) => classicData.validateSession(),
+      );
+    } on ClassicOperationRejected {
+      appLog('classicRecovery: session probe refused');
+      return false;
+    } on ClassicOperationUnhealthy {
+      appLog('classicRecovery: session probe skipped, transport unhealthy');
+      return false;
+    }
+  }
+
+  /// Re-links SIGAA with exclusive access to the shared WebView.
+  ///
+  /// A relink navigates the WebView, so it must not run while another
+  /// logical operation is active: the queue waits for the active operation
+  /// to settle first and keeps new operations out meanwhile.
+  Future<ClassicRelinkOutcome> relinkClassic(
+    String username,
+    String password,
+  ) async {
+    try {
+      return await _classicQueue.runExclusive<ClassicRelinkOutcome>(
+        label: 'classic-relink',
+        waitTimeout: _relinkExclusiveTimeout,
+        body: (token) => classicData.relinkWithCredentials(
+          username: username,
+          password: password,
+        ),
+      );
+    } on ClassicOperationUnhealthy {
+      appLog('classicRecovery: relink skipped, transport unhealthy');
+      return ClassicRelinkOutcome.failed;
+    } on ClassicOperationRejected {
+      appLog('classicRecovery: relink refused');
+      return ClassicRelinkOutcome.failed;
+    }
   }
 
   /// Called when the recovery state changes; forwards to AppState listeners.
@@ -199,6 +337,24 @@ class AppState extends ChangeNotifier {
 
   /// Whether a recovery operation is currently in flight.
   bool get isRecovering => _classicRecovery.isRecovering;
+
+  /// Requests a session recovery from inside a logical operation.
+  ///
+  /// The recovery is detached from the current operation's zone: it must
+  /// wait for the operation to finish instead of running inside it.
+  void _requestDetachedRecovery() {
+    unawaited(
+      _classicQueue
+          .runDetached(() async {
+            await requestSessionRecovery();
+          })
+          .catchError((Object error) {
+            appLog(
+              'classicRecovery: detached cycle failed (${error.runtimeType})',
+            );
+          }),
+    );
+  }
 
   /// Requests a session recovery. Returns the outcome.
   ///
@@ -292,7 +448,7 @@ class AppState extends ChangeNotifier {
       // 3. markClassicLinked with refreshed photo, rewarm: false. The reload
       // is owned by step 4, so the automatic reload inside markClassicLinked
       // is suppressed.
-      final photoUrl = await classicData.readClassicPhotoUrl();
+      final photoUrl = await _readClassicPhotoUrl();
       if (epoch != _sessionEpoch) {
         // The user signed out while the recovery was running: drop the
         // result instead of resurrecting the session.
@@ -342,6 +498,11 @@ class AppState extends ChangeNotifier {
   }
 
   AppStatus status = AppStatus.loggedOut;
+
+  /// Whether cached startup data was hydrated in the current restore.
+  bool _startupHydrated = false;
+  bool _startupEnrollmentsKnown = false;
+  bool _startupScheduleKnown = false;
 
   /// Home destination selected by the app and Android widget launch intents.
   int homeTabIndex = 0;
@@ -407,6 +568,12 @@ class AppState extends ChangeNotifier {
   /// In-flight retry completers per subject (for deduplication).
   final Map<String, Completer<void>> _gradeRetryCompleters = {};
 
+  /// Whether grades have been hydrated from cache in the current session.
+  bool _gradesHydrated = false;
+
+  /// In-flight grades hydration future for deduplication.
+  Future<void>? _gradesHydration;
+
   Enrollment? get enrollment => enrollments.isEmpty ? null : enrollments.first;
   int? get studentId => enrollment?.studentId;
 
@@ -416,6 +583,17 @@ class AppState extends ChangeNotifier {
   static const _kLocale = 'locale';
   static const _kClassicLinked = 'classic_linked';
   static const _kClassicPhoto = 'classic_photo';
+
+  /// How long the logical queue may take to drain before the transport is
+  /// considered poisoned during a session transition.
+  static const Duration _fenceDrainTimeout = Duration(seconds: 10);
+
+  /// How long the WebView transport may take to settle before it is
+  /// considered poisoned during a session transition.
+  static const Duration _fenceIdleTimeout = Duration(seconds: 10);
+
+  /// How long a relink waits for the active logical operation to settle.
+  static const Duration _relinkExclusiveTimeout = Duration(seconds: 30);
 
   /// Whether the SIGAA website is linked, and the photo URL
   /// (verFoto id+key) found on its portal, if any.
@@ -589,7 +767,12 @@ class AppState extends ChangeNotifier {
       _invalidateGrades(clearGrades: true);
       // Clears any stale cache and re-warms an already-attached WebView (a
       // no-op before the first attach, which warms by itself).
-      classicData.rewarm();
+      //
+      // The re-warm navigates the shared WebView, so it runs as a queued
+      // operation: it waits for the running operation to settle and keeps the
+      // next one behind it. It is not awaited — the link flow must not block
+      // on an operation that is still in flight.
+      unawaited(_rewarmTransport());
     }
     notifyListeners();
     // The automatic recovery resumes only the failed subjects, so it asks for
@@ -606,8 +789,52 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Re-warms the shared WebView as a queued operation.
+  ///
+  /// The re-warm navigates the page, so it must not run while another
+  /// logical operation is active: the queue keeps it behind the running
+  /// operation and in front of the ones that follow. The transport's own
+  /// readiness gate makes the operations that start afterwards wait for the
+  /// new page.
+  Future<void> _rewarmTransport() async {
+    try {
+      await _classicQueue.run<void>(
+        label: 'classic-rewarm',
+        priority: ClassicOperationPriority.user,
+        body: (token) async => classicData.rewarm(),
+      );
+    } on ClassicOperationRejected {
+      appLog('classicRewarm: refused');
+    } on ClassicOperationUnhealthy {
+      appLog('classicRewarm: skipped, transport unhealthy');
+    }
+  }
+
+  /// Reads the profile photo through the shared WebView.
+  ///
+  /// The read runs on the shared session, so it takes part in the queue like
+  /// every other operation. A refused read simply yields no photo.
+  Future<String?> _readClassicPhotoUrl() async {
+    try {
+      return await _classicQueue.run<String?>(
+        label: 'classic-photo',
+        priority: ClassicOperationPriority.user,
+        body: (token) => classicData.readClassicPhotoUrl(),
+      );
+    } on ClassicOperationRejected {
+      appLog('classicPhoto: read refused');
+      return null;
+    } on ClassicOperationUnhealthy {
+      appLog('classicPhoto: read skipped, transport unhealthy');
+      return null;
+    }
+  }
+
   /// Restore a previously persisted session, if any.
   Future<void> restore() async {
+    _startupHydrated = false;
+    _startupEnrollmentsKnown = false;
+    _startupScheduleKnown = false;
     status = AppStatus.restoring;
     failure = null;
     detail = '';
@@ -621,7 +848,41 @@ class AppState extends ChangeNotifier {
       return;
     }
     final raw = prefs.getString(_kToken);
-    if (raw == null) {
+
+    // The canonical record owns the session; the legacy `session_json` is
+    // only a migration source (plan §4.1).
+    CachedAccount? account;
+    try {
+      account = await _accountStore.read();
+    } catch (e) {
+      appLog('restore: account record unreadable (${e.runtimeType})');
+    }
+
+    if (account != null) {
+      _account = account;
+      _session = Session(
+        accessToken: account.accessToken,
+        refreshToken: account.refreshToken,
+        expiresAt: account.expiresAt,
+      );
+      _api = ApiClient(auth: _auth, session: _session!, client: _client);
+      // Hydrate cached data before network validation.
+      await _hydrateCachedStartupData();
+      if (_startupHydrated) {
+        status = AppStatus.ready;
+        notifyListeners();
+      }
+      if (raw != null) {
+        try {
+          await prefs.remove(_kToken);
+        } catch (storageError) {
+          appLog(
+            'restore: could not remove legacy session '
+            '(${storageError.runtimeType})',
+          );
+        }
+      }
+    } else if (raw == null) {
       appLog('restore: no saved session; showing sign-in');
       _session = null;
       _api = null;
@@ -629,38 +890,52 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       unawaited(clearTodayWidget());
       return;
-    }
-    appLog('restore: saved session found; validating');
-    try {
-      final parts = raw.split('|');
-      if (parts.length != 3) {
-        throw const FormatException('Invalid session record');
-      }
-      _session = Session(
-        accessToken: parts[0],
-        refreshToken: parts[1],
-        expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
-      );
-      _api = ApiClient(auth: _auth, session: _session!, client: _client);
-    } catch (e) {
-      appLog(
-        'restore: malformed saved session; requesting sign-in '
-        '(${e.runtimeType})',
-      );
+    } else {
+      appLog('restore: saved session found; validating');
       try {
-        await prefs.remove(_kToken);
-      } catch (storageError) {
-        appLog(
-          'restore: could not remove malformed session '
-          '(${storageError.runtimeType})',
+        final parts = raw.split('|');
+        if (parts.length != 3) {
+          throw const FormatException('Invalid session record');
+        }
+        _session = Session(
+          accessToken: parts[0],
+          refreshToken: parts[1],
+          expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
         );
+        _api = ApiClient(auth: _auth, session: _session!, client: _client);
+        appLog('restore: legacy path - before hydrate, accountKey=$accountKey');
+        // Hydrate cached data before network validation.
+        await _hydrateCachedStartupData();
+        appLog(
+          'restore: legacy path - after hydrate, _startupHydrated=$_startupHydrated',
+        );
+        if (_startupHydrated) {
+          status = AppStatus.ready;
+          notifyListeners();
+        }
+      } catch (e) {
+        appLog(
+          'restore: malformed saved session; requesting sign-in '
+          '(${e.runtimeType})',
+        );
+        try {
+          await prefs.remove(_kToken);
+        } catch (storageError) {
+          appLog(
+            'restore: could not remove malformed session '
+            '(${storageError.runtimeType})',
+          );
+        }
+        _session = null;
+        _api = null;
+        status = AppStatus.loggedOut;
+        notifyListeners();
+        unawaited(clearTodayWidget());
+        return;
       }
-      _session = null;
-      _api = null;
-      status = AppStatus.loggedOut;
-      notifyListeners();
-      unawaited(clearTodayWidget());
-      return;
+      // Migration happens after the load: the provider's profile carries the
+      // same login name, so the canonical binding can be created without
+      // reading the secure credential store on the startup path.
     }
 
     try {
@@ -677,13 +952,25 @@ class AppState extends ChangeNotifier {
       } else {
         // Preserve a valid token when the API is temporarily unavailable.
         unawaited(markNextClassWidgetOffline());
-        _restoreFailed(e);
+        if (_startupHydrated) {
+          appLog('restore: transient failure, using cached data');
+          status = AppStatus.ready;
+          notifyListeners();
+        } else {
+          _restoreFailed(e);
+        }
       }
     } catch (e) {
       // Keep the token and offer retry instead of sending a returning user to
       // the sign-in form for transient API or storage failures.
       unawaited(markNextClassWidgetOffline());
-      _restoreFailed(e);
+      if (_startupHydrated) {
+        appLog('restore: transient failure, using cached data');
+        status = AppStatus.ready;
+        notifyListeners();
+      } else {
+        _restoreFailed(e);
+      }
     }
   }
 
@@ -697,6 +984,29 @@ class AppState extends ChangeNotifier {
       detail = error.runtimeType.toString();
     }
     notifyListeners();
+  }
+
+  /// Hydrates cached profile/enrollments/schedule on startup.
+  /// Returns true if at least profile was hydrated.
+  Future<bool> _hydrateCachedStartupData() async {
+    if (accountKey == null) return false;
+    final profile = await syncCoordinator.readCached(ResourceCatalog.profile);
+    final enrollments = await syncCoordinator.readCached(
+      ResourceCatalog.enrollments,
+    );
+    final schedule = await syncCoordinator.readCached(ResourceCatalog.schedule);
+    if (profile != null) userProfile = profile.value;
+    if (enrollments != null) {
+      this.enrollments = enrollments.value;
+      _startupEnrollmentsKnown = true;
+    }
+    if (schedule != null) {
+      this.schedule = schedule.value;
+      _startupScheduleKnown = true;
+    }
+    _startupHydrated = profile != null;
+    if (_startupHydrated) notifyListeners();
+    return _startupHydrated;
   }
 
   /// Clears a session that could not be restored and returns to sign-in.
@@ -724,6 +1034,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       _session = await _auth.login(username, password);
+      await _bindAccount(username);
       await _persist();
       await _saveClassicCredentials(username, password);
       _api = ApiClient(auth: _auth, session: _session!, client: _client);
@@ -743,34 +1054,109 @@ class AppState extends ChangeNotifier {
     status = AppStatus.refreshing;
     notifyListeners();
     try {
-      await _loadAll();
-      await refreshGrades();
+      final online = await _loadAll();
+      if (online) await refreshGrades();
       appLog('refresh: data updated');
     } on AuthException catch (e) {
       appLog('refresh FAILED [${e.kind.name}]');
       unawaited(markNextClassWidgetOffline());
-      _fail(e.kind, e.message);
+      if (e.kind == AuthFailure.sessionExpired) {
+        _fail(e.kind, e.message);
+      } else if (userProfile != null) {
+        // Transient failure with cached data: keep ready.
+        appLog('refresh: transient failure, keeping cached data');
+        status = AppStatus.ready;
+        notifyListeners();
+      } else {
+        _fail(e.kind, e.message);
+      }
     } catch (e) {
       appLog('refresh FAILED [unexpected] ${e.runtimeType}');
       unawaited(markNextClassWidgetOffline());
-      _fail(AuthFailure.unknown, e.runtimeType.toString());
+      if (userProfile != null) {
+        appLog('refresh: transient failure, keeping cached data');
+        status = AppStatus.ready;
+        notifyListeners();
+      } else {
+        _fail(AuthFailure.unknown, e.runtimeType.toString());
+      }
     }
   }
 
-  Future<void> _loadAll() async {
+  Future<bool> _loadAll() async {
     final api = _api!;
-    userProfile = await api.getUserProfile();
-    enrollments = await api.getEnrollments();
+    appLog(
+      '_loadAll start: accountKey=$accountKey, syncCoordinator.accountKey=${syncCoordinator.accountKey}',
+    );
+    // A legacy session may have no canonical account binding yet: the sync
+    // engine refuses to run without one (it could not scope a cache write).
+    // Fetch directly in that window; the binding is created after the
+    // identity fields are known, and later resources sync through the cache.
+    final cacheBound = syncCoordinator.accountKey != null;
+
+    final UserProfile loadedProfile;
+    if (cacheBound) {
+      final profileResult = await syncCoordinator.sync(
+        spec: ResourceCatalog.profile,
+        fetch: api.getUserProfile,
+      );
+      if (profileResult.value == null) {
+        if (userProfile == null) {
+          throw profileResult.error ?? StateError('profile load failed');
+        }
+        return false;
+      }
+      loadedProfile = profileResult.value!;
+    } else {
+      loadedProfile = await api.getUserProfile();
+    }
+    userProfile = loadedProfile;
+
+    final List<Enrollment> loadedEnrollments;
+    if (syncCoordinator.accountKey != null) {
+      final enrollmentsResult = await syncCoordinator.sync(
+        spec: ResourceCatalog.enrollments,
+        fetch: api.getEnrollments,
+      );
+      if (enrollmentsResult.value == null) {
+        if (!_startupEnrollmentsKnown) {
+          throw enrollmentsResult.error ??
+              StateError('enrollments load failed');
+        }
+        return false;
+      }
+      loadedEnrollments = enrollmentsResult.value!;
+    } else {
+      loadedEnrollments = await api.getEnrollments();
+    }
+    enrollments = loadedEnrollments;
     final id = studentId;
     if (id != null) {
-      // Same sequence the traced app used.
-      schedule = await api.getSchedule(id);
-      _session = api.session; // token may have been refreshed
+      await _ensureAccountBinding(id);
+      appLog('_loadAll: before schedule sync');
+      List<ScheduleDay> loadedSchedule;
+      if (syncCoordinator.accountKey != null) {
+        final scheduleResult = await syncCoordinator.sync(
+          spec: ResourceCatalog.schedule,
+          fetch: () => api.getSchedule(id),
+        );
+        appLog('_loadAll: after schedule sync');
+        if (scheduleResult.value == null) {
+          if (!_startupScheduleKnown) {
+            throw scheduleResult.error ?? StateError('schedule load failed');
+          }
+          return false;
+        }
+        loadedSchedule = scheduleResult.value!;
+      } else {
+        loadedSchedule = await api.getSchedule(id);
+      }
+      schedule = loadedSchedule;
+      _session = api.session;
       await _persist();
     }
     status = AppStatus.ready;
     notifyListeners();
-    // Keep the launcher widget in sync; never blocks the UI.
     unawaited(
       pushTodayWidget(
         schedule: schedule,
@@ -779,6 +1165,7 @@ class AppState extends ChangeNotifier {
       ),
     );
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    return true;
   }
 
   /// Refreshes grades from the linked SIGAA WebView. Meu IFSC's
@@ -803,13 +1190,77 @@ class AppState extends ChangeNotifier {
   ///   ([refreshGrades] or the retry button) or an invalidation must clear it
   ///   first, preventing notification storms from auto-retrying forever.
   Future<void> ensureGradesLoaded() {
-    if (_isDisposed) return Future<void>.value();
-    if (_gradesLoaded) return Future<void>.value();
+    if (_isDisposed) return Future.value();
+    if (_gradesLoaded) return Future.value();
     final inFlight = _gradesInFlight;
     if (inFlight != null) return inFlight;
-    if (gradesError != null) return Future<void>.value();
-    if (!_canLoadGrades) return Future<void>.value();
+    if (gradesError != null) return Future.value();
+    if (!_canLoadGrades) return Future.value();
+    if (!_gradesHydrated) {
+      final hydration = _gradesHydration;
+      if (hydration != null) {
+        return hydration.then((_) => _continueEnsureGrades());
+      }
+      final started = _hydrateGradesFromCache();
+      _gradesHydration = started;
+      return started
+          .whenComplete(() {
+            if (identical(_gradesHydration, started)) _gradesHydration = null;
+          })
+          .then((_) => _continueEnsureGrades());
+    }
+    return _continueEnsureGrades();
+  }
+
+  Future<void> _continueEnsureGrades() {
+    if (_isDisposed || _gradesLoaded) return Future.value();
+    final inFlight = _gradesInFlight;
+    if (inFlight != null) return inFlight;
+    if (gradesError != null || !_canLoadGrades) return Future.value();
     return _loadGrades(force: false);
+  }
+
+  /// Hydrates grades from the offline cache.
+  Future<void> _hydrateGradesFromCache() async {
+    _gradesHydrated = true;
+    if (accountKey == null || syncCoordinator.accountKey == null) return;
+    List<CacheRecord<GradeComponent>> records;
+    try {
+      records = await syncCoordinator.readAllCached(ResourceCatalog.grades);
+    } catch (_) {
+      return;
+    }
+    if (records.isEmpty ||
+        _gradesInFlight != null ||
+        _gradeSubjects.isNotEmpty) {
+      return;
+    }
+    final loaded = <GradeComponent>[];
+    final subjects = <GradeSubjectState>[];
+    var allFresh = true;
+    for (final record in records) {
+      final id = record.scope;
+      if (id == null) continue;
+      final grade = record.value;
+      loaded.add(grade);
+      subjects.add(
+        GradeSubjectState(
+          courseSectionId: id,
+          description: grade.description,
+          component: grade,
+        ),
+      );
+      if (syncCoordinator.needsRefresh(ResourceCatalog.grades, record)) {
+        allFresh = false;
+      }
+    }
+    if (subjects.isEmpty) return;
+    grades = List<GradeComponent>.unmodifiable(loaded);
+    _gradeSubjects
+      ..clear()
+      ..addAll(subjects);
+    _gradesLoaded = allFresh;
+    notifyListeners();
   }
 
   /// Same readiness rules [refreshGrades] has always used.
@@ -828,6 +1279,8 @@ class AppState extends ChangeNotifier {
     _gradesEpoch++;
     _gradesRequest++;
     _gradesLoaded = false;
+    _gradesHydrated = false;
+    _gradesHydration = null;
     gradesError = null;
     gradesLoading = false;
     gradesProgress = null;
@@ -849,11 +1302,18 @@ class AppState extends ChangeNotifier {
     final request = ++_gradesRequest;
     final epoch = _gradesEpoch;
     _gradesLoaded = false;
+    _gradesHydrated = true;
     gradesLoading = true;
     gradesProgress = null;
     gradesError = null;
     appLog('grades: ${force ? 'refresh' : 'ensure'} started');
-    final future = _runGradesLoad(request: request, epoch: epoch);
+    final future = _runGradesLoad(
+      request: request,
+      epoch: epoch,
+      priority: force
+          ? ClassicOperationPriority.user
+          : ClassicOperationPriority.foreground,
+    );
     _gradesInFlight = future;
     notifyListeners();
     return future;
@@ -959,11 +1419,40 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// Runs one grade load as a logical operation on the shared SIGAA WebView.
+  ///
+  /// The whole batch (2 + N requests) holds the queue permit, so a content
+  /// load cannot interleave with it and hand SIGAA a foreign ViewState.
   Future<void> _runGradesLoad({
+    required int request,
+    required int epoch,
+    required ClassicOperationPriority priority,
+  }) async {
+    try {
+      await _classicQueue.run<void>(
+        label: 'grades',
+        priority: priority,
+        isStale: () => !_isCurrentGradesOp(request, epoch),
+        body: (token) =>
+            _runGradesLoadBody(token, request: request, epoch: epoch),
+      );
+    } on ClassicOperationRejected catch (error) {
+      appLog('grades: refused (${error.runtimeType})');
+      _finishGradesOp(request, epoch);
+    } on ClassicOperationUnhealthy {
+      appLog('grades: skipped, transport unhealthy');
+      _finishGradesOp(request, epoch);
+    }
+  }
+
+  /// The body of a grade load; runs while the queue permit is held.
+  Future<void> _runGradesLoadBody(
+    ClassicOperationToken token, {
     required int request,
     required int epoch,
   }) async {
     final loaded = <GradeComponent>[];
+    final loadedById = <String, GradeComponent>{};
     try {
       final api = ClassicApi(classicSource);
 
@@ -983,6 +1472,7 @@ class AppState extends ChangeNotifier {
         onGradeLoaded: (courseSectionId, grade) {
           if (!_isCurrentGradesOp(request, epoch)) return;
           loaded.add(grade);
+          loadedById[courseSectionId] = grade;
 
           // The API delivers SIGAA's own idTurma, so the subject is keyed by
           // identity even when the course list has not been loaded yet.
@@ -1029,7 +1519,7 @@ class AppState extends ChangeNotifier {
             appLog(
               'grades: sessionExpired on subject ${failure.courseSectionId}; requesting recovery',
             );
-            unawaited(requestSessionRecovery());
+            _requestDetachedRecovery();
           }
 
           notifyListeners();
@@ -1078,7 +1568,7 @@ class AppState extends ChangeNotifier {
           notifyListeners();
         },
         retryPolicy: const ClassicGradeRetryPolicy(),
-        isStale: () => !_isCurrentGradesOp(request, epoch),
+        isStale: () => token.isStale,
       );
 
       if (!_isCurrentGradesOp(request, epoch)) return;
@@ -1104,37 +1594,57 @@ class AppState extends ChangeNotifier {
       }
 
       // Trigger session recovery
-      unawaited(requestSessionRecovery());
+      _requestDetachedRecovery();
     } catch (error) {
       if (!_isCurrentGradesOp(request, epoch)) return;
       gradesError = error;
       _gradesLoaded = false;
       appLog('grades: failed (${error.runtimeType})');
     } finally {
-      if (request == _gradesRequest && epoch == _gradesEpoch) {
-        _gradesInFlight = null;
-        if (!_isDisposed) {
-          // Heal any residue from rows created under an earlier key scheme and
-          // collapse to one row per courseSectionId. Runs only for the current,
-          // non-disposed operation.
-          //
-          // This operation is finishing, so none of its own retries are in
-          // flight anymore: drop their entries first, but keep the entries
-          // owned by a single-subject retry that is still running so its
-          // spinner and retry attempt survive.
-          _gradesRetrying.removeWhere(
-            (id) => !_gradeRetryCompleters.containsKey(id),
-          );
-          // Reconcile against that cleaned set, the authoritative in-flight
-          // state at this point, so a finished operation can never leave a
-          // stale `retrying` flag behind.
-          _reconcileGradeSubjects();
-          gradesLoading = false;
-          gradesProgress = null;
-          notifyListeners();
+      // Persist successfully loaded grades to cache (only for the current operation).
+      if (_isCurrentGradesOp(request, epoch)) {
+        for (final entry in loadedById.entries) {
+          final id = entry.key;
+          final grade = entry.value;
+          try {
+            await syncCoordinator.record(
+              spec: ResourceCatalog.grades,
+              value: grade,
+              scope: id,
+            );
+          } catch (_) {
+            // Cache failure must never fail the grade load.
+          }
         }
       }
+      _finishGradesOp(request, epoch);
     }
+  }
+
+  /// Releases the grade-load state of the operation that owns [request].
+  ///
+  /// Runs for the current operation only: a superseded one must not clear
+  /// the state of its successor.
+  void _finishGradesOp(int request, int epoch) {
+    if (request != _gradesRequest || epoch != _gradesEpoch) return;
+    _gradesInFlight = null;
+    if (_isDisposed) return;
+    // Heal any residue from rows created under an earlier key scheme and
+    // collapse to one row per courseSectionId. Runs only for the current,
+    // non-disposed operation.
+    //
+    // This operation is finishing, so none of its own retries are in
+    // flight anymore: drop their entries first, but keep the entries
+    // owned by a single-subject retry that is still running so its
+    // spinner and retry attempt survive.
+    _gradesRetrying.removeWhere((id) => !_gradeRetryCompleters.containsKey(id));
+    // Reconcile against that cleaned set, the authoritative in-flight
+    // state at this point, so a finished operation can never leave a
+    // stale `retrying` flag behind.
+    _reconcileGradeSubjects();
+    gradesLoading = false;
+    gradesProgress = null;
+    notifyListeners();
   }
 
   /// Retries loading grades for exactly ONE subject.
@@ -1190,36 +1700,41 @@ class AppState extends ChangeNotifier {
     unawaited(() async {
       try {
         final api = ClassicApi(classicSource);
-        final grade = await api.gradeComponentFor(
-          targetSection!,
-          retryPolicy: const ClassicGradeRetryPolicy(),
+        final grade = await _classicQueue.run<GradeComponent>(
+          label: 'grades-retry',
+          priority: ClassicOperationPriority.user,
           isStale: () => !_isCurrentGradesOp(request, epoch),
-          onRetryEvent: (event) {
-            if (!_isCurrentGradesOp(request, epoch)) return;
-            switch (event.stage) {
-              case GradeRetryStage.scheduled:
-              case GradeRetryStage.started:
-                _updateSubjectState(
-                  courseSectionId,
-                  retrying: true,
-                  retryAttempt: event.attempt,
-                  description: event.description,
-                );
-                break;
-              case GradeRetryStage.succeeded:
-              case GradeRetryStage.failed:
-              case GradeRetryStage.exhausted:
-              case GradeRetryStage.cancelled:
-                _updateSubjectState(
-                  courseSectionId,
-                  retrying: false,
-                  retryAttempt: 0,
-                  description: event.description,
-                );
-                break;
-            }
-            notifyListeners();
-          },
+          body: (token) => api.gradeComponentFor(
+            targetSection!,
+            retryPolicy: const ClassicGradeRetryPolicy(),
+            isStale: () => token.isStale,
+            onRetryEvent: (event) {
+              if (!_isCurrentGradesOp(request, epoch)) return;
+              switch (event.stage) {
+                case GradeRetryStage.scheduled:
+                case GradeRetryStage.started:
+                  _updateSubjectState(
+                    courseSectionId,
+                    retrying: true,
+                    retryAttempt: event.attempt,
+                    description: event.description,
+                  );
+                  break;
+                case GradeRetryStage.succeeded:
+                case GradeRetryStage.failed:
+                case GradeRetryStage.exhausted:
+                case GradeRetryStage.cancelled:
+                  _updateSubjectState(
+                    courseSectionId,
+                    retrying: false,
+                    retryAttempt: 0,
+                    description: event.description,
+                  );
+                  break;
+              }
+              notifyListeners();
+            },
+          ),
         );
 
         if (!_isCurrentGradesOp(request, epoch)) return;
@@ -1252,6 +1767,11 @@ class AppState extends ChangeNotifier {
         _failedSubjectSections.remove(courseSectionId);
 
         notifyListeners();
+      } on ClassicOperationRejected catch (error) {
+        // The session is transitioning: the retry is dropped, not failed.
+        appLog('retryGradeSubject: refused (${error.runtimeType})');
+      } on ClassicOperationUnhealthy {
+        appLog('retryGradeSubject: skipped, transport unhealthy');
       } catch (error) {
         if (!_isCurrentGradesOp(request, epoch)) return;
 
@@ -1270,7 +1790,7 @@ class AppState extends ChangeNotifier {
           appLog(
             'retryGradeSubject: sessionExpired on $courseSectionId; requesting recovery',
           );
-          unawaited(requestSessionRecovery());
+          _requestDetachedRecovery();
         }
 
         notifyListeners();
@@ -1289,11 +1809,120 @@ class AppState extends ChangeNotifier {
   Future<void> _persist() async {
     final s = _session;
     if (s == null) return;
+    final account = _account;
+    if (account != null) {
+      // The binding and the tokens share one record, so a token refresh is a
+      // single atomic write (plan §4.1).
+      final updated = account.copyWith(
+        accessToken: s.accessToken,
+        refreshToken: s.refreshToken,
+        expiresAt: s.expiresAt,
+      );
+      try {
+        await _accountStore.save(updated);
+        _account = updated;
+      } catch (e) {
+        appLog('account: session save failed (${e.runtimeType})');
+      }
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _kToken,
       '${s.accessToken}|${s.refreshToken}|${s.expiresAt.millisecondsSinceEpoch}',
     );
+  }
+
+  /// Binds the signed-in account to its cache directory.
+  ///
+  /// The key comes from the login name alone; the student id is only a
+  /// verification witness. A previous account's directory is purged before the
+  /// new binding is written, so no data can outlive its owner.
+  ///
+  /// Never throws: a binding failure must not fail the login itself.
+  Future<void> _bindAccount(String username) async {
+    appLog('_bindAccount start: username=$username, _account=$_account');
+    final session = _session;
+    if (session == null) return;
+    try {
+      final previous = await _accountStore.read();
+      final key = await _accountStore.accountKeyFor(username);
+      if (previous != null && previous.accountKey != key) {
+        try {
+          await _cacheStore.purgeAccount(previous.accountKey);
+        } catch (e) {
+          appLog('account: previous cache purge failed (${e.runtimeType})');
+        }
+        // Reset sync coordinator for the new account.
+        syncCoordinator.reset();
+      }
+      final int? studentId;
+      if (previous != null && previous.accountKey == key) {
+        studentId = previous.studentId;
+      } else {
+        studentId = null;
+      }
+      final account = await _accountStore.bind(
+        username: username,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+        expiresAt: session.expiresAt,
+        studentId: studentId,
+      );
+      _account = account;
+      // The legacy record is removed once the canonical one exists, so the two
+      // can never diverge.
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_kToken);
+      } catch (e) {
+        appLog('account: legacy record removal failed (${e.runtimeType})');
+      }
+    } catch (e) {
+      appLog('account: bind failed (${e.runtimeType})');
+    }
+  }
+
+  /// Makes sure an account is bound, then verifies the binding's witness.
+  ///
+  /// With no binding yet, the provider profile's login name creates one (it is
+  /// the same matrícula the user typed). With a binding, the student id is
+  /// checked against the stored witness.
+  Future<void> _ensureAccountBinding(int studentId) async {
+    appLog('_ensureAccountBinding: _account=$_account, studentId=$studentId');
+    if (_account == null) {
+      final username = userProfile?.username;
+      if (username != null && username.trim().isNotEmpty) {
+        await _bindAccount(username);
+      }
+      return;
+    }
+    await _verifyAccountBinding(studentId);
+  }
+
+  /// Confirms that the binding still describes the account the API returns.
+  ///
+  /// The student id is a witness, not an identity source: a mismatch means the
+  /// binding is stale, so the old data is purged and the witness is rewritten.
+  Future<void> _verifyAccountBinding(int studentId) async {
+    final account = _account;
+    if (account == null) return;
+    if (account.studentId == studentId) return;
+    if (account.studentId != null) {
+      appLog('account_binding_mismatch');
+      try {
+        await _cacheStore.purgeAccount(account.accountKey);
+      } catch (e) {
+        appLog('account: mismatch purge failed (${e.runtimeType})');
+      }
+    }
+    try {
+      final updated = account.copyWith(studentId: studentId);
+      await _accountStore.save(updated);
+      _account = updated;
+    } catch (e) {
+      appLog('account: witness save failed (${e.runtimeType})');
+    }
   }
 
   void _fail(AuthFailure kind, String technicalDetail) {
@@ -1304,14 +1933,55 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    // Cancel any pending recovery so a late completion cannot publish ready
-    // or write grades.
+    // 1. Cancel any pending recovery so a late completion cannot publish
+    //    ready or write grades, and invalidate the grade operations so an
+    //    in-flight load cannot publish anything from here on.
     _sessionEpoch++;
     _classicRecovery.cancel();
     _recoveryEpisodeBudget = 0;
     _failedSubjectSections.clear();
+    // Invalidate the running operations before the fence: a completion that
+    // arrives during the drain must not publish anything.
+    _invalidateGrades(clearGrades: true);
+    classicContent.invalidateAll();
+
+    // 2. Reject new logical operations and ask the running one to stop.
+    // 3. Wait for the queue to drain.
+    // 4. Wait for the issued WebView calls to settle.
+    // 5. A timeout means the transport cannot be trusted: it is detached and
+    //    poisoned (the fence does that).
+    final fence = await _classicFence.fence(
+      drainTimeout: _fenceDrainTimeout,
+      idleTimeout: _fenceIdleTimeout,
+    );
+    if (fence == ClassicFenceOutcome.poisoned) {
+      appLog('logout: transport poisoned; session data discarded');
+    }
 
     final prefs = await SharedPreferences.getInstance();
+    // 6. Purge first, then drop the binding: cached data must never outlive
+    //    the record that owns it (plan §4.2). This happens only after the
+    //    fence is established.
+    final account = _account;
+    if (account != null) {
+      try {
+        await _cacheStore.purgeAccount(account.accountKey);
+      } catch (e) {
+        appLog('logout: cache purge failed (${e.runtimeType})');
+      }
+    }
+    try {
+      await _accountStore.clear();
+    } catch (e) {
+      appLog('logout: account record clear failed (${e.runtimeType})');
+    }
+    _account = null;
+    // Reset sync coordinator after cache/account purge.
+    syncCoordinator.reset();
+    // Reset startup hydration flags.
+    _startupHydrated = false;
+    _startupEnrollmentsKnown = false;
+    _startupScheduleKnown = false;
     await prefs.remove(_kToken);
     await prefs.remove(_kClassicLinked);
     await prefs.remove(_kClassicPhoto);
@@ -1327,13 +1997,25 @@ class AppState extends ChangeNotifier {
     enrollments = const [];
     schedule = const [];
     grades = const [];
-    _invalidateGrades(clearGrades: true);
-    classicContent.invalidateAll();
+    _gradeSubjects.clear();
     _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;
-    await classicData.clearSession();
+    // The poisoned transport was already detached by the fence; a healthy
+    // one is detached here, after the cache was purged.
+    if (fence == ClassicFenceOutcome.clean) {
+      try {
+        await classicData.clearSession();
+      } catch (e) {
+        appLog(
+          'logout: could not clear the classic session (${e.runtimeType})',
+        );
+      }
+    }
+    // The next session starts from a clean queue.
+    _classicQueue.resume();
     homeTabIndex = 0;
+    // 7. Publish the logged-out state.
     status = AppStatus.loggedOut;
     detail = '';
     failure = null;

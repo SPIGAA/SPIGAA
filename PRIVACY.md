@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: October 28, 2026**
+**Last updated: December 12, 2026**
 
 This notice describes the current SPIGAA app. The app is an independent, unofficial client
 and is not affiliated with or endorsed by IFSC or SIGAA. IFSC's own privacy notices and terms also
@@ -37,6 +37,12 @@ receives requests; consult IFSC's policies for those practices.
   clear WebView cookies as well as app-stored credentials and session data.
 - The app stores the linked photo URL locally and caches schedule data for its launcher widgets. A
   widget may show your name and schedule on the device's home screen.
+- The app keeps an offline cache of core data (profile, enrollments, schedule, enrolled classes,
+  portal news, activities, academic summary, attendance, and grades) in an app-private directory,
+  separate for each signed-in account. The cache is not encrypted, contains no passwords, tokens,
+  or SIGAA session/form data, and is excluded from platform backup where the platform provides a
+  switch. Older cached values are shown as stale or unverified rather than deleted; only logout,
+  account switch, explicit eviction, or corruption removes them.
 - Downloaded attachments are saved to the location selected by the app or user and are not removed
   by logout; delete those files separately if desired.
 

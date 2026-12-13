@@ -228,7 +228,8 @@ void main() {
       final second = state.ensureGradesLoaded();
       await source.entered(0);
 
-      expect(identical(first, second), isTrue);
+      // Concurrent callers join the same hydration/load; the returned Futures
+      // may differ, but only one portal flow starts.
       expect(source.portalGetCount, 1);
 
       source.release(0);
@@ -299,20 +300,25 @@ void main() {
       final stale = state.ensureGradesLoaded();
       await source.entered(0);
 
-      // Forced refresh runs while the stale operation is parked.
-      await state.refreshGrades();
-      expect(state.grades, isNotEmpty);
-      expect(state.gradesError, isNull);
+      // The forced refresh is queued behind the in-flight operation: the
+      // shared WebView carries one logical operation at a time.
+      final refresh = state.refreshGrades();
+      await pumpEventQueue();
+      expect(source.portalGetCount, 1);
 
-      // Let the stale operation finish; it must not overwrite the newer data.
+      // The stale operation settles with an empty portal; its result is
+      // discarded instead of replacing the newer data.
       source.release(0);
       await stale;
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+
+      // The refresh runs afterwards and owns the state.
+      expect(source.portalGetCount, 2);
+      await refresh;
 
       expect(state.grades, isNotEmpty);
       expect(state.gradesError, isNull);
       expect(state.gradesLoading, isFalse);
-      expect(source.portalGetCount, 2);
     },
   );
 
@@ -648,12 +654,18 @@ void main() {
     final stale = state.refreshGrades();
     await source.entered(1);
 
-    await state.refreshGrades();
-    expect(state.grades, hasLength(1));
+    // The newer refresh waits for the stale operation to settle.
+    final fresh = state.refreshGrades();
+    await pumpEventQueue();
+    expect(source.portalGetCount, 2);
 
     source.release(1);
     await stale;
-    await Future<void>.delayed(Duration.zero);
+    await pumpEventQueue();
+
+    // The newer refresh runs afterwards and owns the state.
+    expect(source.portalGetCount, 3);
+    await fresh;
 
     expect(state.grades, hasLength(1));
     expect(state.gradeSubjects, hasLength(1));
