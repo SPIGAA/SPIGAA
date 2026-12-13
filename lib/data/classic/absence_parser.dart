@@ -14,7 +14,11 @@ import 'html_text.dart';
 AbsenceList parseAbsences(Document doc) {
   final table = doc.querySelector('.listing');
   if (table == null) {
-    throw const ClassicFormatException('attendance page has no absence list');
+    // `.listing` is the attendance scaffold. Without it an empty result is not
+    // authoritative, so keep the previous cache and count it as incomplete.
+    throw const ClassicIncompleteException(
+      'attendance page has no absence list',
+    );
   }
 
   final summary = cellText(doc.querySelector('.botoes-show'));

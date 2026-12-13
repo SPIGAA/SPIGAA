@@ -152,6 +152,10 @@ abstract final class ResourceCatalog {
         softTtl: Duration(minutes: 30),
         maxTrustedAge: Duration(days: 14),
         dependencies: <String>['courses'],
+        // An error row is a failed read, never a value to persist. A class with
+        // no attendance submenu has `absences == null` and `error == null`,
+        // which is authoritative empty and may clear the previous record.
+        isComplete: _attendanceComplete,
       );
 
   /// One subject's grade report. Scoped by `courseSectionId`.
@@ -162,7 +166,17 @@ abstract final class ResourceCatalog {
         softTtl: Duration(minutes: 30),
         maxTrustedAge: Duration(days: 14),
         dependencies: <String>['courses'],
+        // The parser already enforces the report table and row scaffold and
+        // throws [ClassicIncompleteException] when it is missing, so a parsed
+        // value with a description is structurally complete. An empty units
+        // list is authoritative empty and is allowed to clear the record.
+        isComplete: _gradesComplete,
       );
+
+  static bool _attendanceComplete(SubjectAttendance value) => value.error == null;
+
+  static bool _gradesComplete(GradeComponent value) =>
+      value.description.isNotEmpty;
 
   /// Every Tier 1 resource, in startup order (profile → … → attendance).
   static const List<ResourceSpec<Object?>> tier1 = <ResourceSpec<Object?>>[

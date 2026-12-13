@@ -7,14 +7,17 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:student_portal/data/auth_service.dart';
+import 'package:student_portal/data/cache/cache_store.dart';
 import 'package:student_portal/data/classic/classic.dart';
 import 'package:student_portal/data/session.dart';
 import 'package:student_portal/features/classic/classic_session_recovery.dart';
 import 'package:student_portal/features/classic/classic_data_controller.dart';
+import 'package:student_portal/data/sync/resource_spec.dart';
 import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
+import 'cache/fake_cache_store.dart';
 
 const _syntheticStudentId = 700001;
 
@@ -186,13 +189,17 @@ http.Client _mockClient() => MockClient((request) async {
   }
 });
 
-Future<AppState> _loggedInState(ClassicHtmlSource source) async {
+Future<AppState> _loggedInState(
+  ClassicHtmlSource source, {
+  CacheStore? cacheStore,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final state = AppState(
     auth: _StubAuth(),
     client: _mockClient(),
     classicCredentials: _StubCredentials(),
     classicSourceOverride: source,
+    cacheStore: cacheStore,
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');
@@ -200,14 +207,16 @@ Future<AppState> _loggedInState(ClassicHtmlSource source) async {
 }
 
 Future<AppState> _loggedInStateWithFailingGrades(
-  _FailingGradeSource source,
-) async {
+  _FailingGradeSource source, {
+  CacheStore? cacheStore,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final state = AppState(
     auth: _StubAuth(),
     client: _mockClient(),
     classicCredentials: _StubCredentials(),
     classicSourceOverride: source,
+    cacheStore: cacheStore,
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');
@@ -792,4 +801,42 @@ void main() {
       expect(state.gradeSubjects, isEmpty);
     },
   );
+
+  test('a successful retry persists the recovered subject to the cache',
+      () async {
+    final source = TwoSectionGradeSource(
+      failingSubjects: {TwoSectionGradeSource.sectionB},
+      maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 1},
+      failure: const ClassicFormatException('boom'),
+    );
+    final store = FakeCacheStore();
+    final state = await _loggedInState(source, cacheStore: store);
+
+    await state.classicContent.ensureCourses();
+    await state.ensureGradesLoaded();
+
+    // The failed subject wrote nothing, so it has no cache record yet, while
+    // its successful sibling does.
+    final before = await state.syncCoordinator.readAllCached(
+      ResourceCatalog.grades,
+    );
+    expect(
+      before.where((r) => r.scope == TwoSectionGradeSource.sectionA),
+      hasLength(1),
+    );
+    expect(
+      before.where((r) => r.scope == TwoSectionGradeSource.sectionB),
+      isEmpty,
+    );
+
+    await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+
+    final after = await state.syncCoordinator.readAllCached(
+      ResourceCatalog.grades,
+    );
+    final recovered = after.singleWhere(
+      (r) => r.scope == TwoSectionGradeSource.sectionB,
+    );
+    expect(recovered.value.description, isNotEmpty);
+  });
 }

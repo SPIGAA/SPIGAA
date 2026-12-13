@@ -29,7 +29,10 @@ GradeComponent parseCourseGrades(
   final term = fromListing.$2 == 0 ? fromCourseHeader.$2 : fromListing.$2;
   final table = doc.querySelector('table.tabelaRelatorio');
   if (table == null) {
-    throw const ClassicFormatException('grade report has no grade table');
+    // The report scaffold is the grade table itself. Without it an empty
+    // result is not authoritative, so this is incomplete rather than a
+    // generic format error.
+    throw const ClassicIncompleteException('grade report has no grade table');
   }
 
   final headerRows = table.querySelectorAll('thead tr');

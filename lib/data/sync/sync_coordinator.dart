@@ -309,6 +309,12 @@ class SyncCoordinator extends ChangeNotifier {
     final key = _makeKey(spec.id, scope);
     final scopeTag = scopeTagFor(scope);
 
+    if (!spec.isValueComplete(value)) {
+      appLog('sync: ${spec.id} record rejected an incomplete value');
+      recordIncomplete(spec: spec, scope: scope);
+      return null;
+    }
+
     try {
       final writeResult = await _engine.record<T>(
         spec: spec,
@@ -356,6 +362,37 @@ class SyncCoordinator extends ChangeNotifier {
 
   // ────────────────────────────────────────────────────────────────────────
   // Private helpers
+
+  /// Records an incomplete read for a resource (or one scope).
+  ///
+  /// Never writes the cache. Marks the last outcome `incomplete`, keeps
+  /// `lastSuccessAt`, and after three consecutive incompletes emits a visible
+  /// `failed` notice so silent staleness cannot persist.
+  void recordIncomplete<T>({required ResourceSpec<T> spec, String? scope}) {
+    final key = _makeKey(spec.id, scope);
+    final scopeTag = scopeTagFor(scope);
+    final current = _states[key] ?? const SyncState();
+    final count = current.consecutiveIncomplete + 1;
+    _states[key] = current.copyWith(
+      freshness: current.lastSuccessAt == null
+          ? Freshness.unknown
+          : Freshness.stale,
+      activity: SyncActivity.idle,
+      lastOutcome: SyncOutcome.incomplete,
+      consecutiveIncomplete: count,
+    );
+    notifyListeners();
+    if (count >= 3) {
+      _emitNotice(
+        SyncNotice(
+          kind: SyncNoticeKind.failed,
+          resource: spec.id,
+          at: _clock(),
+          scopeTag: scopeTag.isEmpty ? null : scopeTag,
+        ),
+      );
+    }
+  }
 
   /// Builds the composite key: resource when scope is null, else resource#scope.
   String _makeKey(String resource, String? scope) {

@@ -170,6 +170,10 @@ class SyncEngine {
     required T value,
     String? scope,
   }) {
+    if (!spec.isValueComplete(value)) {
+      appLog('sync: ${spec.id} record rejected an incomplete value');
+      return Future<CacheWriteResult<T>?>.value();
+    }
     return repository.write<T>(
       resource: spec.id,
       codec: spec.codec,
@@ -203,6 +207,9 @@ SyncOutcome classifySyncError(Object error) {
       AuthFailure.sessionExpired => SyncOutcome.sessionExpired,
       _ => SyncOutcome.offline,
     };
+  }
+  if (error is ClassicIncompleteException) {
+    return SyncOutcome.incomplete;
   }
   if (error is ClassicFormatException) {
     return SyncOutcome.formatError;

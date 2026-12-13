@@ -19,6 +19,15 @@ class ClassicFormatException extends ClassicException {
   const ClassicFormatException(super.message);
 }
 
+/// The page is structurally empty: its scaffold (the region/table the parser
+/// needs to prove "the page loaded") is absent, so an empty result cannot be
+/// trusted as authoritative. Distinct from a generic format error: callers
+/// keep the previous cached value and count it toward the "incomplete"
+/// escalation instead of treating it as a parse failure.
+class ClassicIncompleteException extends ClassicFormatException {
+  const ClassicIncompleteException(super.message);
+}
+
 /// SIGAA answered a JSF command with a different class's page. Retrying the
 /// class open and submenu once is safe; accepting that response would mix up
 /// subjects and grades.

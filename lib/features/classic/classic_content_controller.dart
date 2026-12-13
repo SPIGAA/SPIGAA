@@ -472,7 +472,18 @@ class ClassicContentController extends ChangeNotifier {
               // make the screen believe the new list is safely stored.
               if (_coordinator != null && _coordinator.accountKey != null) {
                 for (final subject in merged) {
-                  if (subject.error != null) continue;
+                  if (subject.error != null) {
+                    // A missing `.listing` scaffold is incomplete, not a value:
+                    // keep the previous record and let the coordinator escalate
+                    // after three consecutive incompletes.
+                    if (subject.error is ClassicIncompleteException) {
+                      _coordinator.recordIncomplete(
+                        spec: ResourceCatalog.attendance,
+                        scope: subject.courseSection.courseSectionId,
+                      );
+                    }
+                    continue;
+                  }
                   try {
                     await _coordinator.record(
                       spec: ResourceCatalog.attendance,

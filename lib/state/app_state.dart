@@ -1513,6 +1513,16 @@ class AppState extends ChangeNotifier {
             description: failure.description,
           );
 
+          // A missing grade-table scaffold is incomplete, not a format error:
+          // no cache write happens, and three consecutive incompletes for this
+          // subject surface a failed notice.
+          if (failure.error is ClassicIncompleteException) {
+            syncCoordinator.recordIncomplete(
+              spec: ResourceCatalog.grades,
+              scope: courseSectionId,
+            );
+          }
+
           // If sessionExpired, trigger session recovery
           if (failure.kind == ClassicGradeFailureKind.sessionExpired &&
               !failure.cancelled) {
@@ -1765,6 +1775,14 @@ class AppState extends ChangeNotifier {
 
         // Remove from failed subjects map if present
         _failedSubjectSections.remove(courseSectionId);
+
+        // Persist the successful retry: without this a recovered subject would
+        // disappear from the cache until the next full batch refresh.
+        await syncCoordinator.record(
+          spec: ResourceCatalog.grades,
+          value: grade,
+          scope: courseSectionId,
+        );
 
         notifyListeners();
       } on ClassicOperationRejected catch (error) {
