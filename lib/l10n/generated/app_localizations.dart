@@ -762,6 +762,54 @@ abstract class AppLocalizations {
   /// **'Carregando...'**
   String get loadingGeneric;
 
+  /// No description provided for @syncRefreshing.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizando...'**
+  String get syncRefreshing;
+
+  /// No description provided for @syncStale.
+  ///
+  /// In pt, this message translates to:
+  /// **'Mostrando dados em cache — podem estar desatualizados'**
+  String get syncStale;
+
+  /// No description provided for @syncStaleOffline.
+  ///
+  /// In pt, this message translates to:
+  /// **'Offline — mostrando dados em cache'**
+  String get syncStaleOffline;
+
+  /// No description provided for @syncFailed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualização falhou — dados em cache mostrados'**
+  String get syncFailed;
+
+  /// No description provided for @syncChanged.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizado'**
+  String get syncChanged;
+
+  /// No description provided for @syncLastUpdated.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizado há {timeAgo}'**
+  String syncLastUpdated(Object timeAgo);
+
+  /// No description provided for @syncTapToRetry.
+  ///
+  /// In pt, this message translates to:
+  /// **'Toque para tentar novamente'**
+  String get syncTapToRetry;
+
+  /// No description provided for @syncDetailsTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Status de sincronização'**
+  String get syncDetailsTitle;
+
   /// No description provided for @navCourses.
   ///
   /// In pt, this message translates to:

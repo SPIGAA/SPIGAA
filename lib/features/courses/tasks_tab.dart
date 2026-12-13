@@ -3,6 +3,7 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/empty_state_card.dart';
@@ -25,6 +26,9 @@ class TasksTab extends StatefulWidget {
   final ClassicApi api;
   final Document base;
 
+  /// Runner of the shared queue; the tab's read is one logical operation.
+  ClassicOperationRunner get runner => state.classicRunner;
+
   @override
   State<TasksTab> createState() => _TasksTabState();
 }
@@ -46,9 +50,13 @@ class _TasksTabState extends State<TasksTab>
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final tasks = await widget.api.tasks(widget.base);
-      if (!mounted) return;
-      setState(() => _tarefas = tasks);
+      final outcome = await widget.runner.run<List<Task>>(
+        label: 'class-tasks',
+        isStale: () => !mounted,
+        body: (token) => widget.api.tasks(widget.base),
+      );
+      if (!mounted || outcome.skipped) return;
+      setState(() => _tarefas = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -110,8 +118,11 @@ class _TasksTabState extends State<TasksTab>
                 : canStageSubmission
                 ? () => Navigator.of(context).push<void>(
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          TaskDeliveryScreen(task: task, api: widget.api),
+                      builder: (_) => TaskDeliveryScreen(
+                        task: task,
+                        api: widget.api,
+                        runner: widget.runner,
+                      ),
                     ),
                   )
                 : null,

@@ -6,6 +6,7 @@ import '../../app/l10n.dart';
 import '../../core/models/quiz.dart';
 import '../../data/classic/classic.dart';
 import '../../data/logging.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 import 'quiz_content.dart';
@@ -18,11 +19,15 @@ class QuizAttemptScreen extends StatefulWidget {
     required this.api,
     required this.intro,
     required this.title,
+    required this.runner,
   });
 
   final ClassicApi api;
   final QuizIntro intro;
   final String title;
+
+  /// Runner of the shared queue; the attempt reads are logical operations.
+  final ClassicOperationRunner runner;
 
   @override
   State<QuizAttemptScreen> createState() => _QuizAttemptScreenState();
@@ -57,8 +62,13 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
       _error = null;
     });
     try {
-      final attempt = await widget.api.startQuizAttempt(widget.intro);
-      if (!mounted) return;
+      final outcome = await widget.runner.run<QuizAttempt>(
+        label: 'quiz-attempt-start',
+        isStale: () => !mounted,
+        body: (token) => widget.api.startQuizAttempt(widget.intro),
+      );
+      if (!mounted || outcome.skipped) return;
+      final attempt = outcome.value!;
       for (final question in attempt.questions) {
         if (question.kind == QuizQuestionKind.text) {
           _textControllers.putIfAbsent(
@@ -162,10 +172,15 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
 
     setState(() => _submitting = true);
     try {
-      final result = await widget.api.submitQuiz(attempt, [
-        for (final question in attempt.questions) _answer(question),
-      ]);
-      if (!mounted) return;
+      final outcome = await widget.runner.run<QuizResult?>(
+        label: 'quiz-submit',
+        isStale: () => !mounted,
+        body: (token) => widget.api.submitQuiz(attempt, [
+          for (final question in attempt.questions) _answer(question),
+        ]),
+      );
+      if (!mounted || outcome.skipped) return;
+      final result = outcome.value;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
           builder: (_) => QuizResultScreen(
@@ -317,7 +332,11 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            QuizContentView(api: widget.api, blocks: question.content),
+            QuizContentView(
+              api: widget.api,
+              blocks: question.content,
+              runner: widget.runner,
+            ),
             const SizedBox(height: 12),
             switch (question.kind) {
               QuizQuestionKind.singleChoice => RadioGroup<String>(

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/l10n.dart';
 import '../../app/navigation.dart';
 import '../../state/app_state.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_data_host.dart';
 import '../grades/grades_screen.dart';
 import '../overview/overview_screen.dart';
@@ -316,36 +317,52 @@ class _ProfileRailCard extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.all(extended ? 12 : 6),
             child: extended
-                ? Row(
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          avatar,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                                Text(
+                                  state.userProfile?.email ??
+                                      l10n.profileTooltip,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      GlobalSyncIndicator(state: state),
+                    ],
+                  )
+                : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       avatar,
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            Text(
-                              state.userProfile?.email ?? l10n.profileTooltip,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      const SizedBox(height: 8),
+                      GlobalSyncIndicator(state: state),
                     ],
-                  )
-                : avatar,
+                  ),
           ),
         ),
       ),

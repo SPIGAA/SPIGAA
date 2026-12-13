@@ -7,15 +7,24 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic_api.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 
 /// Local-only preview of the task delivery UI. It lets a student choose a
 /// file, but deliberately has no upload or submit handler.
 class TaskDeliveryScreen extends StatefulWidget {
-  const TaskDeliveryScreen({super.key, required this.task, required this.api});
+  const TaskDeliveryScreen({
+    super.key,
+    required this.task,
+    required this.api,
+    required this.runner,
+  });
 
   final Task task;
   final ClassicApi api;
+
+  /// Runner of the shared queue; the delivery is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<TaskDeliveryScreen> createState() => _TaskDeliveryScreenState();
@@ -205,13 +214,19 @@ class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
       if (bytes.length > _maxFileSizeBytes) {
         throw const _TaskFileTooLargeException();
       }
-      await widget.api.submitTask(
-        widget.task,
-        fileName: file.name,
-        fileBytes: bytes,
-        comments: _commentController.text,
+      // The delivery spans the delivery-page post and the multipart upload:
+      // one logical operation, one queue permit.
+      final outcome = await widget.runner.run<void>(
+        label: 'task-submit',
+        isStale: () => !mounted,
+        body: (token) => widget.api.submitTask(
+          widget.task,
+          fileName: file.name,
+          fileBytes: bytes,
+          comments: _commentController.text,
+        ),
       );
-      if (!mounted) return;
+      if (!mounted || outcome.skipped) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(context.l10n.taskSubmitSuccess)));

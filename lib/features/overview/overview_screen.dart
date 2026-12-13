@@ -5,6 +5,7 @@ import '../../domain/schedule_merge.dart';
 import '../../state/app_state.dart';
 import '../../widgets/user_avatar.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../activities/activities_card.dart';
 import '../news/portal_news_card.dart';
 import '../home/home_shell.dart';
@@ -51,6 +52,8 @@ class OverviewScreen extends StatelessWidget {
         ),
         actions: MediaQuery.sizeOf(context).width < 600
             ? [
+                GlobalSyncIndicator(state: state),
+                const SizedBox(width: 8),
                 IconButton(
                   icon: UserAvatar(
                     photoUrl: state.classicPhotoUrl,
@@ -86,7 +89,9 @@ class OverviewScreen extends StatelessWidget {
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [TodayClasses(slots: today)],
+                              children: [
+                                TodayClasses(slots: today, state: state),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 24),
@@ -116,7 +121,7 @@ class OverviewScreen extends StatelessWidget {
                       BottomBarClearanceScope.of(context),
                     ),
                     children: [
-                      TodayClasses(slots: today),
+                      TodayClasses(slots: today, state: state),
                       const SizedBox(height: 16),
                       // Deadlines before news: what needs preparation comes first.
                       ActivitiesCard(state: state),

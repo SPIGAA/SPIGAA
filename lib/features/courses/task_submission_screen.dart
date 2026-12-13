@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/empty_state_card.dart';
@@ -25,6 +26,9 @@ class TaskSubmissionScreen extends StatefulWidget {
   final AppState state;
   final ClassicApi api;
   final Task task;
+
+  /// Runner of the shared queue; the screen's reads are logical operations.
+  ClassicOperationRunner get runner => state.classicRunner;
 
   @override
   State<TaskSubmissionScreen> createState() => _TaskSubmissionScreenState();
@@ -63,10 +67,14 @@ class _TaskSubmissionScreenState extends State<TaskSubmissionScreen> {
       _error = null;
     });
     try {
-      final details = await widget.api.taskSubmission(widget.task);
-      if (!mounted) return;
+      final outcome = await widget.runner.run<TaskSubmissionDetails>(
+        label: 'task-submission',
+        isStale: () => !mounted,
+        body: (token) => widget.api.taskSubmission(widget.task),
+      );
+      if (!mounted || outcome.skipped) return;
       setState(() {
-        _details = details;
+        _details = outcome.value!;
         _loading = false;
       });
     } catch (error) {
@@ -82,7 +90,15 @@ class _TaskSubmissionScreenState extends State<TaskSubmissionScreen> {
     final l10n = context.l10n;
     setState(() => _downloadingName = file.name);
     try {
-      final bytes = await widget.api.downloadTaskSubmissionFile(file);
+      // The download is one logical operation: it reads the file through the
+      // shared session before it is stored on the device.
+      final outcome = await widget.runner.run<List<int>>(
+        label: 'task-file-download',
+        isStale: () => !mounted,
+        body: (token) => widget.api.downloadTaskSubmissionFile(file),
+      );
+      if (!mounted || outcome.skipped) return;
+      final bytes = outcome.value!;
       final downloaded = await AttachmentDownloader(widget.api)
           .saveBytes(name: file.name, bytes: bytes);
       if (!mounted) return;

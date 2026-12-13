@@ -16,6 +16,7 @@ import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/state/classic_credentials.dart';
 import 'package:student_portal/features/grades/grades_screen.dart';
 
+import 'cache/fake_cache_store.dart';
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
 
@@ -64,6 +65,10 @@ Future<AppState> _linkedState(ClassicHtmlSource source) async {
     client: _mockClient(),
     classicCredentials: _StubCredentials(),
     classicSourceOverride: source,
+    // The install-salt probe reads the cache root; the in-memory store keeps
+    // the test off the real filesystem (real I/O never completes inside the
+    // fake-async widget test zone).
+    cacheStore: FakeCacheStore(),
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');

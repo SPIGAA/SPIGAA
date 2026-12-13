@@ -3,6 +3,7 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/user_avatar.dart';
@@ -12,10 +13,18 @@ import '../classic/classic_error_text.dart';
 /// use the cookie-less `verFoto` URL. Emails, usernames, and enrollment numbers stay on
 /// the website (privacy) — same scope as the plan's v1 decision.
 class ParticipantsTab extends StatefulWidget {
-  const ParticipantsTab({super.key, required this.api, required this.base});
+  const ParticipantsTab({
+    super.key,
+    required this.api,
+    required this.base,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final Document base;
+
+  /// Runner of the shared queue; the tab's read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<ParticipantsTab> createState() => _ParticipantsTabState();
@@ -38,9 +47,13 @@ class _ParticipantsTabState extends State<ParticipantsTab>
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final page = await widget.api.participants(widget.base);
-      if (!mounted) return;
-      setState(() => _page = page);
+      final outcome = await widget.runner.run<ParticipantsPage>(
+        label: 'class-participants',
+        isStale: () => !mounted,
+        body: (token) => widget.api.participants(widget.base),
+      );
+      if (!mounted || outcome.skipped) return;
+      setState(() => _page = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);

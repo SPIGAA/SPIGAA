@@ -13,6 +13,7 @@ import '../state/update_controller.dart';
 import '../data/logging.dart';
 import 'l10n.dart';
 import 'theme.dart';
+import '../widgets/sync.dart';
 
 /// Root widget: wires theme + localization + the session-driven root screen.
 class StudentPortalApp extends StatefulWidget {
@@ -115,7 +116,7 @@ class _StudentPortalAppState extends State<StudentPortalApp>
         builder: (context, child) => _UpdateDialogListener(
           state: _state,
           navigatorKey: navigatorKey,
-          child: child!,
+          child: SyncNoticeListener(state: _state, child: child!),
         ),
         home: _root(_state.status),
       ),

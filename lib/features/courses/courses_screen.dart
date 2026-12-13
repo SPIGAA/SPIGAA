@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_data_controller.dart';
 import '../home/home_shell.dart';
@@ -75,7 +77,17 @@ class _CoursesScreenState extends State<CoursesScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.coursesTitle)),
+      appBar: AppBar(
+        title: Text(l10n.coursesTitle),
+        actions: [
+          SyncStatusIndicator(
+            state: widget.state.syncStateFor(ResourceCatalog.courses.id),
+            onRetry: _refresh,
+            retryTooltip: l10n.syncTapToRetry,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ResponsiveContent(maxWidth: 960, child: _body(context, l10n)),

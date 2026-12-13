@@ -3,6 +3,7 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
@@ -12,10 +13,18 @@ import 'attachment_chip.dart';
 /// date ranges, body text and attachments (files download and open; links
 /// jump out to the browser).
 class PrincipalTab extends StatefulWidget {
-  const PrincipalTab({super.key, required this.api, required this.base});
+  const PrincipalTab({
+    super.key,
+    required this.api,
+    required this.base,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final Document base;
+
+  /// Runner of the shared queue; the tab's read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<PrincipalTab> createState() => _PrincipalTabState();
@@ -38,9 +47,15 @@ class _PrincipalTabState extends State<PrincipalTab>
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final lessons = await widget.api.lessons(widget.base);
-      if (!mounted) return;
-      setState(() => _lessons = lessons);
+      // The lesson plan spans the submenu post and the optional "list view"
+      // toggle post: one logical operation, one queue permit.
+      final outcome = await widget.runner.run<List<LessonPlanEntry>>(
+        label: 'class-principal',
+        isStale: () => !mounted,
+        body: (token) => widget.api.lessons(widget.base),
+      );
+      if (!mounted || outcome.skipped) return;
+      setState(() => _lessons = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -76,16 +91,25 @@ class _PrincipalTabState extends State<PrincipalTab>
       padding: const EdgeInsets.all(8),
       itemCount: lessons.length,
       itemBuilder: (context, index) =>
-          _LessonCard(api: widget.api, lesson: lessons[index]),
+          _LessonCard(
+            api: widget.api,
+            lesson: lessons[index],
+            runner: widget.runner,
+          ),
     );
   }
 }
 
 class _LessonCard extends StatelessWidget {
-  const _LessonCard({required this.api, required this.lesson});
+  const _LessonCard({
+    required this.api,
+    required this.lesson,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final LessonPlanEntry lesson;
+  final ClassicOperationRunner runner;
 
   @override
   Widget build(BuildContext context) {
@@ -147,7 +171,11 @@ class _LessonCard extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         for (final attachment in lesson.attachments)
-                          AttachmentChip(api: api, attachment: attachment),
+                          AttachmentChip(
+                            api: api,
+                            attachment: attachment,
+                            runner: runner,
+                          ),
                       ],
                     ),
                   ],

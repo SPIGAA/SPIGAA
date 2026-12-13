@@ -7,12 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/l10n.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../domain/schedule_merge.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/class_slot_card.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../home/home_shell.dart';
 
 /// Schedule: a continuously repeating weekday strip and day pager (opening on
@@ -193,7 +195,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     if (days.isEmpty) {
       _configureDays(days, MediaQuery.sizeOf(context).width);
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.scheduleTitle)),
+        appBar: AppBar(
+          title: Text(l10n.scheduleTitle),
+          actions: [
+            SyncStatusIndicator(
+              state: widget.state.syncStateFor(ResourceCatalog.schedule.id),
+              onRetry: () => widget.state.refresh(),
+              retryTooltip: context.l10n.syncTapToRetry,
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
         body: ScrollConfiguration(
           behavior: const _ScheduleScrollBehavior(),
           child: RefreshIndicator(
@@ -222,6 +234,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.scheduleTitle),
+        actions: [
+          SyncStatusIndicator(
+            state: widget.state.syncStateFor(ResourceCatalog.schedule.id),
+            onRetry: () => widget.state.refresh(),
+            retryTooltip: context.l10n.syncTapToRetry,
+          ),
+          const SizedBox(width: 8),
+        ],
         bottom: isDesktop
             ? null
             : PreferredSize(

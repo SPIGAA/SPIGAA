@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/resource_spec.dart';
+import '../../data/sync/classic_operation_queue.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import 'news_tile.dart';
@@ -49,7 +52,9 @@ class _NewsScreenState extends State<NewsScreen> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({
+    ClassicOperationPriority priority = ClassicOperationPriority.foreground,
+  }) async {
     if (!widget.state.classicLinked) {
       setState(() {
         _items = null;
@@ -59,9 +64,14 @@ class _NewsScreenState extends State<NewsScreen> {
     }
     setState(() => _error = null);
     try {
-      final items = await _api.portalNews();
-      if (!mounted) return;
-      setState(() => _items = items);
+      final outcome = await widget.state.classicRunner.run<List<PortalNews>>(
+        label: 'news-list',
+        priority: priority,
+        isStale: () => !mounted,
+        body: (token) => _api.portalNews(),
+      );
+      if (!mounted || outcome.skipped) return;
+      setState(() => _items = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -72,9 +82,19 @@ class _NewsScreenState extends State<NewsScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.newsCardTitle)),
+      appBar: AppBar(
+        title: Text(l10n.newsCardTitle),
+        actions: [
+          SyncStatusIndicator(
+            state: widget.state.syncStateFor(ResourceCatalog.portalNews.id),
+            onRetry: () => _load(priority: ClassicOperationPriority.user),
+            retryTooltip: l10n.syncTapToRetry,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => _load(priority: ClassicOperationPriority.user),
         child: ResponsiveContent(maxWidth: 1000, child: _body(l10n)),
       ),
     );
@@ -131,7 +151,11 @@ class _NewsScreenState extends State<NewsScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       itemCount: items.length,
       separatorBuilder: (_, _) => const Divider(height: 8),
-      itemBuilder: (context, index) => NewsTile(item: items[index], api: _api),
+      itemBuilder: (context, index) => NewsTile(
+        item: items[index],
+        api: _api,
+        runner: widget.state.classicRunner,
+      ),
     );
   }
 }

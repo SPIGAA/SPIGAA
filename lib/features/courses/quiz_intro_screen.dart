@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
@@ -14,10 +15,18 @@ import 'quiz_result_screen.dart';
 /// counts it when "Acessar Questionário" is posted. That is why the risk
 /// disclosure is shown before [ClassicApi.startQuizAttempt].
 class QuizIntroScreen extends StatefulWidget {
-  const QuizIntroScreen({super.key, required this.api, required this.quiz});
+  const QuizIntroScreen({
+    super.key,
+    required this.api,
+    required this.quiz,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final Quiz quiz;
+
+  /// Runner of the shared queue; the intro read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<QuizIntroScreen> createState() => _QuizIntroScreenState();
@@ -40,10 +49,14 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
       _error = null;
     });
     try {
-      final intro = await widget.api.quizIntro(widget.quiz);
-      if (!mounted) return;
+      final outcome = await widget.runner.run<QuizIntro>(
+        label: 'quiz-intro',
+        isStale: () => !mounted,
+        body: (token) => widget.api.quizIntro(widget.quiz),
+      );
+      if (!mounted || outcome.skipped) return;
       setState(() {
-        _intro = intro;
+        _intro = outcome.value!;
         _loading = false;
       });
     } catch (error) {
@@ -82,6 +95,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
           api: widget.api,
           intro: intro,
           title: widget.quiz.title,
+          runner: widget.runner,
         ),
       ),
     );
@@ -93,11 +107,24 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
       MaterialPageRoute<void>(
         builder: (_) => QuizResultScreen(
           title: widget.quiz.title,
-          load: () => widget.api.quizResultFromForm(form),
+          load: () => _loadResult(form),
         ),
       ),
     );
     if (mounted) _load();
+  }
+
+  /// Reads a submitted attempt through the shared queue.
+  ///
+  /// A skipped operation resolves with null: the result screen then shows
+  /// nothing instead of an error it cannot fix.
+  Future<QuizResult?> _loadResult(JsfForm form) async {
+    final outcome = await widget.runner.run<QuizResult>(
+      label: 'quiz-result',
+      isStale: () => !mounted,
+      body: (token) => widget.api.quizResultFromForm(form),
+    );
+    return outcome.value;
   }
 
   @override

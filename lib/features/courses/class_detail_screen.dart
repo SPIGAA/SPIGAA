@@ -93,11 +93,18 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     }
     setState(() => _error = null);
     try {
-      final doc = await _api.openCourseSection(
-        widget.courseSection.courseSectionId,
+      // Opening the class is one logical operation: it spans the portal read
+      // and the JSF post that carries the class's ViewState, so it must hold
+      // the shared queue's permit for its whole duration.
+      final outcome = await widget.state.classicRunner.run<Document>(
+        label: 'class-detail-open',
+        isStale: () => !mounted,
+        body: (token) => _api.openCourseSection(
+          widget.courseSection.courseSectionId,
+        ),
       );
-      if (!mounted) return;
-      setState(() => _base = doc);
+      if (!mounted || outcome.skipped) return;
+      setState(() => _base = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -134,12 +141,28 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             ? TabBarView(
                 controller: _tab,
                 children: [
-                  PrincipalTab(api: _api, base: base),
-                  ParticipantsTab(api: _api, base: base),
+                  PrincipalTab(
+                    api: _api,
+                    base: base,
+                    runner: widget.state.classicRunner,
+                  ),
+                  ParticipantsTab(
+                    api: _api,
+                    base: base,
+                    runner: widget.state.classicRunner,
+                  ),
                   ClassNewsTab(api: _api, base: base, state: widget.state),
-                  AttendanceTab(api: _api, base: base),
+                  AttendanceTab(
+                    api: _api,
+                    base: base,
+                    runner: widget.state.classicRunner,
+                  ),
                   TasksTab(state: widget.state, api: _api, base: base),
-                  QuizzesTab(api: _api, base: base),
+                  QuizzesTab(
+                    api: _api,
+                    base: base,
+                    runner: widget.state.classicRunner,
+                  ),
                 ],
               )
             : _body(l10n),

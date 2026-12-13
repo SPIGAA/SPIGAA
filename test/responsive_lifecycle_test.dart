@@ -357,7 +357,7 @@ void main() {
     });
 
     testWidgets(
-      'D: failed refresh clears stale data and ensure never auto-retries',
+      'D: failed refresh keeps stale data and ensure never auto-retries',
       (tester) async {
         final fake = _twoCourseSource();
         final state = _linkedState(fake);
@@ -374,13 +374,11 @@ void main() {
         await content.refreshCourses();
         await tester.pumpAndSettle();
 
-        expect(content.courses, isNull);
-        expect(content.coursesError, isA<ClassicFormatException>());
+        // A failed refresh never blanks a usable list: the previous data stays
+        // visible and the failure is not surfaced as an empty/error state.
+        expect(content.courses, isNotNull);
+        expect(content.coursesError, isNull);
         expect(content.coursesLoading, isFalse);
-        expect(
-          _inCourses('Não foi possível carregar do SIGAA. Tente novamente.'),
-          findsOneWidget,
-        );
 
         final requestsAfterError = fake.log.length;
         await content.ensureCourses();
@@ -388,9 +386,8 @@ void main() {
         expect(
           fake.log.length,
           requestsAfterError,
-          reason: 'ensure must not auto-retry an observable error',
+          reason: 'ensure must not auto-retry while data is already shown',
         );
-        expect(content.courses, isNull);
 
         await content.refreshCourses();
         await tester.pumpAndSettle();
@@ -421,18 +418,19 @@ void main() {
 
       fake.portalHtml = fixture('portal.html');
       await state.markClassicLinked(rewarm: true);
-      await tester.pumpAndSettle();
+      await tester.pump();
 
-      expect(content.courses, isNotNull);
-      expect(content.courses, hasLength(1));
-      expect(content.courses!.single.name, 'Synthetic Course');
-      expect(_inCourses('Synthetic Course A'), findsNothing);
+      // The relink invalidated the data. The reload it triggers waits for the
+      // stale read to settle: the shared transport carries one logical
+      // operation at a time.
+      expect(content.courses, isNull);
 
       // Let the superseded transport finish; it must not overwrite the relink.
       hold.release.complete();
       await stale;
       await tester.pumpAndSettle();
 
+      expect(content.courses, isNotNull);
       expect(content.courses, hasLength(1));
       expect(content.courses!.single.name, 'Synthetic Course');
       expect(_inCourses('Synthetic Course A'), findsNothing);
@@ -507,7 +505,12 @@ void main() {
         await tester.pump();
         expect(content.coursesLoading, isTrue);
 
-        await state.logout();
+        // The logout fences the transport: it waits for the in-flight read to
+        // settle before it purges the session.
+        final logout = state.logout();
+        hold.release.complete();
+        await stale;
+        await logout;
         await tester.pumpAndSettle();
 
         expect(content.courses, isNull);
@@ -527,8 +530,6 @@ void main() {
           findsOneWidget,
         );
 
-        hold.release.complete();
-        await stale;
         await tester.pumpAndSettle();
 
         expect(content.courses, isNull);

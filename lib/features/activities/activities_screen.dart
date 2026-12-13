@@ -2,12 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/resource_spec.dart';
+import '../../data/sync/classic_operation_queue.dart';
 import '../../domain/activity_ordering.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import 'activity_tile.dart';
@@ -51,7 +54,9 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({
+    ClassicOperationPriority priority = ClassicOperationPriority.foreground,
+  }) async {
     if (!widget.state.classicLinked) {
       setState(() {
         _items = null;
@@ -61,9 +66,14 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
     }
     setState(() => _error = null);
     try {
-      final items = await _api.activities();
-      if (!mounted) return;
-      setState(() => _items = items);
+      final outcome = await widget.state.classicRunner.run<List<Activity>>(
+        label: 'activities-list',
+        priority: priority,
+        isStale: () => !mounted,
+        body: (token) => _api.activities(),
+      );
+      if (!mounted || outcome.skipped) return;
+      setState(() => _items = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -74,9 +84,19 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.activitiesCardTitle)),
+      appBar: AppBar(
+        title: Text(l10n.activitiesCardTitle),
+        actions: [
+          SyncStatusIndicator(
+            state: widget.state.syncStateFor(ResourceCatalog.activities.id),
+            onRetry: () => _load(priority: ClassicOperationPriority.user),
+            retryTooltip: l10n.syncTapToRetry,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => _load(priority: ClassicOperationPriority.user),
         child: ResponsiveContent(maxWidth: 900, child: _body(l10n)),
       ),
     );

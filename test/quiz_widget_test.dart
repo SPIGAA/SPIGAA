@@ -117,7 +117,10 @@ void main() {
     fake.onPost(intro.accessForm!.action.path, fixture('quiz_attempt.html'));
     _serveQuizImage(fake);
 
-    await pumpLocalized(tester, QuizIntroScreen(api: api, quiz: quiz));
+    await pumpLocalized(
+      tester,
+      QuizIntroScreen(api: api, quiz: quiz, runner: testRunner()),
+    );
 
     expect(find.text('Continuar tentativa'), findsOneWidget);
     await tester.tap(find.text('Continuar tentativa'));
@@ -172,6 +175,7 @@ void main() {
           api: api,
           intro: intro,
           title: 'Synthetic Quiz',
+          runner: testRunner(),
         ),
       ),
     );

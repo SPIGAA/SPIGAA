@@ -6,6 +6,7 @@ import '../../app/l10n.dart';
 import '../../app/navigation.dart';
 import '../../core/models/grade_subjects.dart';
 import '../../core/models/grades.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../features/classic/classic_data_controller.dart'
     show ClassicDataStatus;
 import '../../features/classic/classic_error_text.dart';
@@ -14,6 +15,7 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../home/home_shell.dart';
 import 'grade_failure_card.dart';
 import 'period_card.dart';
@@ -119,7 +121,17 @@ class _GradesScreenState extends State<GradesScreen> {
     final state = widget.state;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.gradesTitle)),
+      appBar: AppBar(
+        title: Text(l10n.gradesTitle),
+        actions: [
+          SyncStatusIndicator(
+            state: state.syncStateFor(ResourceCatalog.grades.id),
+            onRetry: state.refreshGrades,
+            retryTooltip: l10n.syncTapToRetry,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: state.refreshGrades,
         child: ResponsiveContent(

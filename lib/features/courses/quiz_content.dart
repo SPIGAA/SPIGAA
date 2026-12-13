@@ -6,13 +6,23 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/l10n.dart';
 import '../../core/models/quiz.dart';
 import '../../data/classic/classic_api.dart';
+import '../../data/sync/classic_operation_queue.dart';
+import '../../data/sync/classic_operation_runner.dart';
 
 /// Renders the text/image/link blocks of a quiz question in document order.
 class QuizContentView extends StatelessWidget {
-  const QuizContentView({super.key, required this.api, required this.blocks});
+  const QuizContentView({
+    super.key,
+    required this.api,
+    required this.blocks,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final List<QuizContentBlock> blocks;
+
+  /// Runner of the shared queue; the image read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +43,7 @@ class QuizContentView extends StatelessWidget {
                 api: api,
                 uri: uri,
                 alt: alt,
+                runner: runner,
               ),
               QuizLinkBlock(:final text, :final uri) => InkWell(
                 onTap: () => _openLink(context, uri),
@@ -69,29 +80,57 @@ class QuizContentView extends StatelessWidget {
 /// Authenticated SIGAA image. The hidden SIGAA session supplies the bytes,
 /// so a plain `Image.network` would get the login page instead.
 class _QuizImage extends StatefulWidget {
-  const _QuizImage({required this.api, required this.uri, required this.alt});
+  const _QuizImage({
+    required this.api,
+    required this.uri,
+    required this.alt,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final Uri uri;
   final String alt;
+
+  /// Runner of the shared queue; the image read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<_QuizImage> createState() => _QuizImageState();
 }
 
 class _QuizImageState extends State<_QuizImage> {
-  static final Map<String, Future<Uint8List>> _cache = {};
+  static final Map<String, Future<Uint8List?>> _cache = {};
 
-  late final Future<Uint8List> _bytes = _load();
+  late final Future<Uint8List?> _bytes = _load();
 
-  Future<Uint8List> _load() => _cache.putIfAbsent(
-    widget.uri.toString(),
-    () => widget.api.quizImage(widget.uri),
-  );
+  /// Loads the image through the shared queue, caching the pending read.
+  ///
+  /// The cache holds the read, not the bytes: a second widget showing the
+  /// same image waits for the same queued operation instead of asking the
+  /// shared WebView twice.
+  Future<Uint8List?> _load() async {
+    final key = widget.uri.toString();
+    final pending = _cache[key];
+    if (pending != null) return pending;
+    final future = widget.runner.valueOrNull<Uint8List>(
+      label: 'quiz-image',
+      priority: ClassicOperationPriority.foreground,
+      isStale: () => !mounted,
+      body: (token) => widget.api.quizImage(widget.uri),
+    );
+    _cache[key] = future;
+    final bytes = await future;
+    if (bytes == null && identical(_cache[key], future)) {
+      // A skipped read (a disposed screen, a session transition) must not
+      // poison the cache for the next widget that shows the same image.
+      _cache.remove(key);
+    }
+    return bytes;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Uint8List>(
+    return FutureBuilder<Uint8List?>(
       future: _bytes,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {

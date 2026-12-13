@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_content_controller.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
@@ -177,7 +179,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.attendanceTitle)),
+      appBar: AppBar(
+        title: Text(l10n.attendanceTitle),
+        actions: [
+          SyncStatusIndicator(
+            state: widget.state.syncStateFor(ResourceCatalog.attendance.id),
+            onRetry: _refresh,
+            retryTooltip: l10n.syncTapToRetry,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ResponsiveContent(maxWidth: 960, child: _body(l10n)),

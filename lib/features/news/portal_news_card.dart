@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../state/app_state.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_link_screen.dart';
@@ -109,6 +111,11 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
                     ),
                   ),
                 ),
+                SyncStatusIndicator(
+                  state: widget.state.syncStateFor(ResourceCatalog.portalNews.id),
+                  onRetry: _refresh,
+                  retryTooltip: l10n.syncTapToRetry,
+                ),
                 if (items != null && items.isNotEmpty)
                   TextButton(
                     onPressed: () => Navigator.push(
@@ -186,7 +193,11 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
     return [
       for (var i = 0; i < shown.length; i++) ...[
         if (i > 0) const Divider(height: 8),
-        NewsTile(item: shown[i], api: _api),
+        NewsTile(
+          item: shown[i],
+          api: _api,
+          runner: widget.state.classicRunner,
+        ),
       ],
       const SizedBox(height: 4),
     ];

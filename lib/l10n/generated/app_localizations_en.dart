@@ -386,6 +386,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loadingGeneric => 'Loading...';
 
   @override
+  String get syncRefreshing => 'Refreshing...';
+
+  @override
+  String get syncStale => 'Showing cached data — may be outdated';
+
+  @override
+  String get syncStaleOffline => 'Offline — showing cached data';
+
+  @override
+  String get syncFailed => 'Refresh failed — cached data shown';
+
+  @override
+  String get syncChanged => 'Updated';
+
+  @override
+  String syncLastUpdated(Object timeAgo) {
+    return 'Last updated $timeAgo';
+  }
+
+  @override
+  String get syncTapToRetry => 'Tap to retry';
+
+  @override
+  String get syncDetailsTitle => 'Synchronization status';
+
+  @override
   String get navCourses => 'Classes';
 
   @override

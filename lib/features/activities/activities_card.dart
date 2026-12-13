@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../domain/activity_ordering.dart';
 import '../../state/app_state.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_link_screen.dart';
@@ -105,6 +107,11 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                ),
+                SyncStatusIndicator(
+                  state: widget.state.syncStateFor(ResourceCatalog.activities.id),
+                  onRetry: _refresh,
+                  retryTooltip: l10n.syncTapToRetry,
                 ),
                 if (items != null && items.isNotEmpty)
                   TextButton(

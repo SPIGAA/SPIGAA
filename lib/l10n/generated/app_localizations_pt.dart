@@ -392,6 +392,33 @@ class AppLocalizationsPt extends AppLocalizations {
   String get loadingGeneric => 'Carregando...';
 
   @override
+  String get syncRefreshing => 'Atualizando...';
+
+  @override
+  String get syncStale =>
+      'Mostrando dados em cache — podem estar desatualizados';
+
+  @override
+  String get syncStaleOffline => 'Offline — mostrando dados em cache';
+
+  @override
+  String get syncFailed => 'Atualização falhou — dados em cache mostrados';
+
+  @override
+  String get syncChanged => 'Atualizado';
+
+  @override
+  String syncLastUpdated(Object timeAgo) {
+    return 'Atualizado há $timeAgo';
+  }
+
+  @override
+  String get syncTapToRetry => 'Toque para tentar novamente';
+
+  @override
+  String get syncDetailsTitle => 'Status de sincronização';
+
+  @override
   String get navCourses => 'Turmas';
 
   @override

@@ -19,7 +19,9 @@ class QuizResultScreen extends StatefulWidget {
        );
 
   final String title;
-  final Future<QuizResult> Function()? load;
+
+  /// Loads the result; resolves with null when the load was skipped.
+  final Future<QuizResult?> Function()? load;
   final QuizResult? result;
 
   /// True when this screen was opened right after the app sent the attempt.
@@ -30,7 +32,7 @@ class QuizResultScreen extends StatefulWidget {
 }
 
 class _QuizResultScreenState extends State<QuizResultScreen> {
-  late Future<QuizResult> _future = widget.result != null
+  late Future<QuizResult?> _future = widget.result != null
       ? Future.value(widget.result)
       : widget.load!();
 
@@ -47,7 +49,7 @@ class _QuizResultScreenState extends State<QuizResultScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.quizResultTitle)),
-      body: FutureBuilder<QuizResult>(
+      body: FutureBuilder<QuizResult?>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
@@ -67,7 +69,12 @@ class _QuizResultScreenState extends State<QuizResultScreen> {
             );
           }
 
-          final result = snapshot.data!;
+          final result = snapshot.data;
+          if (result == null) {
+            // The load was skipped (session transition): there is nothing to
+            // show, and nothing the user could fix here.
+            return const SizedBox.shrink();
+          }
           final fields = result.fields;
           final hasSummary =
               result.scoreText != null ||

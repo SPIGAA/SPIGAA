@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
@@ -14,28 +15,45 @@ class ClassNewsDetailScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.newsItem,
+    required this.runner,
   });
 
   final ClassicApi api;
   final CourseNews newsItem;
+
+  /// Runner of the shared queue; the detail read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<ClassNewsDetailScreen> createState() => _ClassNewsDetailScreenState();
 }
 
 class _ClassNewsDetailScreenState extends State<ClassNewsDetailScreen> {
-  late Future<CourseNewsDetail> _detail;
+  late Future<CourseNewsDetail?> _detail;
 
   @override
   void initState() {
     super.initState();
-    _detail = widget.api.newsDetail(widget.newsItem);
+    _detail = _load();
   }
 
   void _retry() {
     setState(() {
-      _detail = widget.api.newsDetail(widget.newsItem);
+      _detail = _load();
     });
+  }
+
+  /// Loads the detail through the shared queue.
+  ///
+  /// A skipped operation (session transition, poisoned transport) resolves
+  /// with null: the screen shows nothing instead of an error it cannot fix.
+  Future<CourseNewsDetail?> _load() async {
+    final outcome = await widget.runner.run<CourseNewsDetail>(
+      label: 'class-news-detail',
+      isStale: () => !mounted,
+      body: (token) => widget.api.newsDetail(widget.newsItem),
+    );
+    return outcome.value;
   }
 
   @override
@@ -46,7 +64,7 @@ class _ClassNewsDetailScreenState extends State<ClassNewsDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.newsItem.title)),
-      body: FutureBuilder<CourseNewsDetail>(
+      body: FutureBuilder<CourseNewsDetail?>(
         future: _detail,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
@@ -65,7 +83,11 @@ class _ClassNewsDetailScreenState extends State<ClassNewsDetailScreen> {
               ],
             );
           }
-          final detail = snapshot.data!;
+          final detail = snapshot.data;
+          if (detail == null) {
+            // The operation was skipped: there is nothing to show.
+            return const SizedBox.shrink();
+          }
           final date = detail.date;
           return ListView(
             padding: const EdgeInsets.all(16),

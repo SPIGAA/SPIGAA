@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/resource_spec.dart';
 import '../../state/app_state.dart';
+import '../../widgets/sync.dart';
 import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_link_screen.dart';
@@ -88,11 +90,21 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              l10n.academicSummaryTitle,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+            Row(
+              children: [
+                Text(
+                  l10n.academicSummaryTitle,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SyncStatusIndicator(
+                  state: widget.state.syncStateFor(ResourceCatalog.academicSummary.id),
+                  onRetry: _refresh,
+                  retryTooltip: l10n.syncTapToRetry,
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             if (error != null)

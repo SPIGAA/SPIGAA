@@ -3,6 +3,7 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/empty_state_card.dart';
@@ -22,6 +23,9 @@ class ClassNewsTab extends StatefulWidget {
   final ClassicApi api;
   final Document base;
   final AppState state;
+
+  /// Runner of the shared queue; the tab's read is one logical operation.
+  ClassicOperationRunner get runner => state.classicRunner;
 
   @override
   State<ClassNewsTab> createState() => _ClassNewsTabState();
@@ -44,9 +48,13 @@ class _ClassNewsTabState extends State<ClassNewsTab>
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final newsItems = await widget.api.courseNews(widget.base);
-      if (!mounted) return;
-      setState(() => _newsItems = newsItems);
+      final outcome = await widget.runner.run<List<CourseNews>>(
+        label: 'class-news',
+        isStale: () => !mounted,
+        body: (token) => widget.api.courseNews(widget.base),
+      );
+      if (!mounted || outcome.skipped) return;
+      setState(() => _newsItems = outcome.value!);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -91,8 +99,11 @@ class _ClassNewsTabState extends State<ClassNewsTab>
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) =>
-                  ClassNewsDetailScreen(api: widget.api, newsItem: newsItem),
+              builder: (_) => ClassNewsDetailScreen(
+                api: widget.api,
+                newsItem: newsItem,
+                runner: widget.runner,
+              ),
             ),
           ),
         );
