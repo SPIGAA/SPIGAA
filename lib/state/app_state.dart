@@ -1794,6 +1794,16 @@ class AppState extends ChangeNotifier {
         if (!_isCurrentGradesOp(request, epoch)) return;
 
         final kind = classifyClassicGradeFailure(error);
+        // A missing grade-table scaffold is incomplete: the previous cached
+        // grade is kept and this subject's streak is counted here. The retry
+        // performed its own read, so this is a new result — not a duplicate of
+        // the batch that failed earlier.
+        if (error is ClassicIncompleteException) {
+          syncCoordinator.recordIncomplete(
+            spec: ResourceCatalog.grades,
+            scope: courseSectionId,
+          );
+        }
         // Keep the grade this subject already has: a failed retry must not
         // destroy valid cached data.
         _updateSubjectState(

@@ -13,6 +13,8 @@ import 'package:student_portal/data/session.dart';
 import 'package:student_portal/features/classic/classic_session_recovery.dart';
 import 'package:student_portal/features/classic/classic_data_controller.dart';
 import 'package:student_portal/data/sync/resource_spec.dart';
+import 'package:student_portal/data/sync/sync_notice.dart';
+import 'package:student_portal/data/sync/sync_state.dart';
 import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/state/classic_credentials.dart';
 
@@ -838,5 +840,154 @@ void main() {
       (r) => r.scope == TwoSectionGradeSource.sectionB,
     );
     expect(recovered.value.description, isNotEmpty);
+  });
+
+  group('incomplete retry counter', () {
+    test(
+      'an incomplete retry increments the counter of that subject',
+      () async {
+        final source = TwoSectionGradeSource(
+          failingSubjects: {TwoSectionGradeSource.sectionB},
+          maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 2},
+          failure: const ClassicIncompleteException('missing grade table'),
+        );
+        final state = await _loggedInState(
+          source,
+          cacheStore: FakeCacheStore(),
+        );
+
+        await state.classicContent.ensureCourses();
+        await state.ensureGradesLoaded();
+
+        // The batch already reported its own incomplete read.
+        expect(
+          state.syncCoordinator
+              .stateFor('grades', scope: TwoSectionGradeSource.sectionB)
+              .consecutiveIncomplete,
+          1,
+        );
+
+        await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+
+        final failed = state.syncCoordinator.stateFor(
+          'grades',
+          scope: TwoSectionGradeSource.sectionB,
+        );
+        expect(failed.consecutiveIncomplete, 2);
+        expect(failed.lastOutcome, SyncOutcome.incomplete);
+        // The recovered sibling keeps its own state.
+        expect(
+          state.syncCoordinator
+              .stateFor('grades', scope: TwoSectionGradeSource.sectionA)
+              .consecutiveIncomplete,
+          0,
+        );
+        // The failed retry keeps the previous cache untouched.
+        final records = await state.syncCoordinator.readAllCached(
+          ResourceCatalog.grades,
+        );
+        expect(
+          records.where((r) => r.scope == TwoSectionGradeSource.sectionB),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'repeated incomplete retries reach the escalation threshold',
+      () async {
+        final source = TwoSectionGradeSource(
+          failingSubjects: {TwoSectionGradeSource.sectionB},
+          maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 3},
+          failure: const ClassicIncompleteException('missing grade table'),
+        );
+        final state = await _loggedInState(
+          source,
+          cacheStore: FakeCacheStore(),
+        );
+
+        await state.classicContent.ensureCourses();
+        await state.ensureGradesLoaded();
+        await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+        await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+
+        final failed = state.syncCoordinator.stateFor(
+          'grades',
+          scope: TwoSectionGradeSource.sectionB,
+        );
+        expect(failed.consecutiveIncomplete, 3);
+        expect(
+          state.syncCoordinator.notices.where(
+            (n) => n.kind == SyncNoticeKind.failed && n.resource == 'grades',
+          ),
+          isNotEmpty,
+        );
+      },
+    );
+
+    test(
+      'a non-incomplete retry failure does not increment the counter',
+      () async {
+        final source = TwoSectionGradeSource(
+          failingSubjects: {TwoSectionGradeSource.sectionB},
+          maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 2},
+          failure: const ClassicFormatException('bad markup'),
+        );
+        final state = await _loggedInState(
+          source,
+          cacheStore: FakeCacheStore(),
+        );
+
+        await state.classicContent.ensureCourses();
+        await state.ensureGradesLoaded();
+        await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+
+        final failed = state.syncCoordinator.stateFor(
+          'grades',
+          scope: TwoSectionGradeSource.sectionB,
+        );
+        expect(failed.consecutiveIncomplete, 0);
+        expect(failed.lastOutcome, isNot(SyncOutcome.incomplete));
+      },
+    );
+
+    test(
+      'a successful retry persists the data and resets the counter',
+      () async {
+        final source = TwoSectionGradeSource(
+          failingSubjects: {TwoSectionGradeSource.sectionB},
+          maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 1},
+          failure: const ClassicIncompleteException('missing grade table'),
+        );
+        final store = FakeCacheStore();
+        final state = await _loggedInState(source, cacheStore: store);
+
+        await state.classicContent.ensureCourses();
+        await state.ensureGradesLoaded();
+        expect(
+          state.syncCoordinator
+              .stateFor('grades', scope: TwoSectionGradeSource.sectionB)
+              .consecutiveIncomplete,
+          1,
+        );
+
+        await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+
+        final recovered = state.syncCoordinator.stateFor(
+          'grades',
+          scope: TwoSectionGradeSource.sectionB,
+        );
+        expect(recovered.consecutiveIncomplete, 0);
+        expect(recovered.lastOutcome, SyncOutcome.success);
+
+        final records = await state.syncCoordinator.readAllCached(
+          ResourceCatalog.grades,
+        );
+        expect(
+          records.where((r) => r.scope == TwoSectionGradeSource.sectionB),
+          hasLength(1),
+        );
+      },
+    );
   });
 }

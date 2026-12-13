@@ -373,6 +373,20 @@ class ClassicContentController extends ChangeNotifier {
         _notify();
       }
 
+      // A missing `.listing` scaffold is incomplete: keep the previous cached
+      // row and count this attempt for this section only. The retry performed
+      // its own read, so this is a new result — not a duplicate.
+      if (result.error is ClassicIncompleteException &&
+          _epoch == epoch &&
+          _attendanceRetryEpoch == retryEpoch &&
+          _coordinator != null &&
+          _coordinator.accountKey != null) {
+        _coordinator.recordIncomplete(
+          spec: ResourceCatalog.attendance,
+          scope: id,
+        );
+      }
+
       // Persist successful retry row to cache only when it still belongs to
       // the current session/retry epoch.
       if (result.error == null &&
@@ -472,14 +486,22 @@ class ClassicContentController extends ChangeNotifier {
               // make the screen believe the new list is safely stored.
               if (_coordinator != null && _coordinator.accountKey != null) {
                 for (final subject in merged) {
+                  final id = subject.courseSection.courseSectionId;
+                  // A row that came from a retry was already reported by the
+                  // retry itself: counting it again would count one failed
+                  // attempt twice.
+                  final reportedByRetry = _attendanceRetryOverrides.containsKey(
+                    id,
+                  );
                   if (subject.error != null) {
                     // A missing `.listing` scaffold is incomplete, not a value:
                     // keep the previous record and let the coordinator escalate
                     // after three consecutive incompletes.
-                    if (subject.error is ClassicIncompleteException) {
+                    if (!reportedByRetry &&
+                        subject.error is ClassicIncompleteException) {
                       _coordinator.recordIncomplete(
                         spec: ResourceCatalog.attendance,
-                        scope: subject.courseSection.courseSectionId,
+                        scope: id,
                       );
                     }
                     continue;
@@ -488,7 +510,7 @@ class ClassicContentController extends ChangeNotifier {
                     await _coordinator.record(
                       spec: ResourceCatalog.attendance,
                       value: subject,
-                      scope: subject.courseSection.courseSectionId,
+                      scope: id,
                     );
                   } catch (_) {}
                 }

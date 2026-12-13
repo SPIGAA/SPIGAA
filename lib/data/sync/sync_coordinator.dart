@@ -297,10 +297,17 @@ class SyncCoordinator extends ChangeNotifier {
   /// Persists a value produced outside a single-resource fetch.
   ///
   /// On success, updates state freshness to fresh, sets lastSuccessAt to the
-  /// record's validatedAt, emits a changed notice if the value differs from the
-  /// stored digest, else a succeeded notice if not first write and
-  /// notifyOnChange. Returns the write result. Catches all errors, logs them,
-  /// and returns null. Never throws.
+  /// record's validatedAt, records the successful outcome (`success` for a
+  /// first or changed write, `unchanged` when the stored digest is the same),
+  /// and clears the scope's incomplete streak: a persisted value is a
+  /// successful validation, so it ends any run of incomplete results.
+  /// Emits a changed notice if the value differs from the stored digest, else
+  /// a succeeded notice if not first write and notifyOnChange. Returns the
+  /// write result. Catches all errors, logs them, and returns null. Never
+  /// throws.
+  ///
+  /// A rejected or failed persistence leaves the state untouched: the streak,
+  /// the last outcome and the last success keep their previous values.
   Future<CacheWriteResult<T>?> record<T>({
     required ResourceSpec<T> spec,
     required T value,
@@ -324,10 +331,16 @@ class SyncCoordinator extends ChangeNotifier {
 
       if (writeResult != null) {
         final record = writeResult.record;
-        // Update state
+        // A persisted value is a successful validation for this scope: it ends
+        // the incomplete streak and becomes the last completed outcome.
+        final outcome = writeResult.isFirstWrite || writeResult.changedInValue
+            ? SyncOutcome.success
+            : SyncOutcome.unchanged;
         _states[key] = (_states[key] ?? const SyncState()).copyWith(
           freshness: Freshness.fresh,
+          lastOutcome: outcome,
           lastSuccessAt: record.validatedAt,
+          consecutiveIncomplete: 0,
         );
 
         // Emit notice if appropriate
@@ -491,10 +504,10 @@ class SyncCoordinator extends ChangeNotifier {
     if (result.succeeded) {
       newFreshness = Freshness.fresh;
     } else if (result.outcome == SyncOutcome.incomplete) {
-      // Use the actual cache age when a record exists, else unknown.
-      newFreshness = preRunRecord != null
-          ? _computeFreshness(preRunRecord, spec)
-          : Freshness.unknown;
+      // An incomplete result never refreshes the cache: the retained value is
+      // kept, but it must not keep claiming to be fresh (plan §6.3). With no
+      // cached record there is nothing usable, so the scope stays unknown.
+      newFreshness = preRunRecord != null ? Freshness.stale : Freshness.unknown;
     } else {
       // Any failure: never claim freshness that was not validated now. If the
       // retained cache aged past its soft TTL, report it as stale.
