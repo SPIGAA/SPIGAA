@@ -138,7 +138,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: attachmentFile),
+          body: AttachmentChip(api: api, attachment: attachmentFile, runner: testRunner()),
         ),
       );
 
@@ -175,7 +175,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: attachmentFile),
+          body: AttachmentChip(api: api, attachment: attachmentFile, runner: testRunner()),
         ),
       );
 
@@ -199,7 +199,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: attachmentFile),
+          body: AttachmentChip(api: api, attachment: attachmentFile, runner: testRunner()),
         ),
       );
 
@@ -222,7 +222,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: attachmentFile),
+          body: AttachmentChip(api: api, attachment: attachmentFile, runner: testRunner()),
         ),
       );
 
@@ -249,7 +249,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: attachmentFile),
+          body: AttachmentChip(api: api, attachment: attachmentFile, runner: testRunner()),
         ),
       );
 
@@ -277,7 +277,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: attachmentFile),
+          body: AttachmentChip(api: api, attachment: attachmentFile, runner: testRunner()),
         ),
       );
 
@@ -304,7 +304,7 @@ void main() {
       await pumpLocalized(
         tester,
         Scaffold(
-          body: AttachmentChip(api: api, attachment: nameOnlyAttachment),
+          body: AttachmentChip(api: api, attachment: nameOnlyAttachment, runner: testRunner()),
         ),
       );
 

@@ -4,16 +4,25 @@ import 'package:html/dom.dart' hide Text;
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 import '../attendance/attendance_meter.dart';
 
 /// Read-only attendance and absence totals from the SIGAA.
 class AttendanceTab extends StatefulWidget {
-  const AttendanceTab({super.key, required this.api, required this.base});
+  const AttendanceTab({
+    super.key,
+    required this.api,
+    required this.base,
+    required this.runner,
+  });
 
   final ClassicApi api;
   final Document base;
+
+  /// Runner of the shared queue; the tab's read is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<AttendanceTab> createState() => _AttendanceTabState();
@@ -40,11 +49,17 @@ class _AttendanceTabState extends State<AttendanceTab>
       _unavailable = false;
     });
     try {
-      final attendance = await widget.api.absences(widget.base);
-      if (!mounted) return;
+      final outcome = await widget.runner.run<AbsenceList?>(
+        label: 'class-attendance',
+        isStale: () => !mounted,
+        body: (token) => widget.api.absences(widget.base),
+      );
+      if (!mounted || outcome.skipped) return;
+      // A null value here means "the class has no attendance submenu"; a
+      // skipped operation returns above and leaves the tab untouched.
       setState(() {
-        _attendance = attendance;
-        _unavailable = attendance == null;
+        _attendance = outcome.value;
+        _unavailable = outcome.value == null;
       });
     } catch (error) {
       if (!mounted) return;

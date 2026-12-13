@@ -5,10 +5,20 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:student_portal/data/classic/classic.dart';
+import 'package:student_portal/data/sync/classic_operation_queue.dart';
+import 'package:student_portal/data/sync/classic_operation_runner.dart';
 
 /// Reads a fixture from `test/fixtures/classic/`.
 String fixture(String name) =>
     File('test/fixtures/classic/$name').readAsStringSync();
+
+/// A runner over [queue], or over a fresh queue when none is given.
+///
+/// Widgets that are built without an [AppState] (a tab, a quiz screen) still
+/// have to take part in the shared queue; the tests pass this runner when
+/// they only exercise one surface in isolation.
+ClassicOperationRunner testRunner([ClassicOperationQueue? queue]) =>
+    ClassicOperationRunner(queue ?? ClassicOperationQueue());
 
 /// Serves one queued response per (method, path); the queue advances on each
 /// call so a single path can answer differently across a flow (e.g. the

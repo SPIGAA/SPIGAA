@@ -401,6 +401,38 @@ class ClassicDataController extends ChangeNotifier
     }
   }
 
+  /// Issues a call through the real request serialization chain.
+  ///
+  /// It exists so the transport fence can be tested without a WebView: the
+  /// call occupies the same slot the in-page requests use, so
+  /// [transportIdle] has to wait for it.
+  @visibleForTesting
+  Future<void> debugIssueTransportCall(Future<void> Function() body) =>
+      _serializeRequests<void>(body);
+
+  /// Waits until every WebView request issued so far has settled.
+  ///
+  /// Read-only: it never starts, cancels or reorders a request. It observes
+  /// the same chain the in-page requests use, so it proves that the last
+  /// issued call finished — not merely that the logical operation returned.
+  ///
+  /// Throws a [TimeoutException] when the transport does not settle within
+  /// [timeout]; the caller must then treat the transport as poisoned.
+  Future<void> transportIdle({required Duration timeout}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      final busy = _requestsBusy;
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw TimeoutException('Transport did not become idle', timeout);
+      }
+      await busy.timeout(remaining);
+      // A new request issued while we waited would have replaced the tail of
+      // the chain; in that case the transport is not idle yet.
+      if (identical(_requestsBusy, busy)) return;
+    }
+  }
+
   /// Re-warms after a (re)link. No-op until the host attached a WebView —
   /// a fresh attach warms by itself.
   void rewarm() {

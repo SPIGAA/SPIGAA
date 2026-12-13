@@ -20,6 +20,7 @@ void main() {
       AttendanceTab(
         api: ClassicApi(source),
         base: parseDocument(fixture('course_base.html')),
+        runner: testRunner(),
       ),
     );
 

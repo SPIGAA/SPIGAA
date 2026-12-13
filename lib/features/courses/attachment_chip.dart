@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/sync/classic_operation_runner.dart';
 import '../../models.dart';
 import '../classic/attachment_downloader.dart';
 import '../classic/classic_error_text.dart';
@@ -18,10 +20,14 @@ class AttachmentChip extends StatefulWidget {
     super.key,
     required this.api,
     required this.attachment,
+    required this.runner,
   });
 
   final ClassicApi api;
   final Attachment attachment;
+
+  /// Runner of the shared queue; the download is one logical operation.
+  final ClassicOperationRunner runner;
 
   @override
   State<AttachmentChip> createState() => _AttachmentChipState();
@@ -48,9 +54,11 @@ class _AttachmentChipState extends State<AttachmentChip> {
 
     setState(() => _busy = true);
     try {
-      final downloaded = await AttachmentDownloader(widget.api)
-          .download(attachment);
-      if (!mounted) return;
+      final downloader = AttachmentDownloader(widget.api);
+      // A copy already on the device needs no session read at all.
+      final saved = await downloader.savedCopy(attachment.name);
+      final downloaded = saved ?? await _fetchAndSave(downloader);
+      if (downloaded == null || !mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -68,6 +76,28 @@ class _AttachmentChipState extends State<AttachmentChip> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Reads the file through the shared session and saves it afterwards.
+  ///
+  /// The download replays the attachment's JSF command: it shares the
+  /// session's ViewState, so the read runs as one queued operation. Only the
+  /// read holds the permit — the filesystem write happens after it is
+  /// released, so a slow disk never blocks the other logical operations.
+  ///
+  /// Returns null when the operation was skipped (a session transition, a
+  /// disposed screen): nothing must be published then.
+  Future<DownloadedAttachment?> _fetchAndSave(
+    AttachmentDownloader downloader,
+  ) async {
+    final attachment = widget.attachment;
+    final outcome = await widget.runner.run<Uint8List>(
+      label: 'attachment-download',
+      isStale: () => !mounted,
+      body: (token) => widget.api.downloadAttachment(attachment),
+    );
+    if (outcome.skipped) return null;
+    return downloader.saveBytes(name: attachment.name, bytes: outcome.value!);
   }
 
   Future<void> _openDownloaded(
