@@ -66,6 +66,33 @@ import UIKit
         }
       }
     }
+
+    // Cached academic data must not be restored from iCloud or device backups.
+    let cacheChannel = FlutterMethodChannel(
+      name: "student_portal/cache_backup",
+      binaryMessenger: registrar.messenger()
+    )
+    cacheChannel.setMethodCallHandler { call, result in
+      guard call.method == "excludeFromBackup",
+            let arguments = call.arguments as? [String: Any],
+            let path = arguments["path"] as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      var url = URL(fileURLWithPath: path)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      do {
+        try url.setResourceValues(values)
+        result(true)
+      } catch {
+        result(FlutterError(
+          code: "cache_backup_exclusion_failed",
+          message: "Could not mark the cache directory as excluded from backup.",
+          details: nil
+        ))
+      }
+    }
   }
 
   private func resolvedWidgetAppGroupId() -> String? {
