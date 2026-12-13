@@ -260,7 +260,9 @@ class ClassicContentController extends ChangeNotifier {
       try {
         List<CacheRecord<SubjectAttendance>> records = const [];
         try {
-          records = await coordinator.readAllCached(ResourceCatalog.attendance);
+          records = await coordinator.readAllCachedAndHydrate(
+            ResourceCatalog.attendance,
+          );
         } catch (_) {}
         if (!_isCurrent(slot, epoch, generation)) return;
         if (records.isNotEmpty) {
@@ -324,89 +326,108 @@ class ClassicContentController extends ChangeNotifier {
     _attendanceRetrying.add(id);
     _notify();
 
-    unawaited(() async {
-      SubjectAttendance? result;
-      try {
-        result = await _runOperationValue<SubjectAttendance>(
-          'attendance-retry',
-          ClassicOperationPriority.user,
-          () => _api.attendanceFor(effectiveSection),
-        );
-      } catch (error) {
-        result = SubjectAttendance(
-          courseSection: effectiveSection,
-          error: error,
-        );
-      }
+    // A retry is a composite operation too: it brackets the unscoped
+    // `attendance` key so the attendance surface can report that a refresh is
+    // in progress. The token keeps a retry and a running batch apart.
+    final coordinator = _coordinator;
+    final activityToken = coordinator?.beginCompositeActivity(
+      ResourceCatalog.attendance.id,
+    );
 
-      if (result == null) {
-        // The operation was refused (session transition or poisoned
-        // transport): leave the visible row untouched.
-        _attendanceRetrying.remove(id);
+    unawaited(() async {
+      try {
+        SubjectAttendance? result;
+        try {
+          result = await _runOperationValue<SubjectAttendance>(
+            'attendance-retry',
+            ClassicOperationPriority.user,
+            () => _api.attendanceFor(effectiveSection),
+          );
+        } catch (error) {
+          result = SubjectAttendance(
+            courseSection: effectiveSection,
+            error: error,
+          );
+        }
+
+        if (result == null) {
+          // The operation was refused (session transition or poisoned
+          // transport): leave the visible row untouched.
+          _attendanceRetrying.remove(id);
+          if (identical(_attendanceRetries[id], completer)) {
+            _attendanceRetries.remove(id);
+          }
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
+
+        if (_epoch == epoch && _attendanceRetryEpoch == retryEpoch) {
+          final rows = _attendance.value;
+          if (rows != null) {
+            final next = List<SubjectAttendance>.of(rows);
+            final index = next.indexWhere(
+              (item) => item.courseSection.courseSectionId == id,
+            );
+            if (index >= 0) {
+              next[index] = result;
+              _attendance.value = List<SubjectAttendance>.unmodifiable(next);
+            }
+          }
+          // The summary that owned this row may still be loading and would
+          // overwrite the retry with its older result; keep the retry as an
+          // override until that summary completes.
+          if (_attendance.generation == summaryGeneration &&
+              _attendance.loading) {
+            _attendanceRetryOverrides[id] = result;
+          }
+          _attendanceRetrying.remove(id);
+          _notify();
+        }
+
+        // A missing `.listing` scaffold is incomplete: keep the previous cached
+        // row and count this attempt for this section only. The retry performed
+        // its own read, so this is a new result — not a duplicate.
+        if (result.error is ClassicIncompleteException &&
+            _epoch == epoch &&
+            _attendanceRetryEpoch == retryEpoch &&
+            _coordinator != null &&
+            _coordinator.accountKey != null) {
+          _coordinator.recordIncomplete(
+            spec: ResourceCatalog.attendance,
+            scope: id,
+          );
+        }
+
+        // Persist successful retry row to cache only when it still belongs to
+        // the current session/retry epoch.
+        if (result.error == null &&
+            _epoch == epoch &&
+            _attendanceRetryEpoch == retryEpoch &&
+            _coordinator != null &&
+            _coordinator.accountKey != null) {
+          try {
+            await _coordinator.record(
+              spec: ResourceCatalog.attendance,
+              value: result,
+              scope: id,
+            );
+          } catch (_) {}
+        }
+
         if (identical(_attendanceRetries[id], completer)) {
           _attendanceRetries.remove(id);
         }
         if (!completer.isCompleted) completer.complete();
-        return;
-      }
-
-      if (_epoch == epoch && _attendanceRetryEpoch == retryEpoch) {
-        final rows = _attendance.value;
-        if (rows != null) {
-          final next = List<SubjectAttendance>.of(rows);
-          final index = next.indexWhere(
-            (item) => item.courseSection.courseSectionId == id,
+      } finally {
+        // Every terminal path ends here: success, failure, exception and a
+        // refused operation.
+        if (coordinator != null && activityToken != null) {
+          coordinator.endCompositeActivity(
+            ResourceCatalog.attendance.id,
+            activityToken,
           );
-          if (index >= 0) {
-            next[index] = result;
-            _attendance.value = List<SubjectAttendance>.unmodifiable(next);
-          }
         }
-        // The summary that owned this row may still be loading and would
-        // overwrite the retry with its older result; keep the retry as an
-        // override until that summary completes.
-        if (_attendance.generation == summaryGeneration &&
-            _attendance.loading) {
-          _attendanceRetryOverrides[id] = result;
-        }
-        _attendanceRetrying.remove(id);
-        _notify();
       }
-
-      // A missing `.listing` scaffold is incomplete: keep the previous cached
-      // row and count this attempt for this section only. The retry performed
-      // its own read, so this is a new result — not a duplicate.
-      if (result.error is ClassicIncompleteException &&
-          _epoch == epoch &&
-          _attendanceRetryEpoch == retryEpoch &&
-          _coordinator != null &&
-          _coordinator.accountKey != null) {
-        _coordinator.recordIncomplete(
-          spec: ResourceCatalog.attendance,
-          scope: id,
-        );
-      }
-
-      // Persist successful retry row to cache only when it still belongs to
-      // the current session/retry epoch.
-      if (result.error == null &&
-          _epoch == epoch &&
-          _attendanceRetryEpoch == retryEpoch &&
-          _coordinator != null &&
-          _coordinator.accountKey != null) {
-        try {
-          await _coordinator.record(
-            spec: ResourceCatalog.attendance,
-            value: result,
-            scope: id,
-          );
-        } catch (_) {}
-      }
-
-      if (identical(_attendanceRetries[id], completer)) {
-        _attendanceRetries.remove(id);
-      }
-      if (!completer.isCompleted) completer.complete();
     }());
 
     return completer.future;
@@ -430,6 +451,15 @@ class ClassicContentController extends ChangeNotifier {
     final completer = Completer<void>();
     slot.inFlight = completer;
     _notify();
+
+    // The attendance batch is one composite operation over many scoped
+    // fetches, so its progress is reported on the unscoped `attendance` key.
+    // The token keeps overlapping operations apart: the activity returns to
+    // idle only when the last one finishes.
+    final coordinator = _coordinator;
+    final activityToken = coordinator?.beginCompositeActivity(
+      ResourceCatalog.attendance.id,
+    );
 
     unawaited(() async {
       var ran = false;
@@ -545,6 +575,14 @@ class ClassicContentController extends ChangeNotifier {
       } on ClassicOperationUnhealthy {
         appLog('classicContent: "attendance" skipped, transport unhealthy');
       } finally {
+        // Every terminal path ends here: success, failure, exception,
+        // cancellation, a refused queue and an unhealthy transport.
+        if (coordinator != null && activityToken != null) {
+          coordinator.endCompositeActivity(
+            ResourceCatalog.attendance.id,
+            activityToken,
+          );
+        }
         if (!ran && _isCurrent(slot, epoch, generation)) {
           // The operation never started: the slot must not stay loading.
           slot.loading = false;
@@ -763,6 +801,9 @@ class ClassicContentController extends ChangeNotifier {
   /// Drops every cached value and operation, e.g. on logout or re-link.
   void invalidateAll() {
     _epoch++;
+    // Every attendance operation is invalidated here, so the composite
+    // activity must not outlive them.
+    _coordinator?.cancelCompositeActivity(ResourceCatalog.attendance.id);
     _resetState();
     _notify();
   }

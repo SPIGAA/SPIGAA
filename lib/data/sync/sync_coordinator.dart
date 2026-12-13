@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../cache/cache_repository.dart';
 import '../logging.dart';
@@ -60,6 +61,76 @@ class SyncResult<T> {
       outcome == SyncOutcome.persistenceError;
 }
 
+/// Aggregated view of one resource across all of its scopes.
+///
+/// Derived on demand from the coordinator's per-key states; never stored.
+/// A resource is keyed either unscoped (`grades`) or per scope
+/// (`grades#<courseSectionId>`); the aggregate folds both.
+///
+/// The three `has*WithCache` conditions describe the *global* status of a
+/// resource. They stay false for a scope that holds no usable value: such a
+/// scope has nothing to show, and the screen-level error state owns that case.
+class SyncResourceState {
+  /// Creates an aggregate snapshot.
+  const SyncResourceState({
+    this.freshness = Freshness.unknown,
+    this.activity = SyncActivity.idle,
+    this.lastSuccessAt,
+    this.maxConsecutiveIncomplete = 0,
+    this.hasOfflineScopeWithCache = false,
+    this.hasUnverifiedScopeWithCache = false,
+    this.hasRepeatedIncompleteWithCache = false,
+  });
+
+  /// Most pessimistic freshness among the scopes that hold a usable value.
+  final Freshness freshness;
+
+  /// What the resource is doing right now.
+  final SyncActivity activity;
+
+  /// The most recent successful validation across the scopes.
+  final DateTime? lastSuccessAt;
+
+  /// The highest incomplete streak among the scopes.
+  final int maxConsecutiveIncomplete;
+
+  /// Whether a scope's last attempt was [SyncOutcome.offline] while it still
+  /// holds a usable cached value.
+  final bool hasOfflineScopeWithCache;
+
+  /// Whether a scope is past its maximum trusted age while it still holds a
+  /// usable cached value.
+  final bool hasUnverifiedScopeWithCache;
+
+  /// Whether a scope reached three consecutive incomplete results while it
+  /// still holds a usable cached value.
+  final bool hasRepeatedIncompleteWithCache;
+
+  @override
+  String toString() =>
+      'SyncResourceState(freshness: ${freshness.name}, '
+      'activity: ${activity.name}, lastSuccessAt: $lastSuccessAt, '
+      'incomplete: $maxConsecutiveIncomplete, '
+      'offline: $hasOfflineScopeWithCache, '
+      'unverified: $hasUnverifiedScopeWithCache, '
+      'repeatedIncomplete: $hasRepeatedIncompleteWithCache)';
+}
+
+/// Ranks freshness by how pessimistic it is (plan §6.4).
+int _freshnessRank(Freshness freshness) => switch (freshness) {
+  Freshness.unknown => 0,
+  Freshness.fresh => 1,
+  Freshness.stale => 2,
+  Freshness.unverified => 3,
+};
+
+/// Ranks activity by how busy it is (plan §6.4).
+int _activityRank(SyncActivity activity) => switch (activity) {
+  SyncActivity.idle => 0,
+  SyncActivity.queued => 1,
+  SyncActivity.syncing => 2,
+};
+
 /// Coordinates synchronization for multiple resources and scopes.
 ///
 /// Manages single-flight deduplication, freshness state, change notices, and
@@ -89,8 +160,65 @@ class SyncCoordinator extends ChangeNotifier {
   final DateTime Function() _clock;
   final Duration _noticeCoalescing;
 
+  // True while a notification is waiting for the end of the current frame.
+  bool _notificationPending = false;
+
+  // The scheduler binding, once one was found. Null means "no binding yet",
+  // which is the case in a pure Dart environment (a unit test without the
+  // Flutter test binding): there is no frame to defer to.
+  SchedulerBinding? _scheduler;
+
+  /// Notifies listeners without rebuilding a locked tree mid-frame.
+  ///
+  /// The coordinator is shared by several widgets and an `ensure*` call can
+  /// start from a widget's build while a sibling is still being mounted: a
+  /// listener that calls `setState` would fail on a tree that is already
+  /// building. The same guard protects the classic content controller.
+  @override
+  void notifyListeners() {
+    final scheduler = _schedulerBinding;
+    if (scheduler != null &&
+        scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_notificationPending) return;
+      _notificationPending = true;
+      scheduler.addPostFrameCallback((_) {
+        _notificationPending = false;
+        super.notifyListeners();
+      });
+      return;
+    }
+    super.notifyListeners();
+  }
+
+  /// The scheduler binding, or null when there is none.
+  ///
+  /// The lookup fails in exactly one situation: no Flutter binding has been
+  /// initialized (a pure Dart environment, e.g. a unit test without the test
+  /// binding). A debug build reports it as a [FlutterError]; a release build
+  /// fails the cast with a [TypeError]. Both mean "deliver immediately".
+  SchedulerBinding? get _schedulerBinding {
+    final known = _scheduler;
+    if (known != null) return known;
+    try {
+      final binding = SchedulerBinding.instance;
+      _scheduler = binding;
+      return binding;
+    } on FlutterError {
+      // No Flutter binding yet: notifications are delivered immediately.
+      return null;
+    } on TypeError {
+      // Same, in a release build where the null cast is what fails.
+      return null;
+    }
+  }
+
   // State by composite key: resource when scope is null, else resource#scope.
   final Map<String, SyncState> _states = {};
+
+  // Active resource-level (composite) operations, keyed by resource id.
+  // A token is issued per operation and released when it finishes.
+  final Map<String, Set<int>> _compositeOps = {};
+  int _compositeTokenSeq = 0;
 
   // In-flight sync operations, keyed by composite key.
   final Map<String, Future<SyncRunResult<Object?>>> _inFlight = {};
@@ -114,6 +242,70 @@ class SyncCoordinator extends ChangeNotifier {
     final key = _makeKey(resource, scope);
     return _states[key] ?? const SyncState();
   }
+
+  /// Returns the aggregated state of [resource] across all of its scopes.
+  ///
+  /// The aggregate folds the unscoped key ([resource]) and every scoped key
+  /// ([resource#scope]). It is derived on demand and never stored, so it can
+  /// never drift from the per-scope states it is derived from.
+  ///
+  /// A scope counts as "with cache" when it still holds a usable value
+  /// ([SyncState.hasUsableValue]). The three conditions below therefore stay
+  /// silent for a scope that has nothing to show: the screen-level error
+  /// state owns that case.
+  ///
+  /// There is no aggregate outcome: the per-scope outcome is the outcome of
+  /// that scope's last completed attempt, and the model carries no reliable
+  /// ordering between scopes.
+  SyncResourceState resourceState(String resource) {
+    var freshness = Freshness.unknown;
+    var activity = SyncActivity.idle;
+    DateTime? lastSuccessAt;
+    var maxConsecutiveIncomplete = 0;
+    var hasOffline = false;
+    var hasUnverified = false;
+    var hasRepeatedIncomplete = false;
+
+    for (final entry in _states.entries) {
+      if (!_belongsToResource(entry.key, resource)) continue;
+      final state = entry.value;
+      if (state.hasUsableValue) {
+        if (_freshnessRank(state.freshness) > _freshnessRank(freshness)) {
+          freshness = state.freshness;
+        }
+        if (state.freshness == Freshness.unverified) hasUnverified = true;
+      }
+      if (_activityRank(state.activity) > _activityRank(activity)) {
+        activity = state.activity;
+      }
+      final successAt = state.lastSuccessAt;
+      if (successAt != null &&
+          (lastSuccessAt == null || successAt.isAfter(lastSuccessAt))) {
+        lastSuccessAt = successAt;
+      }
+      if (state.consecutiveIncomplete > maxConsecutiveIncomplete) {
+        maxConsecutiveIncomplete = state.consecutiveIncomplete;
+      }
+      if (state.hasUsableValue) {
+        if (state.lastOutcome == SyncOutcome.offline) hasOffline = true;
+        if (state.consecutiveIncomplete >= 3) hasRepeatedIncomplete = true;
+      }
+    }
+
+    return SyncResourceState(
+      freshness: freshness,
+      activity: activity,
+      lastSuccessAt: lastSuccessAt,
+      maxConsecutiveIncomplete: maxConsecutiveIncomplete,
+      hasOfflineScopeWithCache: hasOffline,
+      hasUnverifiedScopeWithCache: hasUnverified,
+      hasRepeatedIncompleteWithCache: hasRepeatedIncomplete,
+    );
+  }
+
+  /// Whether [key] addresses [resource], unscoped or scoped.
+  bool _belongsToResource(String key, String resource) =>
+      key == resource || key.startsWith('$resource#');
 
   /// Unmodifiable snapshot of all notices, newest last.
   List<SyncNotice> get notices => UnmodifiableListView(_notices);
@@ -161,6 +353,7 @@ class SyncCoordinator extends ChangeNotifier {
     _notices.clear();
     _lastNoticeAt.clear();
     _inFlight.clear();
+    _compositeOps.clear();
     notifyListeners();
   }
 
@@ -192,6 +385,87 @@ class SyncCoordinator extends ChangeNotifier {
   /// Reads all cached records for [spec] without updating state.
   Future<List<CacheRecord<T>>> readAllCached<T>(ResourceSpec<T> spec) {
     return _repository.readAll<T>(resource: spec.id, codec: spec.codec);
+  }
+
+  /// Reads all cached records for [spec] and publishes their per-scope state.
+  ///
+  /// Behaves like [readAllCached] but also updates each scope's freshness and
+  /// last successful validation, exactly like [readCached] does for a single
+  /// scope. The scope of a record is the scope of its envelope.
+  ///
+  /// A record older than what the state already knows is ignored: an obsolete
+  /// hydration must never overwrite a newer validation.
+  Future<List<CacheRecord<T>>> readAllCachedAndHydrate<T>(
+    ResourceSpec<T> spec,
+  ) async {
+    final records = await _repository.readAll<T>(
+      resource: spec.id,
+      codec: spec.codec,
+    );
+    if (records.isEmpty) return records;
+    var changed = false;
+    for (final record in records) {
+      final key = _makeKey(spec.id, record.scope);
+      final current = _states[key] ?? const SyncState();
+      final currentAt = current.lastSuccessAt;
+      if (currentAt != null && record.validatedAt.isBefore(currentAt)) {
+        // A newer validation already published this scope.
+        continue;
+      }
+      final freshness = _computeFreshness(record, spec);
+      final next = current.copyWith(
+        freshness: freshness,
+        lastSuccessAt: record.validatedAt,
+      );
+      if (next.freshness != current.freshness ||
+          next.lastSuccessAt != current.lastSuccessAt) {
+        _states[key] = next;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+    return records;
+  }
+
+  /// Starts a resource-level (composite) operation and returns its token.
+  ///
+  /// A composite operation spans several scoped fetches (the grades batch),
+  /// so its progress is reported on the unscoped resource key. The returned
+  /// token identifies the operation and must be handed back to
+  /// [endCompositeActivity] when it finishes.
+  ///
+  /// Overlapping operations are tracked separately: the activity returns to
+  /// idle only when the last one finishes, so an operation that is still
+  /// running is never reported as idle.
+  int beginCompositeActivity(String resource) {
+    final token = ++_compositeTokenSeq;
+    (_compositeOps[resource] ??= <int>{}).add(token);
+    _setActivity(_makeKey(resource, null), SyncActivity.syncing);
+    return token;
+  }
+
+  /// Ends the composite operation identified by [token].
+  ///
+  /// The activity returns to idle only when no composite operation is left
+  /// for [resource], so overlapping operations never produce a premature idle
+  /// transition. A token that was already released is ignored.
+  void endCompositeActivity(String resource, int token) {
+    final ops = _compositeOps[resource];
+    if (ops == null) return;
+    ops.remove(token);
+    if (ops.isNotEmpty) return;
+    _compositeOps.remove(resource);
+    _setActivity(_makeKey(resource, null), SyncActivity.idle);
+  }
+
+  /// Cancels every composite operation of [resource].
+  ///
+  /// Used when the operations themselves are invalidated (a session change),
+  /// so the activity does not outlive them. The tokens are dropped: the
+  /// operations may still unwind and release them later, which is a no-op.
+  void cancelCompositeActivity(String resource) {
+    if (_compositeOps.remove(resource) == null) return;
+    _setActivity(_makeKey(resource, null), SyncActivity.idle);
   }
 
   /// Whether a refresh is needed for [spec] given [record].

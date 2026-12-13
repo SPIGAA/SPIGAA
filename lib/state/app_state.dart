@@ -1226,7 +1226,9 @@ class AppState extends ChangeNotifier {
     if (accountKey == null || syncCoordinator.accountKey == null) return;
     List<CacheRecord<GradeComponent>> records;
     try {
-      records = await syncCoordinator.readAllCached(ResourceCatalog.grades);
+      records = await syncCoordinator.readAllCachedAndHydrate(
+        ResourceCatalog.grades,
+      );
     } catch (_) {
       return;
     }
@@ -1285,6 +1287,10 @@ class AppState extends ChangeNotifier {
     gradesLoading = false;
     gradesProgress = null;
     _gradesInFlight = null;
+    // Every grades operation is invalidated here, so the composite activity
+    // must not outlive them: the spinner would otherwise describe an
+    // operation that can no longer publish anything.
+    syncCoordinator.cancelCompositeActivity(ResourceCatalog.grades.id);
     // Cancel the pending per-subject retries: their results belong to the
     // dead session, and their callers must not wait forever.
     for (final completer in _gradeRetryCompleters.values) {
@@ -1428,6 +1434,13 @@ class AppState extends ChangeNotifier {
     required int epoch,
     required ClassicOperationPriority priority,
   }) async {
+    // The grades batch is one composite operation over many scoped fetches,
+    // so its progress is reported on the unscoped `grades` key. The token
+    // keeps overlapping operations apart: the activity returns to idle only
+    // when the last one finishes.
+    final activityToken = syncCoordinator.beginCompositeActivity(
+      ResourceCatalog.grades.id,
+    );
     try {
       await _classicQueue.run<void>(
         label: 'grades',
@@ -1442,6 +1455,13 @@ class AppState extends ChangeNotifier {
     } on ClassicOperationUnhealthy {
       appLog('grades: skipped, transport unhealthy');
       _finishGradesOp(request, epoch);
+    } finally {
+      // Every terminal path ends here: success, failure, exception,
+      // cancellation, a refused queue and an unhealthy transport.
+      syncCoordinator.endCompositeActivity(
+        ResourceCatalog.grades.id,
+        activityToken,
+      );
     }
   }
 
