@@ -92,12 +92,22 @@ class AttachmentDownloader {
 
   /// Downloads [attachment] (or reuses the saved copy) without opening it.
   Future<DownloadedAttachment> download(Attachment attachment) async {
-    final path = await prepare(sanitizeAttachmentName(attachment.name));
-    var saved = await read(path);
-    if (saved == null) {
-      final bytes = await api.downloadAttachment(attachment);
-      return _storeBytes(path, bytes);
-    }
+    final saved = await savedCopy(attachment.name);
+    if (saved != null) return saved;
+    final bytes = await api.downloadAttachment(attachment);
+    return saveBytes(name: attachment.name, bytes: bytes);
+  }
+
+  /// The copy of [name] already saved on the device, or null when there is
+  /// none.
+  ///
+  /// Read-only: it never downloads and never writes. It lets a caller keep
+  /// the session read — the only part that needs the shared WebView — apart
+  /// from the filesystem work.
+  Future<DownloadedAttachment?> savedCopy(String name) async {
+    final path = await prepare(sanitizeAttachmentName(name));
+    final saved = await read(path);
+    if (saved == null) return null;
     return DownloadedAttachment(
       path: saved.path,
       // A cached file is already in the user's accessible Documents or
