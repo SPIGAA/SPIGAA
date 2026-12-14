@@ -4,7 +4,7 @@
 // account-specific year is embedded in this diagnostic.
 import 'dart:convert';
 
-import 'package:student_portal/data/services.dart';
+import 'package:spigaa/data/services.dart';
 
 import 'tool_credentials.dart';
 

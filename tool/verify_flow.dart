@@ -1,6 +1,6 @@
 // Verifies hops 1-2 of the login flow against the real auth server (no credentials used).
-import 'package:student_portal/data/services.dart';
-import 'package:student_portal/core/config.dart';
+import 'package:spigaa/data/services.dart';
+import 'package:spigaa/core/config.dart';
 import 'package:http/http.dart' as http;
 
 Future<void> main() async {

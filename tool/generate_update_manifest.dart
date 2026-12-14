@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:student_portal/data/updates/update_manifest_builder.dart';
+import 'package:spigaa/data/updates/update_manifest_builder.dart';
 
 /// Generates `update-android.json` from the real release APKs.
 ///

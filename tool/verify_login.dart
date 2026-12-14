@@ -1,5 +1,5 @@
 // End-to-end check of the full 6-hop login + all 3 API calls.
-import 'package:student_portal/data/services.dart';
+import 'package:spigaa/data/services.dart';
 
 import 'tool_credentials.dart';
 
