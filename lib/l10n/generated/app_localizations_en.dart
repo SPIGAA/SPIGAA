@@ -412,6 +412,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncDetailsTitle => 'Synchronization status';
 
   @override
+  String get syncBannerOffline => 'Offline — showing cached data';
+
+  @override
+  String get syncBannerUnverified => 'This data is older than the trust window';
+
+  @override
+  String get syncBannerIncomplete => 'Some data could not be verified';
+
+  @override
+  String get syncQueued => 'Queued';
+
+  @override
+  String get syncNoData => 'No data';
+
+  @override
+  String get syncUpToDate => 'Up to date';
+
+  @override
+  String get syncFresh => 'Fresh';
+
+  @override
+  String get syncUnknown => 'Unknown';
+
+  @override
+  String get syncUnverified => 'Unverified';
+
+  @override
+  String get syncResourceEnrollments => 'Enrollments';
+
+  @override
   String get navCourses => 'Classes';
 
   @override

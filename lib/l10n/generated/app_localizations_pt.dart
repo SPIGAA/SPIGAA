@@ -419,6 +419,37 @@ class AppLocalizationsPt extends AppLocalizations {
   String get syncDetailsTitle => 'Status de sincronização';
 
   @override
+  String get syncBannerOffline => 'Offline — mostrando dados em cache';
+
+  @override
+  String get syncBannerUnverified =>
+      'Estes dados são mais antigos que a janela de confiança';
+
+  @override
+  String get syncBannerIncomplete => 'Não foi possível verificar alguns dados';
+
+  @override
+  String get syncQueued => 'Na fila';
+
+  @override
+  String get syncNoData => 'Sem dados';
+
+  @override
+  String get syncUpToDate => 'Atualizado';
+
+  @override
+  String get syncFresh => 'Recente';
+
+  @override
+  String get syncUnknown => 'Desconhecido';
+
+  @override
+  String get syncUnverified => 'Não verificado';
+
+  @override
+  String get syncResourceEnrollments => 'Inscrições';
+
+  @override
   String get navCourses => 'Turmas';
 
   @override

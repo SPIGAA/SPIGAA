@@ -810,6 +810,66 @@ abstract class AppLocalizations {
   /// **'Status de sincronização'**
   String get syncDetailsTitle;
 
+  /// No description provided for @syncBannerOffline.
+  ///
+  /// In pt, this message translates to:
+  /// **'Offline — mostrando dados em cache'**
+  String get syncBannerOffline;
+
+  /// No description provided for @syncBannerUnverified.
+  ///
+  /// In pt, this message translates to:
+  /// **'Estes dados são mais antigos que a janela de confiança'**
+  String get syncBannerUnverified;
+
+  /// No description provided for @syncBannerIncomplete.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível verificar alguns dados'**
+  String get syncBannerIncomplete;
+
+  /// No description provided for @syncQueued.
+  ///
+  /// In pt, this message translates to:
+  /// **'Na fila'**
+  String get syncQueued;
+
+  /// No description provided for @syncNoData.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sem dados'**
+  String get syncNoData;
+
+  /// No description provided for @syncUpToDate.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizado'**
+  String get syncUpToDate;
+
+  /// No description provided for @syncFresh.
+  ///
+  /// In pt, this message translates to:
+  /// **'Recente'**
+  String get syncFresh;
+
+  /// No description provided for @syncUnknown.
+  ///
+  /// In pt, this message translates to:
+  /// **'Desconhecido'**
+  String get syncUnknown;
+
+  /// No description provided for @syncUnverified.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não verificado'**
+  String get syncUnverified;
+
+  /// No description provided for @syncResourceEnrollments.
+  ///
+  /// In pt, this message translates to:
+  /// **'Inscrições'**
+  String get syncResourceEnrollments;
+
   /// No description provided for @navCourses.
   ///
   /// In pt, this message translates to:

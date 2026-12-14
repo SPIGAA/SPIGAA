@@ -228,16 +228,19 @@ class _SyncNoticeListenerState extends State<SyncNoticeListener> {
     return widget.child;
   }
 
+  /// Whether [notice] is rendered as a global banner.
+  ///
+  /// Only `changed` notices are rendered globally: they are the "updated"
+  /// affordance of the notice feed. `failed` and `staleOffline` describe
+  /// conditions that are owned by the app-level `CacheStatusBanner` (and, when
+  /// there is no usable cached value, by the screen's own error state), so
+  /// rendering them here would put two global banners on screen for the same
+  /// condition (outline §7.8, G5).
+  ///
+  /// The notice feed itself is unchanged: the notices are still emitted and
+  /// still listed, they are simply not turned into a second global banner.
   bool _shouldShow(SyncNotice notice) {
-    switch (notice.kind) {
-      case SyncNoticeKind.changed:
-      case SyncNoticeKind.failed:
-      case SyncNoticeKind.staleOffline:
-        return true;
-      case SyncNoticeKind.started:
-      case SyncNoticeKind.succeeded:
-        return false;
-    }
+    return notice.kind == SyncNoticeKind.changed;
   }
 
   void _showBanner(BuildContext context, SyncNotice notice) {

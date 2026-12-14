@@ -116,7 +116,18 @@ class _StudentPortalAppState extends State<StudentPortalApp>
         builder: (context, child) => _UpdateDialogListener(
           state: _state,
           navigatorKey: navigatorKey,
-          child: SyncNoticeListener(state: _state, child: child!),
+          child: SyncNoticeListener(
+            state: _state,
+            child: Column(
+              children: [
+                // The one global status surface. It is mounted above the
+                // navigator so it spans every screen and shows at most one
+                // condition (outline §7, §9.1 row 8).
+                CacheStatusBanner(coordinator: _state.syncCoordinator),
+                Expanded(child: child!),
+              ],
+            ),
+          ),
         ),
         home: _root(_state.status),
       ),

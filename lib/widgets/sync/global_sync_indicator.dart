@@ -1,8 +1,17 @@
-/// Global synchronization indicator for the app shell.
+/// Global synchronization *details* affordance for the app shell.
 ///
-/// Aggregates synchronization state across all Tier 1 resources
-/// and displays a subtle indicator when any resource is actively
-/// syncing or has a meaningful status to report.
+/// This widget is **not** a global status surface. The only global status
+/// surface is the app-level `CacheStatusBanner`, which reports the offline /
+/// unverified / repeated-incomplete conditions; the per-screen
+/// `SyncStatusIndicator` owns refresh-in-progress and per-resource staleness
+/// (outline §7.8).
+///
+/// What is left here is a navigation affordance: tapping it opens a bottom
+/// sheet with one tile per Tier 1 resource, its current status and the retry
+/// actions that already exist. The affordance itself is deliberately
+/// *neutral*: the very same icon is rendered for every condition, so it never
+/// duplicates the banner's message, and it shows no count, no spinner and no
+/// warning icon (outline §7.8, G4).
 library;
 
 import 'dart:async';
@@ -14,14 +23,13 @@ import '../../data/sync/resource_spec.dart';
 import '../../data/sync/sync_state.dart';
 import '../../state/app_state.dart';
 
-/// A subtle global sync indicator for the app shell.
+/// A neutral affordance that opens the per-resource synchronization details.
 ///
-/// Shows:
-/// - A spinning indicator if ANY resource is actively syncing
-/// - A badge with count if resources have stale/failed status
-/// - Nothing if everything is fresh and idle
-///
-/// Taps open a bottom sheet with per-resource details.
+/// The indicator hides itself when every Tier 1 resource is fresh, idle and
+/// successful, so the app shell stays clean (outline R-3). What it renders
+/// when it is visible carries no status of its own: it is always the same
+/// neutral icon with the same tooltip, and tapping it opens the details sheet
+/// that lists the per-resource state and the retry actions.
 class GlobalSyncIndicator extends StatefulWidget {
   /// Creates an indicator observing [state].
   const GlobalSyncIndicator({super.key, required this.state});
@@ -55,131 +63,50 @@ class _GlobalSyncIndicatorState extends State<GlobalSyncIndicator> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_hasSomethingToReport()) return const SizedBox.shrink();
+
     final theme = Theme.of(context);
     final l10n = context.l10n;
 
-    var anySyncing = false;
-    var anyQueued = false;
-    var staleCount = 0;
-    var failedCount = 0;
-    var unverifiedCount = 0;
-
-    for (final spec in _tier1Resources) {
-      final syncState = widget.state.syncStateFor(spec.id);
-      if (syncState.activity == SyncActivity.syncing) {
-        anySyncing = true;
-      } else if (syncState.activity == SyncActivity.queued) {
-        anyQueued = true;
-      }
-      if (syncState.freshness == Freshness.stale) staleCount++;
-      if (syncState.freshness == Freshness.unverified) unverifiedCount++;
-      if (syncState.hasUsableValue &&
-          (syncState.lastOutcome == SyncOutcome.offline ||
-              syncState.lastOutcome == SyncOutcome.formatError ||
-              syncState.lastOutcome == SyncOutcome.persistenceError)) {
-        failedCount++;
-      }
-    }
-
-    // Nothing to show if everything is fresh and idle
-    if (!anySyncing &&
-        !anyQueued &&
-        staleCount == 0 &&
-        failedCount == 0 &&
-        unverifiedCount == 0) {
-      return const SizedBox.shrink();
-    }
-
     return Tooltip(
-      message: _tooltip(
-        anySyncing,
-        anyQueued,
-        staleCount,
-        failedCount,
-        unverifiedCount,
-        l10n,
-      ),
+      message: l10n.syncDetailsTitle,
       child: InkWell(
         onTap: _showDetails,
         borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (anySyncing)
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.5,
-                    valueColor: AlwaysStoppedAnimation(
-                      theme.colorScheme.primary,
-                    ),
-                  ),
-                )
-              else if (anyQueued)
-                Icon(
-                  Icons.schedule,
-                  size: 14,
-                  color: theme.colorScheme.onSurfaceVariant,
-                )
-              else if (unverifiedCount > 0)
-                Icon(
-                  Icons.warning_amber_rounded,
-                  size: 14,
-                  color: theme.colorScheme.tertiary,
-                )
-              else if (failedCount > 0)
-                Icon(Icons.cloud_off, size: 14, color: theme.colorScheme.error)
-              else if (staleCount > 0)
-                Icon(
-                  Icons.access_time,
-                  size: 14,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              if (staleCount > 0 || failedCount > 0 || unverifiedCount > 0) ...[
-                const SizedBox(width: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${staleCount + failedCount + unverifiedCount}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Icon(
+            Icons.info_outline,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       ),
     );
   }
 
-  String _tooltip(
-    bool anySyncing,
-    bool anyQueued,
-    int staleCount,
-    int failedCount,
-    int unverifiedCount,
-    AppLocalizations l10n,
-  ) {
-    final parts = <String>[];
-    if (anySyncing) parts.add(l10n.syncRefreshing);
-    if (anyQueued) parts.add('Queued');
-    if (staleCount > 0) parts.add('$staleCount stale');
-    if (unverifiedCount > 0) parts.add('$unverifiedCount unverified');
-    if (failedCount > 0) parts.add('$failedCount failed');
-    return parts.join(', ');
+  /// Whether the details sheet has anything worth opening.
+  ///
+  /// The predicate is the one the indicator had before the global status
+  /// moved to the banner: a resource that is busy, that is no longer fresh or
+  /// whose last attempt failed. It only decides whether the affordance is
+  /// shown at all — never *what* is shown, because the affordance is neutral.
+  bool _hasSomethingToReport() {
+    for (final spec in _tier1Resources) {
+      final syncState = widget.state.syncStateFor(spec.id);
+      if (syncState.activity != SyncActivity.idle) return true;
+      if (syncState.freshness == Freshness.stale ||
+          syncState.freshness == Freshness.unverified) {
+        return true;
+      }
+      if (syncState.hasUsableValue &&
+          (syncState.lastOutcome == SyncOutcome.offline ||
+              syncState.lastOutcome == SyncOutcome.formatError ||
+              syncState.lastOutcome == SyncOutcome.persistenceError)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void _showDetails() {
@@ -338,26 +265,30 @@ class _ResourceSyncTile extends StatelessWidget {
     );
   }
 
+  /// The localized name of a resource.
+  ///
+  /// The name comes from the same keys the rest of the app uses, so the sheet
+  /// speaks the app's language instead of a hardcoded English label.
   String _resourceLabel(String id) {
     switch (id) {
       case 'profile':
-        return 'Profile';
+        return l10n.profileTitle;
       case 'enrollments':
-        return 'Enrollments';
+        return l10n.syncResourceEnrollments;
       case 'schedule':
-        return 'Schedule';
+        return l10n.scheduleTitle;
       case 'courses':
-        return 'Classes';
+        return l10n.coursesTitle;
       case 'grades':
-        return 'Grades';
+        return l10n.gradesTitle;
       case 'attendance':
-        return 'Attendance';
+        return l10n.attendanceTitle;
       case 'portal_news':
-        return 'Portal news';
+        return l10n.newsCardTitle;
       case 'activities':
-        return 'Activities';
+        return l10n.activitiesCardTitle;
       case 'academic_summary':
-        return 'Academic summary';
+        return l10n.academicSummaryTitle;
       default:
         return id;
     }
@@ -368,10 +299,18 @@ class _ResourceSyncTile extends StatelessWidget {
       return (Icons.sync, theme.colorScheme.primary, l10n.syncRefreshing);
     }
     if (s.activity == SyncActivity.queued) {
-      return (Icons.schedule, theme.colorScheme.onSurfaceVariant, 'Queued');
+      return (
+        Icons.schedule,
+        theme.colorScheme.onSurfaceVariant,
+        l10n.syncQueued,
+      );
     }
     if (!s.hasUsableValue) {
-      return (Icons.cloud_off, theme.colorScheme.onSurfaceVariant, 'No data');
+      return (
+        Icons.help_outline,
+        theme.colorScheme.onSurfaceVariant,
+        l10n.syncNoData,
+      );
     }
     switch (s.freshness) {
       case Freshness.fresh:
@@ -380,10 +319,14 @@ class _ResourceSyncTile extends StatelessWidget {
           return (
             Icons.check_circle_outline,
             theme.colorScheme.primary,
-            'Up to date',
+            l10n.syncUpToDate,
           );
         }
-        return (Icons.check_circle_outline, theme.colorScheme.primary, 'Fresh');
+        return (
+          Icons.check_circle_outline,
+          theme.colorScheme.primary,
+          l10n.syncFresh,
+        );
       case Freshness.stale:
         return (
           Icons.access_time,
@@ -394,13 +337,13 @@ class _ResourceSyncTile extends StatelessWidget {
         return (
           Icons.warning_amber_rounded,
           theme.colorScheme.tertiary,
-          l10n.syncStaleOffline,
+          l10n.syncUnverified,
         );
       case Freshness.unknown:
         return (
           Icons.help_outline,
           theme.colorScheme.onSurfaceVariant,
-          'Unknown',
+          l10n.syncUnknown,
         );
     }
   }
