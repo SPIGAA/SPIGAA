@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'cache_backup_exclusion.dart';
 import 'cache_key.dart';
 import 'cache_record.dart';
 import '../logging.dart';
@@ -45,10 +46,23 @@ class FileCacheStore implements CacheStore {
   /// The [resolveRoot] function is called lazily on first use and the
   /// result is cached. If the underlying directory changes, callers
   /// should create a new [FileCacheStore].
-  FileCacheStore({required this.resolveRoot});
+  ///
+  /// [backupExclusionProbe] reports whether the resolved root is excluded
+  /// from platform backups. When it returns false, [write] refuses to store
+  /// academic data: the platform may copy the directory into a backup, and
+  /// the app must not write data there while it cannot guarantee the
+  /// exclusion. Reads and deletions stay available, so the data that is
+  /// already there can still be shown and removed.
+  FileCacheStore({
+    required this.resolveRoot,
+    Future<bool> Function(Directory root)? backupExclusionProbe,
+  }) : _isBackupExcluded = backupExclusionProbe;
 
   /// Returns the cache root directory; the store appends the account key.
   final Future<Directory> Function() resolveRoot;
+
+  /// Probe that reports whether the root is excluded from platform backups.
+  final Future<bool> Function(Directory root)? _isBackupExcluded;
 
   Directory? _cachedRoot;
   final Map<String, Future<void>> _chains = <String, Future<void>>{};
@@ -194,10 +208,27 @@ class FileCacheStore implements CacheStore {
         'Envelope account (${envelope.account}) does not match key account (${key.accountKey})',
       );
     }
+    await _requireWritable();
     final target = await _targetFile(key);
     await _serialize<void>(
       target.path,
       () => _writeUnlocked(key, target, envelope),
+    );
+  }
+
+  /// Refuses the write when the platform backup exclusion is not established.
+  ///
+  /// The guarantee has to hold before the first byte is written, not when the
+  /// directory was first resolved: academic data that lands in a directory the
+  /// platform copies into a backup leaves the device, and the app cannot
+  /// take it back.
+  Future<void> _requireWritable() async {
+    final probe = _isBackupExcluded;
+    if (probe == null) return;
+    final root = await _getRoot();
+    if (await probe(root)) return;
+    throw const CacheBackupExclusionException(
+      'the cache root is not excluded from platform backups',
     );
   }
 

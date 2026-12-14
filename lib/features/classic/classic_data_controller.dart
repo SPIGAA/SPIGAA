@@ -36,7 +36,25 @@ enum ClassicDataStatus {
 
 class ClassicDataController extends ChangeNotifier
     implements ClassicHtmlSource {
-  ClassicDataController({Uri? origin}) : origin = origin ?? _defaultOrigin;
+  /// Creates the controller.
+  ///
+  /// [clearCookies] replaces the platform cookie cleanup. It exists so a
+  /// test can observe that the portal session was dropped without a WebView;
+  /// production uses the platform implementation.
+  ClassicDataController({Uri? origin, Future<void> Function()? clearCookies})
+    : origin = origin ?? _defaultOrigin,
+      _clearCookies = clearCookies ?? _clearPlatformCookies;
+
+  /// Drops the cookies the platform holds for the WebView.
+  ///
+  /// The cleanup never throws: a session that survives is a lesser problem
+  /// than a failed logout or account switch.
+  final Future<void> Function() _clearCookies;
+
+  /// The real platform cleanup.
+  static Future<void> _clearPlatformCookies() async {
+    await WebViewCookieManager().clearCookies();
+  }
 
   static final Uri _defaultOrigin = Uri.parse('https://sigaa.ifsc.edu.br');
   static const String portalPath = '/sigaa/portais/discente/discente.jsf';
@@ -89,6 +107,7 @@ class ClassicDataController extends ChangeNotifier
   /// _onPageFinished does NOT publish [ClassicDataStatus.ready] — it waits
   /// for the validation probe to succeed via [confirmSessionReady].
   bool _inRelinkFlow = false;
+  bool _portalSessionTrusted = true;
   final _cache = <String, _Entry>{};
   Future<void> _requestsBusy = Future<void>.value();
 
@@ -391,13 +410,57 @@ class ClassicDataController extends ChangeNotifier
   /// Cancels any in-flight relink and ensures the controller never stays
   /// stuck in [ClassicDataStatus.warming].
   Future<void> clearSession() async {
+    _cache.clear();
+    _portalSessionTrusted = false;
+    await _dropCookies();
+    detach();
+  }
+
+  /// Drops the portal cookies without detaching the transport.
+  ///
+  /// The portal does not expose the principal it is serving, so the app
+  /// cannot tell whose session it holds. The only fail-closed action is to
+  /// drop the session itself: a later link then starts from a clean portal
+  /// instead of silently reusing the cookies of a previous account.
+  ///
+  /// The transport stays attached, so a drop does not tear down a WebView
+  /// that is about to be used again.
+  Future<bool> clearPortalCookies() async {
+    _cache.clear();
+    _portalSessionTrusted = false;
+    status = ClassicDataStatus.needsRelink;
+    notifyListeners();
+    final cleared = await _dropCookies();
+    if (!cleared) return false;
+    // Clearing cookies establishes a clean anonymous session. Portal access
+    // remains gated until the user explicitly completes a relink.
+    return true;
+  }
+
+  /// Marks the portal session trusted after an explicit user relink.
+  void confirmExplicitRelink() {
+    _cache.clear();
+    _portalSessionTrusted = true;
+  }
+
+  /// Whether portal requests may use the attached WebView.
+  bool get portalSessionTrusted => _portalSessionTrusted;
+
+  /// Runs the cookie cleanup, swallowing its failures.
+  ///
+  /// A cleanup that fails must never fail the logout or the account switch
+  /// that asked for it.
+  Future<bool> _dropCookies() async {
     try {
-      await WebViewCookieManager().clearCookies();
+      await _clearCookies();
+      return true;
     } catch (error) {
-      // Cookie cleanup must not prevent the app from completing logout.
       appLog('classicData: cookie cleanup failed (${error.runtimeType})');
-    } finally {
-      detach();
+      _portalSessionTrusted = false;
+      _cache.clear();
+      status = ClassicDataStatus.needsRelink;
+      notifyListeners();
+      return false;
     }
   }
 
@@ -451,6 +514,7 @@ class ClassicDataController extends ChangeNotifier
 
   @override
   Future<String> get(String path) async {
+    if (!_portalSessionTrusted) throw const ClassicNeedsRelinkException();
     final now = DateTime.now();
     final cached = cachedResponseFor(path, now);
     if (cached != null) {
@@ -748,6 +812,7 @@ class ClassicDataController extends ChangeNotifier
   }
 
   Future<void> _ensureReady() async {
+    if (!_portalSessionTrusted) throw const ClassicNeedsRelinkException();
     if (status == ClassicDataStatus.needsRelink) {
       throw const ClassicNeedsRelinkException();
     }
@@ -782,6 +847,10 @@ class ClassicDataController extends ChangeNotifier
 
     if (isClassicPortalUrl(url)) {
       _warmTimer?.cancel();
+      if (!_portalSessionTrusted) {
+        _markNeedsRelink('portal session has not been explicitly linked');
+        return;
+      }
       // During a relink flow, do NOT publish ready yet — wait for
       // validateSession + confirmSessionReady from the recovery orchestrator.
       if (_inRelinkFlow) {

@@ -226,7 +226,8 @@ void main() {
       expect(windowsHooks, 0);
     });
 
-    test('hook failures are swallowed and the root is returned', () async {
+    test('hook failures keep the root but leave the exclusion unset',
+        () async {
       final temp = await createTempDir('spigaa-location-test');
       final support = Directory('${temp.path}/support');
 
@@ -243,6 +244,9 @@ void main() {
       final iosRoot = await ios.resolveRoot();
       expect(iosRoot.path, '${support.path}/cache');
       expect(await iosRoot.exists(), isTrue);
+      // The root is still usable for reading and deleting, but the guarantee
+      // is not established: the caller must refuse to write.
+      expect(await ios.isBackupExcluded(iosRoot), isFalse);
 
       final linux = CacheLocation(
         applicationSupportDirectory: () async => support,
@@ -256,6 +260,9 @@ void main() {
       final linuxRoot = await linux.resolveRoot();
       expect(linuxRoot.path, '${support.path}/cache');
       expect(await linuxRoot.exists(), isTrue);
+      // Linux has no platform backup switch, so the guarantee holds there
+      // even though the hardening failed.
+      expect(await linux.isBackupExcluded(linuxRoot), isTrue);
     });
 
     test('default Linux hardening leaves the root at mode 700', () async {
@@ -329,7 +336,7 @@ void main() {
       expect(calls.single.arguments, equals({'path': root.path}));
     });
 
-    test('swallows MissingPluginException from the host', () async {
+    test('fails when the host does not implement the channel', () async {
       final temp = await createTempDir('spigaa-location-test');
       final root = Directory('${temp.path}/cache');
       final channel = const MethodChannel('student_portal/cache_backup_test');
@@ -344,10 +351,13 @@ void main() {
             .setMockMethodCallHandler(channel, null);
       });
 
-      await expectLater(exclusion.exclude(root), completes);
+      await expectLater(
+        exclusion.exclude(root),
+        throwsA(isA<CacheBackupExclusionException>()),
+      );
     });
 
-    test('swallows PlatformException from the host', () async {
+    test('fails when the host reports an error', () async {
       final temp = await createTempDir('spigaa-location-test');
       final root = Directory('${temp.path}/cache');
       final channel = const MethodChannel('student_portal/cache_backup_test');
@@ -362,7 +372,29 @@ void main() {
             .setMockMethodCallHandler(channel, null);
       });
 
-      await expectLater(exclusion.exclude(root), completes);
+      await expectLater(
+        exclusion.exclude(root),
+        throwsA(isA<CacheBackupExclusionException>()),
+      );
+    });
+
+    test('fails when the host does not confirm the exclusion', () async {
+      final temp = await createTempDir('spigaa-location-test');
+      final root = Directory('${temp.path}/cache');
+      final channel = const MethodChannel('student_portal/cache_backup_test');
+      final exclusion = CacheBackupExclusion(channel: channel);
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async => false);
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      await expectLater(
+        exclusion.exclude(root),
+        throwsA(isA<CacheBackupExclusionException>()),
+      );
     });
   });
 }

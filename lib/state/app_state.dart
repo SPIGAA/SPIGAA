@@ -51,16 +51,16 @@ class AppState extends ChangeNotifier {
     UpdateController? updateController,
     this.classicSourceOverride,
     ClassicContentController? classicContentOverride,
+    ClassicDataController? classicDataOverride,
     this.classicRecoveryOverride,
     AccountStore? accountStore,
     CacheStore? cacheStore,
     ClassicOperationQueue? operationQueue,
   }) : _client = client ?? http.Client(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
-       _cacheStore =
-           cacheStore ??
-           FileCacheStore(resolveRoot: CacheLocation().resolveRoot),
+       _cacheStore = cacheStore ?? _defaultCacheStore(),
        _classicQueue = operationQueue ?? ClassicOperationQueue(),
+       classicData = classicDataOverride ?? ClassicDataController(),
        updateController = updateController ?? UpdateController() {
     _auth = auth ?? AuthService(client: _client);
     _accountStore =
@@ -88,6 +88,19 @@ class AppState extends ChangeNotifier {
 
   bool _notificationPending = false;
   bool _isDisposed = false;
+
+  /// The default file-backed cache.
+  ///
+  /// The location resolves the root and proves that it is excluded from
+  /// platform backups; the store refuses to write while that guarantee does
+  /// not hold.
+  static CacheStore _defaultCacheStore() {
+    final location = CacheLocation();
+    return FileCacheStore(
+      resolveRoot: location.resolveRoot,
+      backupExclusionProbe: location.isBackupExcluded,
+    );
+  }
 
   /// Native/WebView callbacks can arrive while Flutter is laying out a frame
   /// (notably during desktop window resizing). Defer those notifications so
@@ -134,8 +147,32 @@ class AppState extends ChangeNotifier {
   /// The bound account, or null when no account is bound yet.
   CachedAccount? _account;
 
+  /// Account keys whose cache directory could not be deleted.
+  ///
+  /// While a key is in this set its cache is unreachable: the directory may
+  /// still hold the records of a session that is gone, so it is deleted
+  /// before that account's cache is used again.
+  final Set<String> _pendingPurges = <String>{};
+  // If the durable obligation list cannot be read, no cached account can be
+  // trusted during this process. A successful read on a later bind may clear
+  // this quarantine; failed marker writes abort account transitions.
+  bool _pendingPurgeListUnavailable = false;
+
   /// Directory-safe identity of the bound account, or null when unbound.
-  String? get accountKey => _account?.accountKey;
+  ///
+  /// It is also null while the account's own directory still has to be
+  /// purged: the records in it belong to a session that no longer exists, so
+  /// the cache stays unreachable for that account until the deletion
+  /// succeeds (fail closed, plan §4.2).
+  String? get accountKey {
+    final account = _account;
+    if (account == null) return null;
+    if (_pendingPurgeListUnavailable ||
+        _pendingPurges.contains(account.accountKey)) {
+      return null;
+    }
+    return account.accountKey;
+  }
 
   /// The logical-operation queue shared with [classicContent].
   ClassicOperationQueue get classicQueue => _classicQueue;
@@ -168,7 +205,9 @@ class AppState extends ChangeNotifier {
 
   /// Hidden SIGAA session WebView: the production transport for SIGAA
   /// pages (attached by `ClassicDataHost` while linked).
-  final ClassicDataController classicData = ClassicDataController();
+  ///
+  /// Tests inject a controller here instead of the WebView.
+  late final ClassicDataController classicData;
 
   /// Android in-app update checks/downloads from GitHub Releases.
   final UpdateController updateController;
@@ -225,6 +264,12 @@ class AppState extends ChangeNotifier {
     if (current == ClassicDataStatus.needsRelink &&
         previous != ClassicDataStatus.needsRelink) {
       _needsRelinkSeen = true;
+      if (!classicData.portalSessionTrusted) {
+        // Account transitions require an explicit relink; never auto-submit
+        // credentials from the previous portal principal.
+        notifyListeners();
+        return;
+      }
       // The session died: recover it automatically. Concurrent detections
       // (this transition + a grade failure) join the same cycle.
       _requestDetachedRecovery();
@@ -405,6 +450,10 @@ class AppState extends ChangeNotifier {
         }
         outcome = await _classicRecovery.recover();
         if (outcome == ClassicRecoveryOutcome.success) {
+          if (epoch != _sessionEpoch) {
+            outcome = ClassicRecoveryOutcome.cancelled;
+            return;
+          }
           await _onRecoverySuccess();
         } else if (outcome == ClassicRecoveryOutcome.credentialsMissing ||
             outcome == ClassicRecoveryOutcome.credentialsRejected ||
@@ -753,6 +802,7 @@ class AppState extends ChangeNotifier {
     bool rewarm = true,
     bool reloadGrades = true,
   }) async {
+    if (rewarm) classicData.confirmExplicitRelink();
     classicLinked = true;
     classicPhotoUrl = photoUrl;
     // A user-visible (re)link may point at a different account. The cached
@@ -847,6 +897,11 @@ class AppState extends ChangeNotifier {
       _restoreFailed(e);
       return;
     }
+    // The deletions that failed earlier are retried before the cache is
+    // used, so a directory that survived a failed purge is removed instead of
+    // being served to whoever signs in next.
+    await _loadPendingPurges();
+    await _retryPendingPurges();
     final raw = prefs.getString(_kToken);
 
     // The canonical record owns the session; the legacy `session_json` is
@@ -903,7 +958,7 @@ class AppState extends ChangeNotifier {
           expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
         );
         _api = ApiClient(auth: _auth, session: _session!, client: _client);
-        appLog('restore: legacy path - before hydrate, accountKey=$accountKey');
+        appLog('restore: legacy path - before hydrate');
         // Hydrate cached data before network validation.
         await _hydrateCachedStartupData();
         appLog(
@@ -986,7 +1041,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Hydrates cached profile/enrollments/schedule on startup.
+  /// Hydrates cached profile/enrollments/schedule/grades on startup.
   /// Returns true if at least profile was hydrated.
   Future<bool> _hydrateCachedStartupData() async {
     if (accountKey == null) return false;
@@ -1004,6 +1059,10 @@ class AppState extends ChangeNotifier {
       this.schedule = schedule.value;
       _startupScheduleKnown = true;
     }
+    // The grades are cached per course section and are hydrated from the disk
+    // here, without waiting for the portal: offline the WebView can never
+    // become ready, so the startup path is the only chance to publish them.
+    await _hydrateGradesFromCache();
     _startupHydrated = profile != null;
     if (_startupHydrated) notifyListeners();
     return _startupHydrated;
@@ -1085,9 +1144,7 @@ class AppState extends ChangeNotifier {
 
   Future<bool> _loadAll() async {
     final api = _api!;
-    appLog(
-      '_loadAll start: accountKey=$accountKey, syncCoordinator.accountKey=${syncCoordinator.accountKey}',
-    );
+    appLog('_loadAll start: cache binding present=${accountKey != null}');
     // A legacy session may have no canonical account binding yet: the sync
     // engine refuses to run without one (it could not scope a cache write).
     // Fetch directly in that window; the binding is created after the
@@ -1221,9 +1278,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Hydrates grades from the offline cache.
+  ///
+  /// The read is guarded by the grades epoch: a read that started before an
+  /// invalidation describes a session that is gone, so it may publish neither
+  /// the grades nor their freshness.
   Future<void> _hydrateGradesFromCache() async {
-    _gradesHydrated = true;
     if (accountKey == null || syncCoordinator.accountKey == null) return;
+    final epoch = _gradesEpoch;
     List<CacheRecord<GradeComponent>> records;
     try {
       records = await syncCoordinator.readAllCachedAndHydrate(
@@ -1232,6 +1293,13 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       return;
     }
+    if (epoch != _gradesEpoch) {
+      // Invalidated while the disk was read: the result is obsolete, and the
+      // invalidation wants a fresh hydration. The flag stays false.
+      return;
+    }
+    // The hydration ran: it must not be repeated for the same session.
+    _gradesHydrated = true;
     if (records.isEmpty ||
         _gradesInFlight != null ||
         _gradeSubjects.isNotEmpty) {
@@ -1287,6 +1355,9 @@ class AppState extends ChangeNotifier {
     gradesLoading = false;
     gradesProgress = null;
     _gradesInFlight = null;
+    // A cache read that is already running must not publish the freshness of
+    // the data this invalidation just discarded.
+    syncCoordinator.invalidateResource(ResourceCatalog.grades.id);
     // Every grades operation is invalidated here, so the composite activity
     // must not outlive them: the spinner would otherwise describe an
     // operation that can no longer publish anything.
@@ -1547,7 +1618,7 @@ class AppState extends ChangeNotifier {
           if (failure.kind == ClassicGradeFailureKind.sessionExpired &&
               !failure.cancelled) {
             appLog(
-              'grades: sessionExpired on subject ${failure.courseSectionId}; requesting recovery',
+              'grades: sessionExpired on a subject; requesting recovery',
             );
             _requestDetachedRecovery();
           }
@@ -1713,7 +1784,7 @@ class AppState extends ChangeNotifier {
 
     if (targetSection == null) {
       // Cannot retry without a section — fall back to full reload
-      appLog('retryGradeSubject: no section for $courseSectionId; full reload');
+      appLog('retryGradeSubject: no section found; full reload');
       unawaited(refreshGrades());
       _gradesRetrying.remove(courseSectionId);
       _updateSubjectState(courseSectionId, retrying: false, retryAttempt: 0);
@@ -1836,7 +1907,7 @@ class AppState extends ChangeNotifier {
         // If sessionExpired, trigger session recovery
         if (kind == ClassicGradeFailureKind.sessionExpired) {
           appLog(
-            'retryGradeSubject: sessionExpired on $courseSectionId; requesting recovery',
+            'retryGradeSubject: sessionExpired on a subject; requesting recovery',
           );
           _requestDetachedRecovery();
         }
@@ -1889,20 +1960,52 @@ class AppState extends ChangeNotifier {
   ///
   /// Never throws: a binding failure must not fail the login itself.
   Future<void> _bindAccount(String username) async {
-    appLog('_bindAccount start: username=$username, _account=$_account');
+    // The login name and the student id are personal data and are never
+    // logged (plan §10.1).
+    appLog(
+      '_bindAccount start: usernamePresent=${username.trim().isNotEmpty}, '
+      'bound=${_account != null}',
+    );
     final session = _session;
     if (session == null) return;
     try {
+      if (!await _loadPendingPurges()) {
+        throw StateError('Pending cache purge list is unavailable');
+      }
       final previous = await _accountStore.read();
       final key = await _accountStore.accountKeyFor(username);
       if (previous != null && previous.accountKey != key) {
+        // Recovery belongs to the previous account and must not reactivate
+        // its portal session after this switch begins.
+        _sessionEpoch++;
+        _classicRecovery.cancel();
+        _recoveryEpisodeBudget = 0;
+        // The portal session and its short-lived response cache belong to the
+        // previous account. The controller gates access until explicit relink.
+        await _clearClassicSession();
+        classicContent.invalidateAll();
+        _account = null;
+        await syncCoordinator.reset();
+        classicLinked = false;
+        classicPhotoUrl = null;
+        _needsRelinkSeen = false;
         try {
-          await _cacheStore.purgeAccount(previous.accountKey);
+          await _classicCredentials.clear();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove(_kClassicLinked);
+          await prefs.remove(_kClassicPhoto);
         } catch (e) {
-          appLog('account: previous cache purge failed (${e.runtimeType})');
+          appLog('account: prior portal credentials could not be cleared (${e.runtimeType})');
         }
-        // Reset sync coordinator for the new account.
-        syncCoordinator.reset();
+        // Purge only after the portal transition has been attempted. A failed
+        // purge remains quarantined; a failed marker write aborts this bind.
+        await _purgeAccountCache(previous.accountKey);
+      }
+      if (_pendingPurges.contains(key)) {
+        // This account's own directory still holds the records of a session
+        // that is gone. They are deleted before the cache is used again; if
+        // the deletion fails, the cache of this account stays unreachable.
+        await _purgeAccountCache(key);
       }
       final int? studentId;
       if (previous != null && previous.accountKey == key) {
@@ -1928,6 +2031,9 @@ class AppState extends ChangeNotifier {
       }
     } catch (e) {
       appLog('account: bind failed (${e.runtimeType})');
+      // A binding failure must not fail authentication. In particular, a
+      // failed cache purge leaves [_account] null, so this session continues
+      // without access to either account's cache.
     }
   }
 
@@ -1937,7 +2043,11 @@ class AppState extends ChangeNotifier {
   /// the same matrícula the user typed). With a binding, the student id is
   /// checked against the stored witness.
   Future<void> _ensureAccountBinding(int studentId) async {
-    appLog('_ensureAccountBinding: _account=$_account, studentId=$studentId');
+    // The student id is personal data and is never logged (plan §10.1).
+    appLog(
+      '_ensureAccountBinding: bound=${_account != null}, '
+      'studentIdPresent=${studentId > 0}',
+    );
     if (_account == null) {
       final username = userProfile?.username;
       if (username != null && username.trim().isNotEmpty) {
@@ -1958,10 +2068,12 @@ class AppState extends ChangeNotifier {
     if (account.studentId == studentId) return;
     if (account.studentId != null) {
       appLog('account_binding_mismatch');
-      try {
-        await _cacheStore.purgeAccount(account.accountKey);
-      } catch (e) {
-        appLog('account: mismatch purge failed (${e.runtimeType})');
+      final purged = await _purgeAccountCache(account.accountKey);
+      if (!purged) {
+        // The witness is not rewritten: the mismatch stays visible, so the
+        // next verification retries the deletion instead of accepting records
+        // that may belong to another student.
+        return;
       }
     }
     try {
@@ -1978,6 +2090,99 @@ class AppState extends ChangeNotifier {
     failure = kind;
     detail = technicalDetail;
     notifyListeners();
+  }
+
+  /// Loads the account keys whose cache directory still has to be deleted.
+  Future<bool> _loadPendingPurges() async {
+    try {
+      final pending = await _accountStore.pendingPurges();
+      _pendingPurges.addAll(pending);
+      _pendingPurgeListUnavailable = false;
+      return true;
+    } catch (e) {
+      _pendingPurgeListUnavailable = true;
+      appLog(
+        'account: could not read the pending purge list (${e.runtimeType})',
+      );
+      return false;
+    }
+  }
+
+  /// Deletes the cache directory of [accountKey].
+  ///
+  /// Returns true when the directory is gone. A failure keeps the obligation
+  /// alive: the key is remembered as pending, the cache of that account stays
+  /// unreachable, and the deletion is retried at the next login, restore or
+  /// logout. The records are never handed to a different owner in the
+  /// meantime.
+  Future<bool> _purgeAccountCache(String accountKey) async {
+    try {
+      await _cacheStore.purgeAccount(accountKey);
+    } catch (e) {
+      appLog('account: cache purge failed (${e.runtimeType})');
+      final marked = await _markPurgePending(accountKey);
+      if (!marked) {
+        // Do not let the caller clear or replace the durable account binding:
+        // without a persisted obligation, a restart could reuse these files.
+        throw StateError('Could not durably quarantine the account cache');
+      }
+      return false;
+    }
+    await _clearPurgePending(accountKey);
+    return true;
+  }
+
+  /// Records that [accountKey]'s directory still has to be deleted.
+  Future<bool> _markPurgePending(String accountKey) async {
+    _pendingPurges.add(accountKey);
+    try {
+      await _accountStore.markPurgePending(accountKey);
+      return true;
+    } catch (e) {
+      appLog('account: could not record the pending purge (${e.runtimeType})');
+      return false;
+    }
+  }
+
+  /// Forgets the pending deletion of [accountKey].
+  Future<void> _clearPurgePending(String accountKey) async {
+    _pendingPurges.remove(accountKey);
+    try {
+      await _accountStore.clearPurgePending(accountKey);
+    } catch (e) {
+      appLog('account: could not clear the pending purge (${e.runtimeType})');
+    }
+  }
+
+  /// Retries the deletions that could not complete earlier.
+  ///
+  /// Runs before the cache is used, so a directory that survived a failed
+  /// purge is removed instead of being served.
+  Future<void> _retryPendingPurges() async {
+    if (_pendingPurges.isEmpty) return;
+    for (final key in _pendingPurges.toList()) {
+      await _purgeAccountCache(key);
+    }
+  }
+
+  /// Drops the portal session that belongs to the previous account.
+  ///
+  /// The portal does not expose the principal it is serving: the app has no
+  /// identifier for the WebView session, so it cannot prove that the session
+  /// belongs to the account that is signing in. The only fail-closed action
+  /// is to drop the session itself, so a later link starts from a clean
+  /// portal instead of reusing the cookies of the previous account.
+  ///
+  /// Never throws: a cookie failure must not fail the login.
+  Future<void> _clearClassicSession() async {
+    try {
+      final cleared = await classicData.clearPortalCookies();
+      if (!cleared) {
+        appLog('account: portal cleanup failed; session remains untrusted');
+      }
+    } catch (e) {
+      appLog('account: could not clear the portal session (${e.runtimeType})');
+    }
   }
 
   Future<void> logout() async {
@@ -2011,21 +2216,22 @@ class AppState extends ChangeNotifier {
     //    the record that owns it (plan §4.2). This happens only after the
     //    fence is established.
     final account = _account;
+    await syncCoordinator.reset();
     if (account != null) {
-      try {
-        await _cacheStore.purgeAccount(account.accountKey);
-      } catch (e) {
-        appLog('logout: cache purge failed (${e.runtimeType})');
-      }
+      // Do not remove the durable owner record until either the cache is gone
+      // or its pending deletion is durably recorded. If recording fails,
+      // logout aborts with the old binding intact so restart cannot expose
+      // these records under a later account.
+      await _purgeAccountCache(account.accountKey);
     }
+    _account = null;
     try {
       await _accountStore.clear();
     } catch (e) {
       appLog('logout: account record clear failed (${e.runtimeType})');
     }
     _account = null;
-    // Reset sync coordinator after cache/account purge.
-    syncCoordinator.reset();
+    // Sync operations from the signed-out account have drained before purge.
     // Reset startup hydration flags.
     _startupHydrated = false;
     _startupEnrollmentsKnown = false;

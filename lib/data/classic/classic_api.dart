@@ -163,7 +163,7 @@ class ClassicApi {
           ),
         );
         appLog(
-          'SIGAA grades: batch cancelled (stale) at subject ${target.courseSectionId}',
+          'SIGAA grades: batch cancelled (stale)',
         );
         break;
       }
@@ -206,7 +206,7 @@ class ClassicApi {
             ),
           );
           appLog(
-            'SIGAA grades: subject ${target.courseSectionId} cancelled (stale) on attempt $attempt',
+            'SIGAA grades: subject cancelled (stale) on attempt $attempt',
           );
           grade = null;
           break;
@@ -228,7 +228,7 @@ class ClassicApi {
 
           if (result == null) {
             appLog(
-              'SIGAA grades: class ${target.courseSectionId} has no Ver Notas submenu',
+              'SIGAA grades: a class has no Ver Notas submenu',
             );
             grade = null;
           } else {
@@ -255,7 +255,7 @@ class ClassicApi {
           final kind = classifyClassicGradeFailure(error);
 
           appLog(
-            'SIGAA grades: subject ${target.courseSectionId} attempt $attempt failed (${kind.name})',
+            'SIGAA grades: subject attempt $attempt failed (${kind.name})',
           );
 
           // Determine if we should retry: next attempt number is attempt + 1
@@ -324,7 +324,7 @@ class ClassicApi {
           classifyClassicGradeFailure(lastError) ==
               ClassicGradeFailureKind.sessionExpired) {
         appLog(
-          'SIGAA grades: session expired on subject ${target.courseSectionId}; stopping batch',
+          'SIGAA grades: session expired on a subject; stopping batch',
         );
         break;
       }
@@ -401,7 +401,7 @@ class ClassicApi {
         final kind = classifyClassicGradeFailure(error);
 
         appLog(
-          'SIGAA grades: subject ${section.courseSectionId} attempt $attempt failed (${kind.name})',
+          'SIGAA grades: subject attempt $attempt failed (${kind.name})',
         );
 
         // Determine if we should retry: next attempt number is attempt + 1
@@ -1008,16 +1008,14 @@ class ClassicApi {
   /// Returns the refreshed target if found, or null if the subject is missing
   /// from the fresh listing.
   Future<_GradeTarget?> _refreshedTarget(_GradeTarget target) async {
-    appLog('SIGAA grades: refreshing target for ${target.courseSectionId}');
+    appLog('SIGAA grades: refreshing a target');
     source.invalidateCache(coursesPath);
     final freshTargets = await _gradeTargetsFromListing();
     final freshTarget = freshTargets
         .where((t) => t.courseSectionId == target.courseSectionId)
         .firstOrNull;
     if (freshTarget == null) {
-      appLog(
-        'SIGAA grades: section ${target.courseSectionId} not found in fresh listing',
-      );
+      appLog('SIGAA grades: target not found in fresh listing');
       return null;
     }
     return freshTarget;

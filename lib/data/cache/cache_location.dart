@@ -59,6 +59,40 @@ class CacheLocation {
   final Future<void> Function(Directory root) _excludeFromBackup;
   final Future<void> Function(Directory root) _restrictPermissions;
 
+  /// Outcome of the last backup-exclusion attempt, and the root it applies to.
+  bool? _backupExcluded;
+  String? _backupExcludedPath;
+
+  /// Whether [root] is known to be excluded from platform backups.
+  ///
+  /// True on the platforms that have no backup switch (their cache is not
+  /// copied into a backup), and true on iOS once the host confirmed the
+  /// exclusion. It is false when the host could not establish the guarantee:
+  /// the caller must then refuse to write new academic data, because the
+  /// platform may otherwise copy it into a backup.
+  ///
+  /// A failed attempt is retried on the next call, so a transient host error
+  /// does not disable the cache for the rest of the session.
+  Future<bool> isBackupExcluded(Directory root) async {
+    if (!_isIOS()) return true;
+    if (_backupExcluded == true && _backupExcludedPath == root.path) {
+      return true;
+    }
+    try {
+      await _excludeFromBackup(root);
+      _backupExcluded = true;
+      _backupExcludedPath = root.path;
+      return true;
+    } catch (e) {
+      _backupExcluded = false;
+      _backupExcludedPath = root.path;
+      // Never fail cache setup because backup exclusion failed. Paths stay
+      // out of the log (plan §10.1).
+      appLog('cache: backup exclusion not established (${e.runtimeType})');
+      return false;
+    }
+  }
+
   /// Resolves (creating if needed) the cache root.
   ///
   /// Safe to call repeatedly; the result is not cached here because
@@ -101,12 +135,11 @@ class CacheLocation {
     }
 
     if (_isIOS()) {
-      try {
-        await _excludeFromBackup(root);
-      } catch (e) {
-        // Never fail cache setup because backup exclusion failed.
-        appLog('cache: backup exclusion failed (${e.runtimeType})');
-      }
+      // The exclusion is established before the root is handed out, so the
+      // first write already knows whether the guarantee holds. A failure is
+      // not fatal here: the root is still needed to read and to delete the
+      // data that is already there.
+      await isBackupExcluded(root);
     }
 
     return root;

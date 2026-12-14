@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:student_portal/data/cache/cache_backup_exclusion.dart';
 import 'package:student_portal/data/cache/cache_key.dart';
 import 'package:student_portal/data/cache/cache_record.dart';
 import 'package:student_portal/data/cache/cache_store.dart';
@@ -64,6 +65,16 @@ void main() {
       final str = key.toString();
       expect(str, isNot(contains('secret-account-key')));
       expect(str, contains('grades'));
+    });
+
+    test('toString never contains a scope identifier', () {
+      final key = CacheKey(
+        accountKey: 'abc123',
+        resource: 'grades',
+        scopeId: 'private-course-section-42',
+      );
+      expect(key.toString(), isNot(contains('private-course-section-42')));
+      expect(key.toString(), contains('scoped'));
     });
 
     test('rejects empty segments with ArgumentError', () {
@@ -887,6 +898,99 @@ void main() {
       await store.delete(key);
 
       expect(resolveCount, 1);
+    });
+  });
+
+  group('FileCacheStore backup exclusion', () {
+    late Directory tempRoot;
+    late Future<Directory> Function() resolveRoot;
+
+    setUp(() async {
+      tempRoot = await Directory.systemTemp.createTemp('spigaa-cache-test');
+      resolveRoot = () async => tempRoot;
+    });
+
+    tearDown(() async {
+      if (await tempRoot.exists()) {
+        await tempRoot.delete(recursive: true);
+      }
+    });
+
+    CacheKey makeKey() =>
+        CacheKey(accountKey: 'test-account-key', resource: 'grades');
+
+    CacheEnvelope envelope() => CacheEnvelope(
+      schema: 1,
+      account: 'test-account-key',
+      resource: 'grades',
+      scope: null,
+      storedAt: DateTime.utc(2026, 1, 1),
+      validatedAt: DateTime.utc(2026, 1, 1),
+      digest: 'sha256:test',
+      complete: true,
+      data: const {},
+    );
+
+    test('a write is refused while the exclusion is not established', () async {
+      final store = FileCacheStore(
+        resolveRoot: resolveRoot,
+        backupExclusionProbe: (_) async => false,
+      );
+
+      await expectLater(
+        store.write(makeKey(), envelope()),
+        throwsA(isA<CacheBackupExclusionException>()),
+      );
+
+      // Nothing reached the disk: no academic data may be stored while the
+      // platform may still copy the directory into a backup.
+      expect(
+        await File('${tempRoot.path}/test-account-key/grades.json').exists(),
+        isFalse,
+      );
+    });
+
+    test('a write is allowed once the exclusion is established', () async {
+      final store = FileCacheStore(
+        resolveRoot: resolveRoot,
+        backupExclusionProbe: (_) async => true,
+      );
+
+      await store.write(makeKey(), envelope());
+
+      expect(await store.read(makeKey()), isNotNull);
+    });
+
+    test('reads and deletions stay available while writes are refused',
+        () async {
+      // The data that is already on the disk was written while the guarantee
+      // held; it must stay readable and removable.
+      final permissive = FileCacheStore(resolveRoot: resolveRoot);
+      await permissive.write(makeKey(), envelope());
+
+      final store = FileCacheStore(
+        resolveRoot: resolveRoot,
+        backupExclusionProbe: (_) async => false,
+      );
+
+      expect(await store.read(makeKey()), isNotNull);
+      await store.delete(makeKey());
+      expect(await store.read(makeKey()), isNull);
+    });
+
+    test('the probe is consulted before the first byte is written', () async {
+      var probes = 0;
+      final store = FileCacheStore(
+        resolveRoot: resolveRoot,
+        backupExclusionProbe: (_) async {
+          probes++;
+          return true;
+        },
+      );
+
+      await store.write(makeKey(), envelope());
+
+      expect(probes, greaterThanOrEqualTo(1));
     });
   });
 }

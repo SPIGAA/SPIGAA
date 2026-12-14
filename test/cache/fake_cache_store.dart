@@ -37,6 +37,11 @@ class FakeCacheStore implements CacheStore {
   /// If true, the next [read] throws a [StateError] once, then resets.
   bool failNextRead = false;
 
+  /// If true, the next [purgeAccount] throws a [StateError] once, then
+  /// resets. The entries are kept, so the test can observe that the records
+  /// of the purged account survived.
+  bool failNextPurge = false;
+
   /// Number of successful [write] calls.
   int writeCount = 0;
 
@@ -100,6 +105,10 @@ class FakeCacheStore implements CacheStore {
   @override
   Future<void> purgeAccount(String accountKey) async {
     log.add('purge $accountKey');
+    if (failNextPurge) {
+      failNextPurge = false;
+      throw StateError('injected purge failure');
+    }
     entries.removeWhere((k, _) => k.accountKey == accountKey);
   }
 

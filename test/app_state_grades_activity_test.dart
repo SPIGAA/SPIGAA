@@ -54,6 +54,11 @@ class _StubAuth extends AuthService {
 class _StubCredentials extends ClassicCredentialsStore {
   @override
   Future<void> save(String username, String password) async {}
+
+  /// The logout tests must never reach the real secure storage: the
+  /// production [clear] would delete keys in the device keychain.
+  @override
+  Future<void> clear() async {}
 }
 
 /// The fixture source, plus per-call gates on the portal GET so a test can
@@ -157,7 +162,7 @@ Future<AppState> _loggedInState(
     client: _mockClient(),
     classicCredentials: _StubCredentials(),
     classicSourceOverride: source,
-    cacheStore: cacheStore,
+    cacheStore: cacheStore ?? FakeCacheStore(),
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');

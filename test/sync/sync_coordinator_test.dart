@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:student_portal/data/cache/cache_codec.dart';
+import 'package:student_portal/data/cache/cache_key.dart';
+import 'package:student_portal/data/cache/cache_record.dart';
 import 'package:student_portal/data/cache/cache_repository.dart';
 import 'package:student_portal/data/sync/resource_spec.dart';
 import 'package:student_portal/data/sync/sync_coordinator.dart';
@@ -31,6 +33,22 @@ class _TestCodec implements CacheCodec<Map<String, Object?>> {
 }
 
 const _codec = _TestCodec();
+
+class _ReadGateStore extends FakeCacheStore {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  bool gateNextRead = true;
+
+  @override
+  Future<CacheEnvelope?> read(CacheKey key) async {
+    if (gateNextRead) {
+      gateNextRead = false;
+      entered.complete();
+      await release.future;
+    }
+    return super.read(key);
+  }
+}
 
 ResourceSpec<Map<String, Object?>> _makeSpec({
   Duration? softTtl,
@@ -76,6 +94,80 @@ void main() {
     });
 
     group('single-flight deduplication', () {
+      test('reset fences old work and protects a newer in-flight run', () async {
+        final spec = _makeSpec();
+        final oldFetch = Completer<Map<String, Object?>>();
+        final oldEntered = Completer<void>();
+        final newFetch = Completer<Map<String, Object?>>();
+        final newEntered = Completer<void>();
+
+        final oldRun = coordinator.sync(
+          spec: spec,
+          fetch: () {
+            oldEntered.complete();
+            return oldFetch.future;
+          },
+        );
+        await oldEntered.future;
+
+        final resetting = coordinator.reset();
+        await resetting;
+        final newRun = coordinator.sync(
+          spec: spec,
+          force: true,
+          fetch: () {
+            newEntered.complete();
+            return newFetch.future;
+          },
+        );
+        await newEntered.future;
+        expect(oldRun, isNotNull);
+
+        newFetch.complete({'value': 'new'});
+        await newRun;
+        oldFetch.complete({'value': 'old'});
+
+        final oldResult = await oldRun;
+        expect(oldResult.outcome, SyncOutcome.cancelled);
+        expect(oldResult.value, isNull);
+        expect(coordinator.stateFor('test_resource').freshness, Freshness.fresh);
+        expect(store.entries.values.single.data, {'value': 'new'});
+      });
+
+      test('reset prevents a write resuming from its repository read', () async {
+        final gatedStore = _ReadGateStore();
+        final gatedRepository = CacheRepository(
+          store: gatedStore,
+          accountKey: () => 'test_account',
+          clock: clock,
+        );
+        final gatedEngine = SyncEngine(repository: gatedRepository);
+        final gatedCoordinator = SyncCoordinator(
+          engine: gatedEngine,
+          repository: gatedRepository,
+          clock: clock,
+        );
+        addTearDown(gatedCoordinator.dispose);
+        final spec = _makeSpec();
+
+        final oldRun = gatedCoordinator.sync(
+          spec: spec,
+          fetch: () async => {'value': 'old'},
+        );
+        await gatedStore.entered.future;
+
+        await gatedCoordinator.reset();
+        final newRun = await gatedCoordinator.sync(
+          spec: spec,
+          fetch: () async => {'value': 'new'},
+        );
+        expect(newRun.value, {'value': 'new'});
+
+        gatedStore.release.complete();
+        expect((await oldRun).outcome, SyncOutcome.cancelled);
+        expect(gatedStore.entries.values.single.data, {'value': 'new'});
+      });
+
       test(
         'three concurrent non-forced sync calls start exactly ONE fetch',
         () async {

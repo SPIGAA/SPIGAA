@@ -169,6 +169,9 @@ class CacheRepository {
     required T value,
     String? scope,
     bool complete = true,
+    bool Function()? mayWrite,
+    void Function()? onWriteStarted,
+    void Function()? onWriteCompleted,
   }) async {
     final key = _key(resource, scope);
     if (key == null) return null;
@@ -176,6 +179,7 @@ class CacheRepository {
     assertNoFormFields(encoded);
     final digest = codec.digest(value);
     final previous = await _safeRead(key);
+    if (mayWrite != null && !mayWrite()) return null;
     final now = _clock().toUtc();
     final envelope = CacheEnvelope(
       account: key.accountKey,
@@ -187,7 +191,13 @@ class CacheRepository {
       complete: complete,
       data: encoded,
     );
-    await _store.write(key, envelope);
+    onWriteStarted?.call();
+    try {
+      if (mayWrite != null && !mayWrite()) return null;
+      await _store.write(key, envelope);
+    } finally {
+      onWriteCompleted?.call();
+    }
     return CacheWriteResult<T>(
       record: CacheRecord<T>(value: value, envelope: envelope),
       previousDigest: previous?.digest,

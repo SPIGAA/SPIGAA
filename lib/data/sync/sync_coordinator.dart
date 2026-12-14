@@ -215,6 +215,30 @@ class SyncCoordinator extends ChangeNotifier {
   // State by composite key: resource when scope is null, else resource#scope.
   final Map<String, SyncState> _states = {};
 
+  /// Invalidation counter per resource id.
+  ///
+  /// A cache read that started before an invalidation is obsolete: its
+  /// freshness describes data the invalidation already discarded. The counter
+  /// lets a read detect that it was superseded while it was waiting for the
+  /// disk, so it cannot publish a freshness that belongs to a dead session.
+  final Map<String, int> _resourceEpochs = <String, int>{};
+
+  int _generation = 0;
+  Future<void> _resetBarrier = Future<void>.value();
+  final Set<Future<void>> _activeWrites = <Future<void>>{};
+
+  /// Invalidates every cache read in flight for [resource].
+  ///
+  /// The published states are left untouched: they describe the cache as it
+  /// is now, not the read that is being discarded. Only the reads that are
+  /// already running lose their right to publish.
+  void invalidateResource(String resource) {
+    _resourceEpochs[resource] = (_resourceEpochs[resource] ?? 0) + 1;
+  }
+
+  /// The current invalidation counter of [resource].
+  int _epochOf(String resource) => _resourceEpochs[resource] ?? 0;
+
   // Active resource-level (composite) operations, keyed by resource id.
   // A token is issued per operation and released when it finishes.
   final Map<String, Set<int>> _compositeOps = {};
@@ -348,13 +372,31 @@ class SyncCoordinator extends ChangeNotifier {
   ///
   /// Clears states, notices, coalescing timestamps, and in-flight entries.
   /// Does not cancel in-flight work.
-  void reset() {
+  Future<void> reset() {
+    final previousBarrier = _resetBarrier;
+    final active = _activeWrites.toList(growable: false);
+    final barrier = Completer<void>();
+    _resetBarrier = barrier.future;
+    _generation++;
     _states.clear();
     _notices.clear();
     _lastNoticeAt.clear();
     _inFlight.clear();
     _compositeOps.clear();
     notifyListeners();
+    return () async {
+      await previousBarrier;
+      if (active.isNotEmpty) await Future.wait(active);
+      if (!barrier.isCompleted) barrier.complete();
+    }();
+  }
+
+  Future<void> _waitForResetBarrier() async {
+    while (true) {
+      final barrier = _resetBarrier;
+      await barrier;
+      if (identical(barrier, _resetBarrier)) return;
+    }
   }
 
   /// Reads a cached record for [spec] and [scope], updating freshness state.
@@ -365,14 +407,31 @@ class SyncCoordinator extends ChangeNotifier {
     String? scope,
   }) async {
     final key = _makeKey(spec.id, scope);
+    final epoch = _epochOf(spec.id);
+    final generation = _generation;
     final record = await _repository.read<T>(
       resource: spec.id,
       codec: spec.codec,
       scope: scope,
     );
     if (record != null) {
-      final freshness = _computeFreshness(record, spec);
+      if (_generation != generation) {
+        // The read was invalidated while it was waiting for the disk: its
+        // freshness belongs to a dead session and must not be published.
+        appLog('cache read: discarded reset-obsolete ${spec.id} data');
+        return null;
+      }
+      if (_epochOf(spec.id) != epoch) {
+        appLog('cache read: discarded invalidated ${spec.id} freshness');
+        return record;
+      }
       final current = _states[key] ?? const SyncState();
+      final known = current.lastSuccessAt;
+      if (known != null && record.validatedAt.isBefore(known)) {
+        // A newer validation already published this scope.
+        return record;
+      }
+      final freshness = _hydrationFreshness(record, spec, current);
       _states[key] = current.copyWith(
         freshness: freshness,
         lastSuccessAt: record.validatedAt,
@@ -382,9 +441,41 @@ class SyncCoordinator extends ChangeNotifier {
     return record;
   }
 
+  /// The freshness a hydrated record may publish.
+  ///
+  /// The age decides the freshness, with one exception: a validation that is
+  /// already known to be incomplete cannot become fresh again by being read a
+  /// second time. Only new evidence — a newer validation — may do that, so a
+  /// re-read never erases the result of an incomplete attempt.
+  Freshness _hydrationFreshness<T>(
+    CacheRecord<T> record,
+    ResourceSpec<T> spec,
+    SyncState current,
+  ) {
+    final freshness = _computeFreshness(record, spec);
+    if (freshness != Freshness.fresh) return freshness;
+    final known = current.lastSuccessAt;
+    if (known == null) return freshness;
+    if (record.validatedAt.isAfter(known)) return freshness;
+    final incomplete =
+        current.lastOutcome == SyncOutcome.incomplete ||
+        current.consecutiveIncomplete > 0;
+    if (!incomplete) return freshness;
+    // The same validation was already read and the last attempt with it was
+    // incomplete: it stays what that attempt made it.
+    return current.freshness == Freshness.unknown
+        ? Freshness.stale
+        : current.freshness;
+  }
+
   /// Reads all cached records for [spec] without updating state.
-  Future<List<CacheRecord<T>>> readAllCached<T>(ResourceSpec<T> spec) {
-    return _repository.readAll<T>(resource: spec.id, codec: spec.codec);
+  Future<List<CacheRecord<T>>> readAllCached<T>(ResourceSpec<T> spec) async {
+    final generation = _generation;
+    final records = await _repository.readAll<T>(
+      resource: spec.id,
+      codec: spec.codec,
+    );
+    return _generation == generation ? records : const [];
   }
 
   /// Reads all cached records for [spec] and publishes their per-scope state.
@@ -398,11 +489,25 @@ class SyncCoordinator extends ChangeNotifier {
   Future<List<CacheRecord<T>>> readAllCachedAndHydrate<T>(
     ResourceSpec<T> spec,
   ) async {
+    final epoch = _epochOf(spec.id);
+    final generation = _generation;
     final records = await _repository.readAll<T>(
       resource: spec.id,
       codec: spec.codec,
     );
     if (records.isEmpty) return records;
+    if (_generation != generation) {
+      appLog('cache read: discarded reset-obsolete ${spec.id} hydration');
+      return const [];
+    }
+    if (_epochOf(spec.id) != epoch) {
+      // The read was invalidated while it was waiting for the disk: the
+      // freshness it computed belongs to a dead session and must not be
+      // published. The records are still returned, so the caller can decide
+      // what to do with them under its own guard.
+      appLog('cache read: discarded an invalidated ${spec.id} hydration');
+      return records;
+    }
     var changed = false;
     for (final record in records) {
       final key = _makeKey(spec.id, record.scope);
@@ -412,7 +517,7 @@ class SyncCoordinator extends ChangeNotifier {
         // A newer validation already published this scope.
         continue;
       }
-      final freshness = _computeFreshness(record, spec);
+      final freshness = _hydrationFreshness(record, spec, current);
       final next = current.copyWith(
         freshness: freshness,
         lastSuccessAt: record.validatedAt,
@@ -489,6 +594,35 @@ class SyncCoordinator extends ChangeNotifier {
     bool force = false,
     bool Function()? isStale,
   }) async {
+    await _waitForResetBarrier();
+    if (_repository.accountKey == null) {
+      return SyncResult<T>(outcome: SyncOutcome.cancelled);
+    }
+    final generation = _generation;
+    final write = Completer<void>();
+    return _syncInGeneration<T>(
+        spec: spec,
+        scope: scope,
+        fetch: fetch,
+        force: force,
+        generation: generation,
+        isStale: isStale,
+        write: write,
+      );
+  }
+
+  Future<SyncResult<T>> _syncInGeneration<T>({
+    required ResourceSpec<T> spec,
+    String? scope,
+    required Future<T> Function() fetch,
+    required bool force,
+    required int generation,
+    bool Function()? isStale,
+    required Completer<void> write,
+  }) async {
+    bool obsolete() =>
+        _generation != generation || (isStale?.call() ?? false);
+
     final key = _makeKey(spec.id, scope);
     final scopeTag = scopeTagFor(scope);
 
@@ -517,6 +651,24 @@ class SyncCoordinator extends ChangeNotifier {
         ? await _readRawRecord<T>(spec, scope)
         : null;
 
+    if (obsolete()) {
+      final ownsRun = identical(_inFlight[key], newFuture);
+      const cancelled = SyncRunResult<Object?>(
+        outcome: SyncOutcome.cancelled,
+      );
+      if (!completer.isCompleted) completer.complete(cancelled);
+      if (generation == _generation && ownsRun) {
+        final current = _states[key] ?? const SyncState();
+        _states[key] = current.copyWith(
+          activity: SyncActivity.idle,
+          lastOutcome: SyncOutcome.cancelled,
+        );
+        notifyListeners();
+      }
+      if (ownsRun) _inFlight.remove(key);
+      return SyncResult<T>(outcome: SyncOutcome.cancelled);
+    }
+
     var fetchStarted = false;
     Future<T> trackedFetch() {
       if (!fetchStarted) {
@@ -542,14 +694,32 @@ class SyncCoordinator extends ChangeNotifier {
         spec: spec,
         scope: scope,
         fetch: trackedFetch,
-        isStale: isStale,
+        isStale: obsolete,
+        mayWrite: () => generation == _generation && !obsolete(),
+        onWriteStarted: () {
+          if (!write.isCompleted) _activeWrites.add(write.future);
+        },
+        onWriteCompleted: () {
+          _activeWrites.remove(write.future);
+          if (!write.isCompleted) write.complete();
+        },
       );
 
+      final currentResult = generation == _generation && !obsolete()
+          ? result
+          : const SyncRunResult<Object?>(outcome: SyncOutcome.cancelled);
+      final ownsRun = identical(_inFlight[key], newFuture);
+
       // Remove our entry only if it's still ours (identity check)
-      if (identical(_inFlight[key], newFuture)) {
+      if (ownsRun) {
         _inFlight.remove(key);
       }
-      if (!completer.isCompleted) completer.complete(result);
+      if (!completer.isCompleted) completer.complete(currentResult);
+
+      if (generation != _generation || obsolete()) {
+        if (ownsRun) _setActivity(key, SyncActivity.idle);
+        return SyncResult<T>(outcome: SyncOutcome.cancelled);
+      }
 
       return _finalizeRun(spec, scope, scopeTag, result, preRunRecord);
     } catch (error) {
@@ -561,7 +731,13 @@ class SyncCoordinator extends ChangeNotifier {
         outcome: SyncOutcome.offline,
         error: error,
       );
-      if (!completer.isCompleted) completer.complete(failed);
+      final currentFailure = generation == _generation
+          ? failed
+          : const SyncRunResult<Object?>(outcome: SyncOutcome.cancelled);
+      if (!completer.isCompleted) completer.complete(currentFailure);
+      if (generation != _generation) {
+        return SyncResult<T>(outcome: SyncOutcome.cancelled);
+      }
       // Should not happen: engine.run catches all errors, but be defensive
       appLog('sync: ${spec.id} unexpected error (${error.runtimeType})');
       return _finalizeRun(spec, scope, scopeTag, failed, preRunRecord);
@@ -587,6 +763,25 @@ class SyncCoordinator extends ChangeNotifier {
     required T value,
     String? scope,
   }) async {
+    await _waitForResetBarrier();
+    if (_repository.accountKey == null) return null;
+    final generation = _generation;
+    return _recordInGeneration<T>(
+        spec: spec,
+        value: value,
+        scope: scope,
+        generation: generation,
+      write: Completer<void>(),
+      );
+  }
+
+  Future<CacheWriteResult<T>?> _recordInGeneration<T>({
+    required ResourceSpec<T> spec,
+    required T value,
+    String? scope,
+    required int generation,
+    required Completer<void> write,
+  }) async {
     final key = _makeKey(spec.id, scope);
     final scopeTag = scopeTagFor(scope);
 
@@ -601,7 +796,17 @@ class SyncCoordinator extends ChangeNotifier {
         spec: spec,
         value: value,
         scope: scope,
+        mayWrite: () => generation == _generation,
+        onWriteStarted: () {
+          if (!write.isCompleted) _activeWrites.add(write.future);
+        },
+        onWriteCompleted: () {
+          _activeWrites.remove(write.future);
+          if (!write.isCompleted) write.complete();
+        },
       );
+
+      if (generation != _generation) return null;
 
       if (writeResult != null) {
         final record = writeResult.record;
@@ -785,9 +990,16 @@ class SyncCoordinator extends ChangeNotifier {
     } else {
       // Any failure: never claim freshness that was not validated now. If the
       // retained cache aged past its soft TTL, report it as stale.
+      //
+      // When there is no retained record at all, there is nothing usable: the
+      // scope goes back to `unknown` instead of inheriting the freshness the
+      // in-memory state still remembers. Inheriting it would let a scope
+      // claim a cached value that the cache cannot back (the record was
+      // removed or became unreadable), and the global status banner would
+      // then report "showing cached data" for data that is not there.
       final aged = preRunRecord != null
           ? _computeFreshness(preRunRecord, spec)
-          : current.freshness;
+          : Freshness.unknown;
       newFreshness = aged == Freshness.fresh ? current.freshness : aged;
     }
 

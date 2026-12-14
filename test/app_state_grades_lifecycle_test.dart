@@ -201,7 +201,7 @@ Future<AppState> _loggedInState(
     client: _mockClient(),
     classicCredentials: _StubCredentials(),
     classicSourceOverride: source,
-    cacheStore: cacheStore,
+    cacheStore: cacheStore ?? FakeCacheStore(),
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');
@@ -218,7 +218,7 @@ Future<AppState> _loggedInStateWithFailingGrades(
     client: _mockClient(),
     classicCredentials: _StubCredentials(),
     classicSourceOverride: source,
-    cacheStore: cacheStore,
+    cacheStore: cacheStore ?? FakeCacheStore(),
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');
@@ -409,7 +409,7 @@ void main() {
   );
 
   test(
-    'markClassicLinked invalidates grades and the next ensure reloads',
+    'markClassicLinked invalidates memory and rehydrates cached grades',
     () async {
       final source = _fixtureSource();
       final state = await _loggedInState(source);
@@ -420,14 +420,14 @@ void main() {
 
       await state.markClassicLinked(photoUrl: null);
 
-      expect(state.grades, isEmpty);
-      expect(state.gradesError, isNull);
-      // markClassicLinked invalidates and immediately ensures fresh grades when
-      // the (fake) transport is already ready; this call joins that operation.
-      await state.ensureGradesLoaded();
-
       expect(state.grades, isNotEmpty);
-      expect(source.portalGetCount, 2);
+      expect(state.gradesError, isNull);
+      // The scoped record is still valid for this same account. The cache-first
+      // ensure restores it without another portal request.
+      expect(state.gradeSubjects, hasLength(1));
+      expect(state.gradeSubjects.single.courseSectionId, 'fixture-section-a');
+      await state.ensureGradesLoaded();
+      expect(source.portalGetCount, 1);
     },
   );
 

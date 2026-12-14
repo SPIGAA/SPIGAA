@@ -103,10 +103,9 @@ class CacheKey {
   @override
   int get hashCode => Object.hash(accountKey, resource, scopeId);
 
-  /// Returns a string representation suitable for logging.
+  /// Returns a string representation that omits account and scope identifiers.
   ///
   /// NEVER includes [accountKey] in strings/logs.
   @override
-  String toString() =>
-      'CacheKey($resource${scopeId == null ? '' : '/$scopeId'})';
+  String toString() => 'CacheKey($resource${scopeId == null ? '' : ', scoped'})';
 }

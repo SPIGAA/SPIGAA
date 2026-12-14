@@ -173,6 +173,15 @@ class AccountStore {
   /// Preference key of the install-scoped salt.
   static const String installSaltKey = 'cache_install_salt';
 
+  /// Preference key of the account keys whose directory still has to be
+  /// deleted.
+  ///
+  /// A purge that fails must stay retryable: the directory still holds the
+  /// previous session's academic records, and a later login with the same
+  /// derived key would find them. The marker keeps that obligation alive
+  /// across restarts without keeping a credential.
+  static const String pendingPurgesKey = 'pending_cache_purges_v1';
+
   /// Returns the preferences instance to use.
   Future<SharedPreferences> get _preferences async =>
       _prefs ?? await SharedPreferences.getInstance();
@@ -334,9 +343,48 @@ class AccountStore {
   /// Removes the account record.
   ///
   /// The install salt survives: a later login maps to the same directory.
+  /// The pending-purge list survives too: it is a deletion obligation, not a
+  /// session.
   Future<void> clear() async {
     final prefs = await _preferences;
     await prefs.remove(stateKey);
+  }
+
+  /// The account keys whose cache directory could not be deleted.
+  Future<List<String>> pendingPurges() async {
+    final prefs = await _preferences;
+    final stored = prefs.getStringList(pendingPurgesKey);
+    if (stored == null) return const <String>[];
+    return stored.where((key) => key.isNotEmpty).toList(growable: false);
+  }
+
+  /// Records that [accountKey]'s directory still has to be deleted.
+  Future<void> markPurgePending(String accountKey) async {
+    if (accountKey.isEmpty) return;
+    final prefs = await _preferences;
+    final pending = prefs.getStringList(pendingPurgesKey) ?? <String>[];
+    if (pending.contains(accountKey)) return;
+    final saved = await prefs.setStringList(pendingPurgesKey, <String>[
+      ...pending,
+      accountKey,
+    ]);
+    if (!saved) {
+      throw StateError('Could not persist the pending cache purge');
+    }
+  }
+
+  /// Removes [accountKey] from the pending purges.
+  Future<void> clearPurgePending(String accountKey) async {
+    final prefs = await _preferences;
+    final pending = prefs.getStringList(pendingPurgesKey);
+    if (pending == null) return;
+    if (!pending.contains(accountKey)) return;
+    final remaining = pending.where((key) => key != accountKey).toList();
+    if (remaining.isEmpty) {
+      await prefs.remove(pendingPurgesKey);
+      return;
+    }
+    await prefs.setStringList(pendingPurgesKey, remaining);
   }
 
   /// Hashes a normalized login name for logging and verification.

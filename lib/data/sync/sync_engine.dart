@@ -82,6 +82,9 @@ class SyncEngine {
     String? scope,
     required Future<T> Function() fetch,
     bool Function()? isStale,
+    bool Function()? mayWrite,
+    void Function()? onWriteStarted,
+    void Function()? onWriteCompleted,
   }) async {
     final accountAtStart = repository.accountKey;
     if (accountAtStart == null) {
@@ -124,6 +127,9 @@ class SyncEngine {
         value: value,
         scope: scope,
         complete: true,
+        mayWrite: mayWrite,
+        onWriteStarted: onWriteStarted,
+        onWriteCompleted: onWriteCompleted,
       );
     } on CacheCodecException catch (error) {
       appLog('sync: ${spec.id} codec rejected the value');
@@ -169,6 +175,9 @@ class SyncEngine {
     required ResourceSpec<T> spec,
     required T value,
     String? scope,
+    bool Function()? mayWrite,
+    void Function()? onWriteStarted,
+    void Function()? onWriteCompleted,
   }) {
     if (!spec.isValueComplete(value)) {
       appLog('sync: ${spec.id} record rejected an incomplete value');
@@ -179,6 +188,9 @@ class SyncEngine {
       codec: spec.codec,
       value: value,
       scope: scope,
+      mayWrite: mayWrite,
+      onWriteStarted: onWriteStarted,
+      onWriteCompleted: onWriteCompleted,
     );
   }
 }

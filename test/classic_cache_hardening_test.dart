@@ -3,6 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:student_portal/data/classic/classic_errors.dart';
 import 'package:student_portal/features/classic/classic_data_controller.dart';
 
 void main() {
@@ -124,6 +125,42 @@ void main() {
 
       expect(controller.hasCachedEntry(path), isFalse);
       expect(controller.cachedResponseFor(path, at), isNull);
+    });
+
+    test('portal session transition clears responses and gates requests', () async {
+      const path = '/sigaa/portal.jsf';
+      controller.seedCacheForTest(
+        path,
+        '<html>previous account</html>',
+        DateTime.now(),
+      );
+
+      await controller.clearPortalCookies();
+
+      expect(controller.hasCachedEntry(path), isFalse);
+      expect(controller.portalSessionTrusted, isFalse);
+      await expectLater(controller.get(path), throwsA(isA<ClassicNeedsRelinkException>()));
+      controller.confirmExplicitRelink();
+      expect(controller.portalSessionTrusted, isTrue);
+    });
+
+    test('cookie cleanup failure leaves portal requests untrusted', () async {
+      controller.dispose();
+      controller = ClassicDataController(
+        clearCookies: () async => throw StateError('cleanup failed'),
+      );
+      controller.seedCacheForTest(
+        '/sigaa/portal.jsf',
+        '<html>previous account</html>',
+        DateTime.now(),
+      );
+
+      expect(await controller.clearPortalCookies(), isFalse);
+      expect(controller.hasCachedEntry('/sigaa/portal.jsf'), isFalse);
+      await expectLater(
+        controller.get('/sigaa/portal.jsf'),
+        throwsA(isA<ClassicNeedsRelinkException>()),
+      );
     });
   });
 }

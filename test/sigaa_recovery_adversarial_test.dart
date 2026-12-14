@@ -18,6 +18,7 @@ import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
+import 'cache/fake_cache_store.dart';
 
 const _syntheticStudentId = 700001;
 
@@ -94,6 +95,7 @@ Future<AppState> _loggedInState(ClassicHtmlSource source) async {
       credentials: const ClassicCredentials(username: 'user', password: 'pass'),
     ),
     classicSourceOverride: source,
+    cacheStore: FakeCacheStore(),
   )..classicLinked = true;
   addTearDown(state.dispose);
   await state.login('student', 'password');
@@ -219,6 +221,7 @@ Future<AppState> _stateWithRecovery({
     ),
     classicSourceOverride: source,
     classicRecoveryOverride: recovery,
+    cacheStore: FakeCacheStore(),
   )..classicLinked = classicLinked;
   addTearDown(state.dispose);
   await state.login('student', 'password');

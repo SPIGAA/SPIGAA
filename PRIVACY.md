@@ -40,9 +40,12 @@ receives requests; consult IFSC's policies for those practices.
 - The app keeps an offline cache of core data (profile, enrollments, schedule, enrolled classes,
   portal news, activities, academic summary, attendance, and grades) in an app-private directory,
   separate for each signed-in account. The cache is not encrypted, contains no passwords, tokens,
-  or SIGAA session/form data, and is excluded from platform backup where the platform provides a
-  switch. Older cached values are shown as stale or unverified rather than deleted; only logout,
-  account switch, explicit eviction, or corruption removes them.
+  or SIGAA session/form data. On iOS the cache directory is excluded from iCloud and device
+  backups; the app only stores new cached values while the operating system confirms that
+  exclusion, and stops caching (while keeping existing values readable) if it does not. On
+  platforms with no backup switch the directory is not copied into a backup. Older cached values
+  are shown as stale or unverified rather than deleted; only logout, account switch, explicit
+  eviction, or corruption removes them.
 - Downloaded attachments are saved to the location selected by the app or user and are not removed
   by logout; delete those files separately if desired.
 
