@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
-import '../../app/navigation.dart';
+import '../../core/navigation.dart';
 import '../../state/app_state.dart';
 import '../../integration/classic/classic_data_host.dart';
 import '../grades/grades_screen.dart';
@@ -10,24 +10,8 @@ import '../schedule/schedule_screen.dart';
 import '../courses/courses_screen.dart';
 import '../attendance/attendance_screen.dart';
 import '../profile/profile_screen.dart';
+import '../../widgets/bottom_bar_clearance_scope.dart';
 import '../../widgets/user_avatar.dart';
-
-/// Scope that provides the dynamic bottom navigation bar clearance.
-/// In compact (phone) mode this equals the floating pill height + bottom inset.
-/// In desktop/tablet mode (NavigationRail) this is 0.
-class BottomBarClearanceScope extends InheritedNotifier<ValueNotifier<double>> {
-  const BottomBarClearanceScope({
-    super.key,
-    required super.notifier,
-    required super.child,
-  });
-
-  static double of(BuildContext context) {
-    final scope = context
-        .dependOnInheritedWidgetOfExactType<BottomBarClearanceScope>();
-    return scope?.notifier?.value ?? 0.0;
-  }
-}
 
 /// Bottom navigation shell: Home, Schedule, Grades, Attendance, Classes.
 ///

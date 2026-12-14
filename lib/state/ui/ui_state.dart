@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../app/navigation.dart';
+import '../../core/navigation.dart';
 import '../../app/theme.dart';
 
 /// Light/dark preference; [ThemeMode.system] (the default) follows the OS.

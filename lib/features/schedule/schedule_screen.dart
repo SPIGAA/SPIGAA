@@ -10,10 +10,10 @@ import '../../app/l10n.dart';
 import '../../domain/schedule_merge.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
+import '../../widgets/bottom_bar_clearance_scope.dart';
 import '../../widgets/class_slot_card.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
-import '../home/home_shell.dart';
 
 /// Schedule: a continuously repeating weekday strip and day pager (opening on
 /// today), with the selected day's classes below.
