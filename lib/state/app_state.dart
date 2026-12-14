@@ -19,7 +19,7 @@ import '../integration/classic/classic_session_recovery.dart';
 import 'classic_credentials.dart';
 import 'update_controller.dart';
 import 'ui/ui_state.dart';
-import 'today_widget_sync.dart';
+import '../integration/launcher/today_widget_sync.dart';
 
 enum AppStatus {
   restoring,
