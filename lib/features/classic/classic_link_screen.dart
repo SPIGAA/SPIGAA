@@ -6,7 +6,7 @@ import 'package:webview_all/webview_all.dart';
 import '../../app/l10n.dart';
 import '../../state/app_state.dart';
 import '../../state/classic_credentials.dart';
-import 'classic_login_js.dart';
+import '../../integration/classic/classic_login_js.dart';
 
 /// Where the automatic SIGAA login flow currently stands.
 enum ClassicPhase {

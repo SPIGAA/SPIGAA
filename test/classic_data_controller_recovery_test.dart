@@ -15,8 +15,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spigaa/core/contracts/classic_status.dart';
-import 'package:spigaa/features/classic/classic_data_controller.dart';
-import 'package:spigaa/features/classic/classic_login_js.dart';
+import 'package:spigaa/integration/classic/classic_data_controller.dart';
+import 'package:spigaa/integration/classic/classic_login_js.dart';
 
 void main() {
   group(

@@ -10,6 +10,7 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_error_text.dart';
+import '../classic/classic_link_screen.dart';
 import 'activity_tile.dart';
 
 /// All activity rows (the Home card previews three), pending
@@ -90,6 +91,10 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
           ClassicLinkPrompt(
             state: widget.state,
             message: l10n.activitiesUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
           ),
         ],
       );
@@ -104,6 +109,10 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
             ClassicLinkPrompt(
               state: widget.state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),

@@ -7,6 +7,7 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_error_text.dart';
+import '../classic/classic_link_screen.dart';
 import '../home/home_shell.dart';
 import 'class_detail_screen.dart';
 import 'course_card.dart';
@@ -88,7 +89,14 @@ class _CoursesScreenState extends State<CoursesScreen> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClassicLinkPrompt(state: widget.state, message: l10n.coursesUnlinked),
+          ClassicLinkPrompt(
+            state: widget.state,
+            message: l10n.coursesUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
+          ),
         ],
       );
     }
@@ -106,6 +114,10 @@ class _CoursesScreenState extends State<CoursesScreen> {
           ClassicLinkPrompt(
             state: widget.state,
             message: l10n.classicRelinkNeeded,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
           ),
         ],
       );
@@ -119,6 +131,10 @@ class _CoursesScreenState extends State<CoursesScreen> {
             ClassicLinkPrompt(
               state: widget.state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),

@@ -7,12 +7,13 @@ import '../../app/navigation.dart';
 import '../../core/contracts/classic_status.dart';
 import '../../core/models/grade_subjects.dart';
 import '../../core/models/grades.dart';
-import '../../features/classic/classic_error_text.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
+import '../classic/classic_error_text.dart';
+import '../classic/classic_link_screen.dart';
 import '../home/home_shell.dart';
 import 'grade_failure_card.dart';
 import 'period_card.dart';
@@ -139,7 +140,14 @@ class _GradesScreenState extends State<GradesScreen> {
       return ListView(
         padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
         children: [
-          ClassicLinkPrompt(state: state, message: l10n.gradesUnlinked),
+          ClassicLinkPrompt(
+            state: state,
+            message: l10n.gradesUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+            ),
+          ),
         ],
       );
     }
@@ -285,6 +293,10 @@ class _GradesScreenState extends State<GradesScreen> {
             ClassicLinkPrompt(
               state: state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),
@@ -304,7 +316,14 @@ class _GradesScreenState extends State<GradesScreen> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClassicLinkPrompt(state: state, message: l10n.classicRelinkNeeded),
+          ClassicLinkPrompt(
+            state: state,
+            message: l10n.classicRelinkNeeded,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+            ),
+          ),
         ],
       );
     }

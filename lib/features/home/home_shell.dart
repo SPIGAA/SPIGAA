@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/l10n.dart';
 import '../../app/navigation.dart';
 import '../../state/app_state.dart';
-import '../classic/classic_data_host.dart';
+import '../../integration/classic/classic_data_host.dart';
 import '../grades/grades_screen.dart';
 import '../overview/overview_screen.dart';
 import '../schedule/schedule_screen.dart';

@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/data/classic/classic.dart';
-import 'package:spigaa/features/classic/classic_content_controller.dart';
+import 'package:spigaa/integration/classic/classic_content_controller.dart';
 import 'package:spigaa/models.dart';
 
 import 'classic_fixtures.dart';

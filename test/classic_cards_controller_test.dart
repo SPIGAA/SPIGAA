@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/features/activities/activities_card.dart';
 import 'package:spigaa/features/attendance/attendance_screen.dart';
-import 'package:spigaa/features/classic/classic_content_controller.dart';
+import 'package:spigaa/integration/classic/classic_content_controller.dart';
 import 'package:spigaa/features/courses/courses_screen.dart';
 import 'package:spigaa/features/news/portal_news_card.dart';
 import 'package:spigaa/features/overview/academic_summary_card.dart';

@@ -9,6 +9,7 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_error_text.dart';
+import '../classic/classic_link_screen.dart';
 import 'news_tile.dart';
 
 /// All portal news (the Home card previews five).
@@ -85,7 +86,14 @@ class _NewsScreenState extends State<NewsScreen> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClassicLinkPrompt(state: widget.state, message: l10n.newsUnlinked),
+          ClassicLinkPrompt(
+            state: widget.state,
+            message: l10n.newsUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
+          ),
         ],
       );
     }
@@ -99,6 +107,10 @@ class _NewsScreenState extends State<NewsScreen> {
             ClassicLinkPrompt(
               state: widget.state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),

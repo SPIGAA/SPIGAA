@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_all/webview_all.dart';
 
-import 'package:spigaa/features/classic/classic_data_host.dart';
+import 'package:spigaa/integration/classic/classic_data_host.dart';
 import 'package:spigaa/features/grades/grades_screen.dart';
 import 'package:spigaa/features/home/home_shell.dart';
 import 'package:spigaa/features/schedule/schedule_screen.dart';

@@ -15,7 +15,7 @@ import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session.dart';
-import 'package:spigaa/features/classic/classic_session_recovery.dart';
+import 'package:spigaa/integration/classic/classic_session_recovery.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 

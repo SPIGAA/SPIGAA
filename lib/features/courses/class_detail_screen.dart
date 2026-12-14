@@ -10,6 +10,7 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_error_text.dart';
+import '../classic/classic_link_screen.dart';
 import 'class_news_tab.dart';
 import 'participants_tab.dart';
 import 'principal_tab.dart';
@@ -159,6 +160,10 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
           ClassicLinkPrompt(
             state: widget.state,
             message: classicErrorText(error, l10n),
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
           )
         else ...[
           EmptyStateCard(classicErrorText(error, l10n)),

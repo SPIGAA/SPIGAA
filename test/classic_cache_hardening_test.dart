@@ -3,7 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:spigaa/features/classic/classic_data_controller.dart';
+import 'package:spigaa/integration/classic/classic_data_controller.dart';
 
 void main() {
   group('ClassicDataController cache seam', () {

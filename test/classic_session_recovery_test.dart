@@ -3,7 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spigaa/core/contracts/classic_status.dart';
-import 'package:spigaa/features/classic/classic_session_recovery.dart';
+import 'package:spigaa/integration/classic/classic_session_recovery.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 
 /// Fake credential store for testing.

@@ -10,8 +10,9 @@ import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
-import '../classic/classic_content_controller.dart';
+import '../../integration/classic/classic_content_controller.dart';
 import '../classic/classic_error_text.dart';
+import '../classic/classic_link_screen.dart';
 import '../courses/class_detail_screen.dart';
 import '../home/home_shell.dart';
 import 'subject_attendance_card.dart';
@@ -198,6 +199,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ClassicLinkPrompt(
             state: widget.state,
             message: l10n.attendanceUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
           ),
         ],
       );
@@ -216,6 +221,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ClassicLinkPrompt(
             state: widget.state,
             message: l10n.classicRelinkNeeded,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
           ),
         ],
       );
@@ -290,6 +299,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ClassicLinkPrompt(
             state: widget.state,
             message: classicErrorText(error, l10n),
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+            ),
           )
         else ...[
           EmptyStateCard(classicErrorText(error, l10n)),
@@ -360,6 +373,10 @@ class _InlineError extends StatelessWidget {
           ? ClassicLinkPrompt(
               state: state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+              ),
             )
           : Column(
               children: [
