@@ -268,13 +268,42 @@ class FileCacheStore implements CacheStore {
       // 1. Write to .tmp with flush
       await tmp.writeAsBytes(bytes, mode: FileMode.writeOnly, flush: true);
 
+      // Staging is asynchronous. The operation may have been invalidated while
+      // the bytes were being flushed; never let that obsolete document replace
+      // the committed one.
+      if (mayWrite != null && !mayWrite()) {
+        await _safeDelete(tmp);
+        return;
+      }
+
       // 2. If target exists, rename to .bak
       if (await target.exists()) {
         await target.rename(bak.path);
       }
 
+      // The backup rename is asynchronous too. Abort before the final commit
+      // if the operation became obsolete meanwhile. The previous document is
+      // still in .bak and a read promotes it; the staged .tmp is discarded.
+      if (mayWrite != null && !mayWrite()) {
+        await _safeDelete(tmp);
+        return;
+      }
+
       // 3. Rename .tmp -> target
       await tmp.rename(target.path);
+
+      // The commit rename is asynchronous too. Invalidation may land while it
+      // is pending: the replacement is now at the target, but the previous
+      // document is still in .bak. Put the previous document back instead of
+      // deleting it, so an obsolete replacement never becomes the committed
+      // value. Without a previous document, remove the obsolete replacement.
+      if (mayWrite != null && !mayWrite()) {
+        await _safeDelete(target);
+        if (await bak.exists()) {
+          await bak.rename(target.path);
+        }
+        return;
+      }
 
       // 4. Delete .bak
       if (await bak.exists()) {

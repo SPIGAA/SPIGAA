@@ -11,6 +11,7 @@
 /// reinstall produces a different key and orphans the old directories.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -167,6 +168,40 @@ class AccountStore {
   static final Map<SharedPreferences, Future<String>> _saltCreations =
       <SharedPreferences, Future<String>>{};
 
+  /// Mutations in flight, keyed by the preferences they write to.
+  ///
+  /// `save` reads the previous value and may roll it back after a failed
+  /// persistence attempt. A concurrent `clear` must not interleave with that
+  /// read/rollback pair, or a failed save could resurrect a record that logout
+  /// already deleted. Serializing every canonical mutation on the same
+  /// preferences instance also keeps the purge-marker list consistent.
+  static final Map<SharedPreferences, Future<void>> _writeChains =
+      <SharedPreferences, Future<void>>{};
+
+  /// Runs [operation] after every previously queued mutation on [prefs].
+  Future<T> _serializeWrite<T>(
+    Future<T> Function(SharedPreferences prefs) operation,
+  ) async {
+    final prefs = await _preferences;
+    final previous = _writeChains[prefs] ?? Future<void>.value();
+    final completer = Completer<T>();
+    late final Future<void> next;
+    next = previous.then((_) async {
+      try {
+        completer.complete(await operation(prefs));
+      } catch (error, stack) {
+        completer.completeError(error, stack);
+      } finally {
+        // Remove the entry only if no newer mutation appended to the chain.
+        if (identical(_writeChains[prefs], next)) {
+          _writeChains.remove(prefs);
+        }
+      }
+    });
+    _writeChains[prefs] = next;
+    return completer.future;
+  }
+
   /// Preference key of the atomic account record.
   static const String stateKey = 'account_state_v1';
 
@@ -308,32 +343,35 @@ class AccountStore {
   /// Writes [account] as the single atomic record.
   Future<void> save(CachedAccount account) async {
     _validateAccountKey(account.accountKey);
-    final prefs = await _preferences;
-    final previous = prefs.getString(stateKey);
-    try {
-      final saved = await prefs.setString(
-        stateKey,
-        jsonEncode(account.toJson()),
-      );
-      if (!saved) {
-        throw StateError('Could not persist the canonical account record');
-      }
-    } catch (_) {
-      // SharedPreferences updates its process-local cache before asking the
-      // platform to persist. Restore the previous cached value on failure so
-      // a later read in this process cannot treat the rejected replacement
-      // as canonical. The durable old value remains authoritative as well.
+    await _serializeWrite((prefs) async {
+      final previous = prefs.getString(stateKey);
       try {
-        if (previous == null) {
-          await prefs.remove(stateKey);
-        } else {
-          await prefs.setString(stateKey, previous);
+        final saved = await prefs.setString(
+          stateKey,
+          jsonEncode(account.toJson()),
+        );
+        if (!saved) {
+          throw StateError('Could not persist the canonical account record');
         }
       } catch (_) {
-        // The original persistence error is the relevant failure.
+        // SharedPreferences updates its process-local cache before asking the
+        // platform to persist. Restore the previous cached value on failure so
+        // a later read in this process cannot treat the rejected replacement
+        // as canonical. The durable old value remains authoritative as well.
+        // The write chain guarantees no clear() interleaved between the read
+        // above and this rollback.
+        try {
+          if (previous == null) {
+            await prefs.remove(stateKey);
+          } else {
+            await prefs.setString(stateKey, previous);
+          }
+        } catch (_) {
+          // The original persistence error is the relevant failure.
+        }
+        rethrow;
       }
-      rethrow;
-    }
+    });
   }
 
   /// Binds [username] to a new record and returns it.
@@ -370,8 +408,9 @@ class AccountStore {
   /// The pending-purge list survives too: it is a deletion obligation, not a
   /// session.
   Future<void> clear() async {
-    final prefs = await _preferences;
-    await prefs.remove(stateKey);
+    await _serializeWrite((prefs) async {
+      await prefs.remove(stateKey);
+    });
   }
 
   /// The account keys whose cache directory could not be deleted.
@@ -385,30 +424,32 @@ class AccountStore {
   /// Records that [accountKey]'s directory still has to be deleted.
   Future<void> markPurgePending(String accountKey) async {
     if (accountKey.isEmpty) return;
-    final prefs = await _preferences;
-    final pending = prefs.getStringList(pendingPurgesKey) ?? <String>[];
-    if (pending.contains(accountKey)) return;
-    final saved = await prefs.setStringList(pendingPurgesKey, <String>[
-      ...pending,
-      accountKey,
-    ]);
-    if (!saved) {
-      throw StateError('Could not persist the pending cache purge');
-    }
+    await _serializeWrite((prefs) async {
+      final pending = prefs.getStringList(pendingPurgesKey) ?? <String>[];
+      if (pending.contains(accountKey)) return;
+      final saved = await prefs.setStringList(pendingPurgesKey, <String>[
+        ...pending,
+        accountKey,
+      ]);
+      if (!saved) {
+        throw StateError('Could not persist the pending cache purge');
+      }
+    });
   }
 
   /// Removes [accountKey] from the pending purges.
   Future<void> clearPurgePending(String accountKey) async {
-    final prefs = await _preferences;
-    final pending = prefs.getStringList(pendingPurgesKey);
-    if (pending == null) return;
-    if (!pending.contains(accountKey)) return;
-    final remaining = pending.where((key) => key != accountKey).toList();
-    if (remaining.isEmpty) {
-      await prefs.remove(pendingPurgesKey);
-      return;
-    }
-    await prefs.setStringList(pendingPurgesKey, remaining);
+    await _serializeWrite((prefs) async {
+      final pending = prefs.getStringList(pendingPurgesKey);
+      if (pending == null) return;
+      if (!pending.contains(accountKey)) return;
+      final remaining = pending.where((key) => key != accountKey).toList();
+      if (remaining.isEmpty) {
+        await prefs.remove(pendingPurgesKey);
+        return;
+      }
+      await prefs.setStringList(pendingPurgesKey, remaining);
+    });
   }
 
   /// Hashes a normalized login name for logging and verification.

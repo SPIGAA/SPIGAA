@@ -18,6 +18,7 @@ import 'package:student_portal/data/cache/account_store.dart';
 import 'package:student_portal/data/cache/cache_key.dart';
 import 'package:student_portal/data/cache/cache_record.dart';
 import 'package:student_portal/data/session.dart';
+import 'package:student_portal/data/sync/classic_operation_queue.dart';
 import 'package:student_portal/state/app_state.dart';
 
 import 'fake_cache_store.dart';
@@ -58,6 +59,17 @@ class _UnreadablePurgeAccountStore extends AccountStore {
   @override
   Future<List<String>> pendingPurges() =>
       Future<List<String>>.error(StateError('injected marker read failure'));
+}
+
+/// An account store whose durable purge marker can fail to clear.
+class _ControllableClearAccountStore extends AccountStore {
+  bool failMarkerClear = false;
+
+  @override
+  Future<void> clearPurgePending(String accountKey) {
+    if (failMarkerClear) throw StateError('injected marker clear failure');
+    return super.clearPurgePending(accountKey);
+  }
 }
 
 /// Serves the profile, enrollments and schedule the app loads on sign-in.
@@ -330,6 +342,82 @@ void main() {
         isNotEmpty);
     expect(await _pendingPurges(), contains(originalKey));
   });
+
+  test('a failed logout leaves the still-bound session usable', () async {
+    SharedPreferences.setMockInitialValues({});
+    final cache = _UnpurgeableStore();
+    final accountStore = _ControllablePurgeAccountStore();
+    final state = AppState(
+      auth: _StubAuth(),
+      client: _apiClient(),
+      accountStore: accountStore,
+      cacheStore: cache,
+    );
+    await state.login(_username, 'secret');
+    final originalKey = state.accountKey!;
+    _seedRecord(cache, originalKey);
+
+    accountStore.failMarkerWrite = true;
+    await expectLater(state.logout(), throwsStateError);
+
+    // The account stays durably bound and the session is still ready, so its
+    // queue must be reopened: otherwise the still-authenticated session could
+    // never issue another SIGAA operation.
+    expect(state.status, AppStatus.ready);
+    expect(await _storedStudentId(), _studentId);
+    expect(state.classicQueue.state, ClassicOperationQueueState.idle);
+    final result = await state.classicQueue.run<String>(
+      label: 'post-failed-logout',
+      priority: ClassicOperationPriority.user,
+      body: (token) async => 'ok',
+    );
+    expect(result, 'ok');
+  });
+
+  test(
+    'a purge marker that cannot be cleared keeps the same-key cache '
+    'unreachable',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final cache = FakeCacheStore();
+
+      final first = AppState(
+        auth: _StubAuth(),
+        client: _apiClient(),
+        cacheStore: cache,
+      );
+      await first.login(_username, 'secret');
+      final key = first.accountKey!;
+      _seedRecord(cache, key);
+
+      // The first logout cannot delete the directory, so the durable
+      // obligation is written.
+      cache.failNextPurge = true;
+      await first.logout();
+      expect(await _pendingPurges(), contains(key));
+
+      // The next same-key login deletes the directory but cannot retire the
+      // durable marker. The account must stay quarantined for this process:
+      // otherwise it could write successor data that the stale marker would
+      // delete at the next restart.
+      final accountStore = _ControllableClearAccountStore()
+        ..failMarkerClear = true;
+      final second = AppState(
+        auth: _StubAuth(),
+        client: _apiClient(),
+        accountStore: accountStore,
+        cacheStore: cache,
+      );
+      await second.login(_username, 'secret');
+
+      expect(second.status, AppStatus.ready);
+      expect(second.userProfile, isNotNull);
+      expect(cache.entries.keys.where((k) => k.accountKey == key), isEmpty);
+      expect(second.accountKey, isNull);
+      expect(second.syncCoordinator.accountKey, isNull);
+      expect(await _pendingPurges(), contains(key));
+    },
+  );
 
   test('marker read failure quarantines startup cache access', () async {
     SharedPreferences.setMockInitialValues({});

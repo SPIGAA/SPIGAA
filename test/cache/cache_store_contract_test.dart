@@ -546,6 +546,67 @@ void main() {
       expect(await bakFile.exists(), isFalse);
     });
 
+    test(
+      'an invalidation after the backup rename preserves the committed value',
+      () async {
+        final store = FileCacheStore(
+          resolveRoot: resolveRoot,
+          backupExclusionProbe: (_) async => true,
+        );
+        final key = makeKey('grades');
+        final original = testEnvelope(digest: 'original');
+        final replacement = testEnvelope(digest: 'replacement');
+        await store.write(key, original);
+
+        final bak = File('${diskPath(key)}.bak');
+        // The .bak file exists only after the committed document was moved
+        // aside. Returning false then simulates an invalidation during the
+        // final commit window: the replacement must not replace the value.
+        await store.write(
+          key,
+          replacement,
+          mayWrite: () => !bak.existsSync(),
+        );
+
+        final read = await store.read(key);
+        expect(read, isNotNull);
+        expect(read!.digest, 'original');
+        expect(await File('${diskPath(key)}.tmp').exists(), isFalse);
+      },
+    );
+
+    test(
+      'an invalidation during the final rename restores the committed value',
+      () async {
+        final store = FileCacheStore(
+          resolveRoot: resolveRoot,
+          backupExclusionProbe: (_) async => true,
+        );
+        final key = makeKey('grades');
+        final original = testEnvelope(digest: 'original');
+        final replacement = testEnvelope(digest: 'replacement');
+        await store.write(key, original);
+
+        final target = File(diskPath(key));
+        final bak = File('${diskPath(key)}.bak');
+        // The only moment when both files exist is after the replacement was
+        // renamed into place and before .bak is deleted. Returning false then
+        // simulates invalidation while that final rename was still pending.
+        await store.write(
+          key,
+          replacement,
+          mayWrite: () => !(target.existsSync() && bak.existsSync()),
+        );
+
+        final read = await store.read(key);
+        expect(read, isNotNull);
+        expect(read!.digest, 'original');
+        expect(await target.exists(), isTrue);
+        expect(await bak.exists(), isFalse);
+        expect(await File('${diskPath(key)}.tmp').exists(), isFalse);
+      },
+    );
+
     test('read of missing key returns null', () async {
       final store = FileCacheStore(resolveRoot: resolveRoot);
       final key = makeKey('grades');

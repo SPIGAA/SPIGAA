@@ -871,6 +871,44 @@ void main() {
     expect(recovered.value.description, isNotEmpty);
   });
 
+  test(
+    'a retry invalidated while its grade is staged does not replace the cache',
+    () async {
+      final source = TwoSectionGradeSource(
+        failingSubjects: {TwoSectionGradeSource.sectionB},
+        maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 1},
+        failure: const ClassicFormatException('boom'),
+      );
+      final store = FakeCacheStore();
+      final state = await _loggedInState(source, cacheStore: store);
+
+      await state.classicContent.ensureCourses();
+      await state.ensureGradesLoaded();
+      final writesAfterLoad = store.writeCount;
+
+      // B's retry has fetched its grade and is about to persist it. Invalidate
+      // the grade operation (a newer link/request) before the write commits,
+      // while the sync generation stays the same: only the retry's own
+      // validity predicate can reject this stale write.
+      store.beforeWrite = () {
+        store.beforeWrite = null;
+        unawaited(state.markClassicLinked(photoUrl: null, reloadGrades: false));
+        return Future<void>.value();
+      };
+
+      await state.retryGradeSubject(TwoSectionGradeSource.sectionB);
+      await pumpEventQueue();
+
+      expect(store.writeCount, writesAfterLoad);
+      expect(
+        store.entries.keys.where(
+          (key) => key.scopeId == TwoSectionGradeSource.sectionB,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   group('incomplete retry counter', () {
     test(
       'an incomplete retry increments the counter of that subject',

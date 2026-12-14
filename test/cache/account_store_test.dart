@@ -1,5 +1,6 @@
 // Tests for the canonical account identity and its persisted record (plan §4).
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -316,6 +317,51 @@ void main() {
         ) as Map<String, Object?>;
         expect(durable['accountKey'], accountA.accountKey);
         expect(durable['access'], 'token-a');
+      },
+    );
+
+    test(
+      'a failed save cannot resurrect a record cleared while it was in flight',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final platform = InspectablePreferencesStore(
+          SharedPreferencesStorePlatform.instance,
+        );
+        SharedPreferencesStorePlatform.instance = platform;
+        final store = AccountStore(random: Random(6));
+
+        final accountA = await store.bind(
+          username: 'account-a',
+          accessToken: 'token-a',
+          refreshToken: 'refresh-a',
+          expiresAt: DateTime.utc(2026, 10, 2, 12),
+        );
+        final replacement = accountA.copyWith(accessToken: 'token-b');
+
+        // Hold the replacement write at the platform boundary so a clear can
+        // run while save() still holds the previous canonical value.
+        final gate = Completer<void>();
+        final started = Completer<void>();
+        platform
+          ..blockNextStringWrite = gate
+          ..stringWriteStarted = started
+          ..failBlockedStringWrite = true;
+        final save = store.save(replacement);
+        await started.future;
+
+        // A logout clears the record while the save is in flight.
+        final clear = store.clear();
+        await pumpEventQueue();
+        gate.complete();
+
+        await expectLater(save, throwsA(isA<StateError>()));
+        await clear;
+
+        // The failed save's rollback must not restore the record that the
+        // clear already deleted.
+        expect(await store.read(), isNull);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(AccountStore.stateKey), isNull);
       },
     );
 

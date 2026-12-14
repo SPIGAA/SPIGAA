@@ -1901,6 +1901,7 @@ class AppState extends ChangeNotifier {
           spec: ResourceCatalog.grades,
           value: grade,
           scope: courseSectionId,
+          isCurrent: () => _isCurrentGradesOp(request, epoch),
         );
 
         notifyListeners();
@@ -2145,11 +2146,11 @@ class AppState extends ChangeNotifier {
 
   /// Deletes the cache directory of [accountKey].
   ///
-  /// Returns true when the directory is gone. A failure keeps the obligation
-  /// alive: the key is remembered as pending, the cache of that account stays
-  /// unreachable, and the deletion is retried at the next login, restore or
-  /// logout. The records are never handed to a different owner in the
-  /// meantime.
+  /// Returns true when the directory is gone and the durable obligation has
+  /// been retired. A failure keeps the obligation alive: the key is remembered
+  /// as pending, the cache of that account stays unreachable, and the deletion
+  /// is retried at the next login, restore or logout. The records are never
+  /// handed to a different owner in the meantime.
   Future<bool> _purgeAccountCache(String accountKey) async {
     try {
       await _cacheStore.purgeAccount(accountKey);
@@ -2163,8 +2164,7 @@ class AppState extends ChangeNotifier {
       }
       return false;
     }
-    await _clearPurgePending(accountKey);
-    return true;
+    return _clearPurgePending(accountKey);
   }
 
   /// Records that [accountKey]'s directory still has to be deleted.
@@ -2180,13 +2180,20 @@ class AppState extends ChangeNotifier {
   }
 
   /// Forgets the pending deletion of [accountKey].
-  Future<void> _clearPurgePending(String accountKey) async {
-    _pendingPurges.remove(accountKey);
+  ///
+  /// The in-memory quarantine is retired only after the durable marker is
+  /// gone. If the clear fails, keeping the key pending prevents this session
+  /// from writing new cache under the same account key: a stale marker would
+  /// otherwise delete that successor data at the next restart.
+  Future<bool> _clearPurgePending(String accountKey) async {
     try {
       await _accountStore.clearPurgePending(accountKey);
     } catch (e) {
       appLog('account: could not clear the pending purge (${e.runtimeType})');
+      return false;
     }
+    _pendingPurges.remove(accountKey);
+    return true;
   }
 
   /// Retries the deletions that could not complete earlier.
@@ -2246,71 +2253,76 @@ class AppState extends ChangeNotifier {
       appLog('logout: transport poisoned; session data discarded');
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    // 6. Purge first, then drop the binding: cached data must never outlive
-    //    the record that owns it (plan §4.2). This happens only after the
-    //    fence is established.
-    final account = _account;
-    await syncCoordinator.reset();
-    if (account != null) {
-      // Do not remove the durable owner record until either the cache is gone
-      // or its pending deletion is durably recorded. If recording fails,
-      // logout aborts with the old binding intact so restart cannot expose
-      // these records under a later account.
-      await _purgeAccountCache(account.accountKey);
-    }
-    _account = null;
     try {
-      await _accountStore.clear();
-    } catch (e) {
-      appLog('logout: account record clear failed (${e.runtimeType})');
-    }
-    _account = null;
-    // Sync operations from the signed-out account have drained before purge.
-    // Reset startup hydration flags.
-    _startupHydrated = false;
-    _startupEnrollmentsKnown = false;
-    _startupScheduleKnown = false;
-    await prefs.remove(_kToken);
-    await prefs.remove(_kClassicLinked);
-    await prefs.remove(_kClassicPhoto);
-    try {
-      await _classicCredentials.clear();
-    } catch (e) {
-      appLog('logout: could not clear portal credentials (${e.runtimeType})');
-    }
-    appLog('logout: session ended');
-    _session = null;
-    _api = null;
-    userProfile = null;
-    enrollments = const [];
-    schedule = const [];
-    grades = const [];
-    _gradeSubjects.clear();
-    _needsRelinkSeen = false;
-    classicLinked = false;
-    classicPhotoUrl = null;
-    // The poisoned transport was already detached by the fence; a healthy
-    // one is detached here, after the cache was purged.
-    if (fence == ClassicFenceOutcome.clean) {
-      try {
-        await classicData.clearSession();
-      } catch (e) {
-        appLog(
-          'logout: could not clear the classic session (${e.runtimeType})',
-        );
+      final prefs = await SharedPreferences.getInstance();
+      // 6. Purge first, then drop the binding: cached data must never outlive
+      //    the record that owns it (plan §4.2). This happens only after the
+      //    fence is established.
+      final account = _account;
+      await syncCoordinator.reset();
+      if (account != null) {
+        // Do not remove the durable owner record until either the cache is
+        // gone or its pending deletion is durably recorded. If recording
+        // fails, logout aborts with the old binding intact so restart cannot
+        // expose these records under a later account.
+        await _purgeAccountCache(account.accountKey);
       }
+      _account = null;
+      try {
+        await _accountStore.clear();
+      } catch (e) {
+        appLog('logout: account record clear failed (${e.runtimeType})');
+      }
+      _account = null;
+      // Sync operations from the signed-out account have drained before purge.
+      // Reset startup hydration flags.
+      _startupHydrated = false;
+      _startupEnrollmentsKnown = false;
+      _startupScheduleKnown = false;
+      await prefs.remove(_kToken);
+      await prefs.remove(_kClassicLinked);
+      await prefs.remove(_kClassicPhoto);
+      try {
+        await _classicCredentials.clear();
+      } catch (e) {
+        appLog('logout: could not clear portal credentials (${e.runtimeType})');
+      }
+      appLog('logout: session ended');
+      _session = null;
+      _api = null;
+      userProfile = null;
+      enrollments = const [];
+      schedule = const [];
+      grades = const [];
+      _gradeSubjects.clear();
+      _needsRelinkSeen = false;
+      classicLinked = false;
+      classicPhotoUrl = null;
+      // The poisoned transport was already detached by the fence; a healthy
+      // one is detached here, after the cache was purged.
+      if (fence == ClassicFenceOutcome.clean) {
+        try {
+          await classicData.clearSession();
+        } catch (e) {
+          appLog(
+            'logout: could not clear the classic session (${e.runtimeType})',
+          );
+        }
+      }
+      homeTabIndex = 0;
+      // 7. Publish the logged-out state.
+      status = AppStatus.loggedOut;
+      detail = '';
+      failure = null;
+      notifyListeners();
+      unawaited(clearTodayWidget());
+      unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    } finally {
+      // A failed logout leaves the account bound. The queue must accept
+      // operations again for that still-authenticated session; a poisoned
+      // transport stays fenced until a fresh attach replaces it.
+      _classicQueue.resume();
     }
-    // The next session starts from a clean queue.
-    _classicQueue.resume();
-    homeTabIndex = 0;
-    // 7. Publish the logged-out state.
-    status = AppStatus.loggedOut;
-    detail = '';
-    failure = null;
-    notifyListeners();
-    unawaited(clearTodayWidget());
-    unawaited(synchronizeTodayWidgetBackgroundRefresh());
   }
 
   @override
