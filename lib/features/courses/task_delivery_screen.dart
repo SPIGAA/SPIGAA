@@ -40,7 +40,7 @@ class _SelectedTaskFile {
 enum _AttachmentSource { photo, file }
 
 class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
-  static const _mediaChannel = MethodChannel('student_portal/task_media');
+  static const _mediaChannel = MethodChannel('spigaa/task_media');
   static const _maxFileSizeBytes = 10 * 1024 * 1024;
 
   _SelectedTaskFile? _file;

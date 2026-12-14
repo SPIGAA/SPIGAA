@@ -31,7 +31,7 @@ class StudentPortalApp extends StatefulWidget {
 class _StudentPortalAppState extends State<StudentPortalApp>
     with WidgetsBindingObserver {
   static const _widgetNavigationChannel = MethodChannel(
-    'student_portal/widget_navigation',
+    'spigaa/widget_navigation',
   );
 
   late final AppState _state;
