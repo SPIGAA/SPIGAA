@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../core/contracts/classic_status.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_error_text.dart';
-import '../classic/classic_data_controller.dart';
 import '../home/home_shell.dart';
 import 'class_detail_screen.dart';
 import 'course_card.dart';

@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all/webview_all.dart';
 
+import '../../core/contracts/classic_status.dart';
 import '../../data/logging.dart';
 import '../../state/app_state.dart';
-import 'classic_data_controller.dart';
 
 /// Keeps the off-screen SIGAA session WebView alive while the site is
 /// linked. It feeds grades, Courses/news, and the Home news card.

@@ -14,9 +14,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_all/webview_all.dart';
 
 import 'package:student_portal/app/navigation.dart';
+import 'package:student_portal/core/contracts/classic_status.dart';
 import 'package:student_portal/data/classic/classic.dart';
 import 'package:student_portal/features/attendance/attendance_screen.dart';
-import 'package:student_portal/features/classic/classic_data_controller.dart';
 import 'package:student_portal/features/courses/courses_screen.dart';
 import 'package:student_portal/features/home/home_shell.dart';
 import 'package:student_portal/state/app_state.dart';

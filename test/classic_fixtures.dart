@@ -4,7 +4,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:student_portal/data/classic/classic.dart';
+import 'package:student_portal/core/contracts/classic_source.dart';
+import 'package:student_portal/data/classic/classic_api.dart';
+import 'package:student_portal/core/contracts/classic_exceptions.dart';
 
 /// Reads a fixture from `test/fixtures/classic/`.
 String fixture(String name) =>

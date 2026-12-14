@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:student_portal/core/contracts/classic_source.dart';
+import 'package:student_portal/core/contracts/classic_status.dart';
 import 'package:student_portal/data/auth_service.dart';
 import 'package:student_portal/data/classic/classic.dart';
 import 'package:student_portal/data/session.dart';

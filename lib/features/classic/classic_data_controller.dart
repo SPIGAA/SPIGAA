@@ -14,25 +14,11 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all/webview_all.dart';
 
+import '../../core/contracts/classic_source.dart';
+import '../../core/contracts/classic_status.dart';
 import '../../data/classic/classic.dart';
 import '../../data/logging.dart';
 import 'classic_login_js.dart';
-import 'classic_session_recovery.dart';
-
-/// Lifecycle of the SIGAA session WebView.
-enum ClassicDataStatus {
-  /// Not attached (unlinked or host not built yet).
-  idle,
-
-  /// Portal is loading / Radware JS running.
-  warming,
-
-  /// Portal reached → fetches allowed.
-  ready,
-
-  /// Session dead or login wall → run the link flow again.
-  needsRelink,
-}
 
 class ClassicDataController extends ChangeNotifier
     implements ClassicHtmlSource {

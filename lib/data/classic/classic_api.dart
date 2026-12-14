@@ -10,12 +10,13 @@ import 'dart:typed_data';
 
 import 'package:html/dom.dart';
 
+import '../../core/contracts/classic_source.dart';
+import '../../core/contracts/classic_exceptions.dart';
+import '../../core/contracts/grade_recovery.dart';
 import '../../core/models/classic.dart';
 import '../../core/models/grades.dart';
 import '../../core/models/quiz.dart';
 import '../logging.dart';
-import 'classic_errors.dart';
-import 'classic_grade_recovery.dart';
 import 'course_parser.dart';
 import 'html_text.dart';
 import 'jsf.dart';
@@ -38,39 +39,6 @@ typedef _GradeTarget = ({
   String periodText,
   JsfForm form,
 });
-
-/// Where SIGAA pages come from: same-origin GETs, JSF POSTs, and
-/// byte-streaming reads for existing files.
-abstract interface class ClassicHtmlSource {
-  Future<String> get(String path);
-
-  /// Same-origin GET whose response is an existing file rather than HTML.
-  Future<Uint8List> getBytes(Uri url);
-
-  Future<String> post(Uri action, Map<String, String> fields);
-
-  /// Like [post], but preserves repeated field names (SIGAA's checkbox groups
-  /// post one entry per selected value).
-  Future<String> postFields(Uri action, List<MapEntry<String, String>> fields);
-
-  /// Replays [action] as a POST and returns the response body as bytes
-  /// (SIGAA streams attachments straight from the JSF command).
-  Future<Uint8List> postBytes(Uri action, Map<String, String> fields);
-
-  /// Sends a user-confirmed task attachment as a multipart form submission.
-  Future<String> postMultipart(
-    Uri action,
-    Map<String, String> fields, {
-    required String fileField,
-    required String fileName,
-    required Uint8List fileBytes,
-  });
-
-  /// Invalidates any cached response for [path], forcing a fresh fetch on the
-  /// next [get] call. Implementations that don't cache may leave this as a
-  /// no-op.
-  void invalidateCache(String path);
-}
 
 /// Fetches SIGAA pages through [source] and parses them into models.
 class ClassicApi {

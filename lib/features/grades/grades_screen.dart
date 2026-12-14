@@ -4,10 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../app/navigation.dart';
+import '../../core/contracts/classic_status.dart';
 import '../../core/models/grade_subjects.dart';
 import '../../core/models/grades.dart';
-import '../../features/classic/classic_data_controller.dart'
-    show ClassicDataStatus;
 import '../../features/classic/classic_error_text.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';

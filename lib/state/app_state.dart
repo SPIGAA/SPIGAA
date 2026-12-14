@@ -7,10 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/navigation.dart';
 import '../app/theme.dart';
+import '../core/contracts/classic_source.dart';
+import '../core/contracts/classic_status.dart';
+import '../core/contracts/grade_recovery.dart';
 import '../core/models/grade_subjects.dart';
 import '../models.dart';
 import '../data/classic/classic.dart';
-import '../data/classic/classic_grade_recovery.dart';
 import '../data/services.dart';
 import '../features/classic/classic_content_controller.dart';
 import '../features/classic/classic_data_controller.dart';

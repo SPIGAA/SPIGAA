@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../core/contracts/classic_status.dart';
 import '../../core/models/classic.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
@@ -10,7 +11,6 @@ import '../../widgets/empty_state_card.dart';
 import '../../widgets/load_progress_snack_bar.dart';
 import '../../widgets/responsive_content.dart';
 import '../classic/classic_content_controller.dart';
-import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../courses/class_detail_screen.dart';
 import '../home/home_shell.dart';

@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
+import '../../core/contracts/classic_status.dart';
 import '../../core/models/classic.dart';
 import '../../data/classic/classic.dart';
 import '../../state/app_state.dart';
-import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import '../classic/classic_link_screen.dart';
 

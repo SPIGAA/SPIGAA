@@ -2,6 +2,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:student_portal/core/contracts/classic_status.dart';
 import 'package:student_portal/features/classic/classic_session_recovery.dart';
 import 'package:student_portal/state/classic_credentials.dart';
 

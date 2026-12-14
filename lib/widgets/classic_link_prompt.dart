@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app/l10n.dart';
+import '../core/contracts/classic_status.dart';
 import '../features/classic/classic_link_screen.dart';
-import '../features/classic/classic_session_recovery.dart';
 import '../state/app_state.dart';
 import 'empty_state_card.dart';
 

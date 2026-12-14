@@ -18,8 +18,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../core/contracts/classic_exceptions.dart';
+import '../../core/contracts/classic_source.dart';
 import '../../core/models/classic.dart';
-import '../../data/classic/classic.dart';
+import '../../data/classic/classic_api.dart';
 
 /// Builds the API used by the controller. Tests inject this to observe or
 /// gate individual calls without touching the real transport.
