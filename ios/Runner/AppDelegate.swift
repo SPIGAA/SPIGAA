@@ -4,7 +4,7 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  private let widgetAppGroupPrefix = "group.app.spigaa"
+  private let widgetAppGroupPrefix = "group.spigaa.spigaa"
 
   override func application(
     _ application: UIApplication,
