@@ -762,8 +762,10 @@ class SyncCoordinator extends ChangeNotifier {
     required ResourceSpec<T> spec,
     required T value,
     String? scope,
+    bool Function()? isCurrent,
   }) async {
     await _waitForResetBarrier();
+    if (isCurrent != null && !isCurrent()) return null;
     if (_repository.accountKey == null) return null;
     final generation = _generation;
     return _recordInGeneration<T>(
@@ -771,6 +773,7 @@ class SyncCoordinator extends ChangeNotifier {
         value: value,
         scope: scope,
         generation: generation,
+        isCurrent: isCurrent,
       write: Completer<void>(),
       );
   }
@@ -780,6 +783,7 @@ class SyncCoordinator extends ChangeNotifier {
     required T value,
     String? scope,
     required int generation,
+    bool Function()? isCurrent,
     required Completer<void> write,
   }) async {
     final key = _makeKey(spec.id, scope);
@@ -796,7 +800,8 @@ class SyncCoordinator extends ChangeNotifier {
         spec: spec,
         value: value,
         scope: scope,
-        mayWrite: () => generation == _generation,
+        mayWrite: () =>
+            generation == _generation && (isCurrent?.call() ?? true),
         onWriteStarted: () {
           if (!write.isCompleted) _activeWrites.add(write.future);
         },
@@ -806,7 +811,9 @@ class SyncCoordinator extends ChangeNotifier {
         },
       );
 
-      if (generation != _generation) return null;
+      if (generation != _generation || !(isCurrent?.call() ?? true)) {
+        return null;
+      }
 
       if (writeResult != null) {
         final record = writeResult.record;

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:student_portal/data/auth_service.dart';
 import 'package:student_portal/data/cache/account_store.dart';
@@ -15,6 +17,7 @@ import 'package:student_portal/data/session.dart';
 import 'package:student_portal/state/app_state.dart';
 
 import 'fake_cache_store.dart';
+import 'inspectable_preferences_store.dart';
 
 const _studentId = 700001;
 const _username = 'aluno-123';
@@ -28,39 +31,76 @@ class _StubAuth extends AuthService {
   );
 }
 
+class _UsernameTokenAuth extends AuthService {
+  @override
+  Future<Session> login(String username, String password) async => Session(
+    accessToken: 'token-$username',
+    refreshToken: 'refresh-$username',
+    expiresAt: DateTime.now().add(const Duration(hours: 1)),
+  );
+}
+
+class _ToggleFailingAccountStore extends AccountStore {
+  bool failWrites = false;
+
+  @override
+  Future<void> save(CachedAccount account) {
+    if (failWrites) {
+      return Future<void>.error(StateError('injected save failure'));
+    }
+    return super.save(account);
+  }
+}
+
+class _ToggleUnreadablePendingStore extends AccountStore {
+  bool failRead = false;
+
+  @override
+  Future<List<String>> pendingPurges() {
+    if (failRead) {
+      return Future<List<String>>.error(
+        StateError('injected pending-purge read failure'),
+      );
+    }
+    return super.pendingPurges();
+  }
+}
+
 /// Serves the profile, enrollments and schedule the app loads on sign-in.
-http.Client _apiClient({int studentId = _studentId}) =>
-    MockClient((request) async {
-      if (request.url.path == '/user') {
-        return http.Response(
-          jsonEncode({
-            'usuario': _username,
-            'nome': 'Teste',
-            'sobrenome': 'Aluno',
-            'email': 'aluno@example.invalid',
-          }),
-          200,
-        );
-      }
-      if (request.url.path == '/v1/matriculas') {
-        return http.Response(
-          jsonEncode([
-            {
-              'matricula': 1001,
-              'idDiscente': studentId,
-              'curso': 'Sample course',
-              'ano': 2026,
-              'periodo': 1,
-            },
-          ]),
-          200,
-        );
-      }
-      if (request.url.path == '/v1/horarios/$studentId') {
-        return http.Response('[]', 200);
-      }
-      return http.Response('Not found', 404);
-    });
+http.Client _apiClient({
+  int studentId = _studentId,
+  String username = _username,
+}) => MockClient((request) async {
+  if (request.url.path == '/user') {
+    return http.Response(
+      jsonEncode({
+        'usuario': username,
+        'nome': 'Teste',
+        'sobrenome': 'Aluno',
+        'email': 'aluno@example.invalid',
+      }),
+      200,
+    );
+  }
+  if (request.url.path == '/v1/matriculas') {
+    return http.Response(
+      jsonEncode([
+        {
+          'matricula': 1001,
+          'idDiscente': studentId,
+          'curso': 'Sample course',
+          'ano': 2026,
+          'periodo': 1,
+        },
+      ]),
+      200,
+    );
+  }
+  if (request.url.path == '/v1/horarios/$studentId') {
+    return http.Response('[]', 200);
+  }
+  return http.Response('Not found', 404);
+});
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -158,6 +198,138 @@ void main() {
     expect(other.accountKey, isNot(firstKey));
     expect(cache.entries.keys.where((k) => k.accountKey == firstKey), isEmpty);
   });
+
+  test('failed replacement canonical write does not persist B through A or legacy fallback', () async {
+    SharedPreferences.setMockInitialValues({});
+    final cache = FakeCacheStore();
+    final accountStore = _ToggleFailingAccountStore();
+    final state = AppState(
+      auth: _UsernameTokenAuth(),
+      client: _apiClient(),
+      cacheStore: cache,
+      accountStore: accountStore,
+    );
+    addTearDown(state.dispose);
+
+    await state.login('account-a', 'secret');
+    final accountAKey = state.accountKey!;
+    final prefs = await SharedPreferences.getInstance();
+    const legacyA = 'legacy-a|refresh-a|2000000000000';
+    await prefs.setString('session_json', legacyA);
+    accountStore.failWrites = true;
+
+    await state.login('account-b', 'secret');
+
+    expect(state.status, AppStatus.error);
+    expect(state.accountKey, isNull);
+    final raw = prefs.getString(AccountStore.stateKey)!;
+    final canonical = jsonDecode(raw) as Map<String, Object?>;
+    expect(canonical['accountKey'], accountAKey);
+    expect(canonical['access'], 'token-account-a');
+    expect(prefs.getString('session_json'), legacyA);
+
+    // A fresh process restores only the prior canonical identity and never
+    // combines account B's token with account A's cache binding.
+    final restored = AppState(
+      auth: _UsernameTokenAuth(),
+      client: _apiClient(),
+      cacheStore: cache,
+    );
+    addTearDown(restored.dispose);
+    await restored.restore();
+
+    expect(restored.accountKey, accountAKey);
+    final afterRestore = jsonDecode(
+      prefs.getString(AccountStore.stateKey)!,
+    ) as Map<String, Object?>;
+    expect(afterRestore['accountKey'], accountAKey);
+    expect(afterRestore['access'], 'token-account-a');
+    expect(prefs.getString('session_json'), isNull);
+  });
+
+  test(
+    'failed purge-list read leaves account B unbound and unpersisted',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final accountStore = _ToggleUnreadablePendingStore();
+      final state = AppState(
+        auth: _UsernameTokenAuth(),
+        client: _apiClient(),
+        cacheStore: FakeCacheStore(),
+        accountStore: accountStore,
+      );
+      addTearDown(state.dispose);
+
+      await state.login('account-a', 'secret');
+      final accountAKey = state.accountKey!;
+      accountStore.failRead = true;
+
+      await state.login('account-b', 'secret');
+
+      expect(state.status, AppStatus.error);
+      expect(state.accountKey, isNull);
+      final prefs = await SharedPreferences.getInstance();
+      final canonical = jsonDecode(
+        prefs.getString(AccountStore.stateKey)!,
+      ) as Map<String, Object?>;
+      expect(canonical['accountKey'], accountAKey);
+      expect(canonical['access'], 'token-account-a');
+      expect(prefs.getString('session_json'), isNull);
+    },
+  );
+
+  test(
+    'an unreadable canonical record with a failed legacy bind is not persisted',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = InspectablePreferencesStore(
+        SharedPreferencesStorePlatform.instance,
+      );
+      SharedPreferencesStorePlatform.instance = platform;
+      final cache = FakeCacheStore();
+
+      // Establish canonical account A.
+      final first = AppState(
+        auth: _UsernameTokenAuth(),
+        client: _apiClient(),
+        cacheStore: cache,
+      );
+      addTearDown(first.dispose);
+      await first.login('account-a', 'secret');
+      final accountAKey = first.accountKey!;
+
+      final prefs = await SharedPreferences.getInstance();
+      final canonicalA = prefs.getString(AccountStore.stateKey)!;
+      const legacyB = 'legacy-b-access|legacy-b-refresh|2000000000000';
+      await prefs.setString('session_json', legacyB);
+
+      // A fresh process: A's canonical read fails once, so restoration falls
+      // back to the legacy record that belongs to B. Binding B then fails.
+      platform.writtenKeys.clear();
+      final restored = AppState(
+        auth: _UsernameTokenAuth(),
+        client: _apiClient(username: 'account-b'),
+        cacheStore: cache,
+        accountStore: _UnreadableCanonicalAccountStore(),
+      );
+      addTearDown(restored.dispose);
+      await restored.restore();
+
+      // No restored/bound B session is reported.
+      expect(restored.status, AppStatus.restoreError);
+      expect(restored.accountKey, isNull);
+
+      // B was never written through the legacy key.
+      expect(platform.writtenKeys, isNot(contains('flutter.session_json')));
+      expect(prefs.getString('session_json'), legacyB);
+
+      // A's canonical record remains exactly as it was.
+      expect(prefs.getString(AccountStore.stateKey), canonicalA);
+      final canonical = jsonDecode(canonicalA) as Map<String, Object?>;
+      expect(canonical['accountKey'], accountAKey);
+      expect(canonical['access'], 'token-account-a');
+    },
+  );
 
   test(
     'a student id mismatch purges the cache and rewrites the witness',
@@ -328,5 +500,31 @@ class _FailingAccountStore extends AccountStore {
     int? studentId,
   }) async {
     throw StateError('binding failed');
+  }
+}
+
+/// Fails the first canonical read (simulating an unreadable record) and every
+/// subsequent binding, while later reads delegate to the real store.
+class _UnreadableCanonicalAccountStore extends AccountStore {
+  bool _failFirstRead = true;
+
+  @override
+  Future<CachedAccount?> read() async {
+    if (_failFirstRead) {
+      _failFirstRead = false;
+      throw StateError('injected canonical read failure');
+    }
+    return super.read();
+  }
+
+  @override
+  Future<CachedAccount> bind({
+    required String username,
+    required String accessToken,
+    required String refreshToken,
+    required DateTime expiresAt,
+    int? studentId,
+  }) async {
+    throw StateError('injected binding failure');
   }
 }

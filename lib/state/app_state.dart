@@ -907,9 +907,13 @@ class AppState extends ChangeNotifier {
     // The canonical record owns the session; the legacy `session_json` is
     // only a migration source (plan §4.1).
     CachedAccount? account;
+    var canonicalIdentityUnresolved = false;
     try {
       account = await _accountStore.read();
     } catch (e) {
+      // The record may still exist and belong to another account; only a
+      // successful read proves there is no canonical identity to protect.
+      canonicalIdentityUnresolved = true;
       appLog('restore: account record unreadable (${e.runtimeType})');
     }
 
@@ -994,7 +998,7 @@ class AppState extends ChangeNotifier {
     }
 
     try {
-      await _loadAll();
+      await _loadAll(canonicalIdentityUnresolved: canonicalIdentityUnresolved);
       appLog('restore: session revalidated');
     } on AuthException catch (e) {
       if (e.kind == AuthFailure.sessionExpired) {
@@ -1093,7 +1097,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       _session = await _auth.login(username, password);
-      await _bindAccount(username);
+      if (!await _bindAccount(username)) {
+        // Do not let this session fall through to the legacy token record or
+        // update a previous account's canonical record after a failed bind.
+        _account = null;
+        _session = null;
+        _api = null;
+        _fail(AuthFailure.unknown, 'Could not persist the account binding');
+        return;
+      }
       await _persist();
       await _saveClassicCredentials(username, password);
       _api = ApiClient(auth: _auth, session: _session!, client: _client);
@@ -1142,7 +1154,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<bool> _loadAll() async {
+  Future<bool> _loadAll({bool canonicalIdentityUnresolved = false}) async {
     final api = _api!;
     appLog('_loadAll start: cache binding present=${accountKey != null}');
     // A legacy session may have no canonical account binding yet: the sync
@@ -1189,7 +1201,14 @@ class AppState extends ChangeNotifier {
     enrollments = loadedEnrollments;
     final id = studentId;
     if (id != null) {
-      await _ensureAccountBinding(id);
+      final bound = await _ensureAccountBinding(id);
+      if (!bound && canonicalIdentityUnresolved) {
+        // The canonical record could not be read before the legacy session
+        // was used. It may still exist and belong to a different account, so
+        // this session has no trustworthy owner: stop before any credential
+        // is persisted, and let the caller surface a restore failure.
+        throw StateError('Canonical account identity could not be resolved');
+      }
       appLog('_loadAll: before schedule sync');
       List<ScheduleDay> loadedSchedule;
       if (syncCoordinator.accountKey != null) {
@@ -1210,7 +1229,14 @@ class AppState extends ChangeNotifier {
       }
       schedule = loadedSchedule;
       _session = api.session;
-      await _persist();
+      if (bound) {
+        await _persist();
+      } else {
+        // A safe legacy-only migration (no canonical identity existed) may
+        // continue unbound, but this session must not be written to the
+        // legacy record until a binding succeeds.
+        appLog('_loadAll: account unbound; session not persisted');
+      }
     }
     status = AppStatus.ready;
     notifyListeners();
@@ -1708,10 +1734,12 @@ class AppState extends ChangeNotifier {
           final id = entry.key;
           final grade = entry.value;
           try {
+            if (!_isCurrentGradesOp(request, epoch)) break;
             await syncCoordinator.record(
               spec: ResourceCatalog.grades,
               value: grade,
               scope: id,
+              isCurrent: () => _isCurrentGradesOp(request, epoch),
             );
           } catch (_) {
             // Cache failure must never fail the grade load.
@@ -1958,8 +1986,11 @@ class AppState extends ChangeNotifier {
   /// verification witness. A previous account's directory is purged before the
   /// new binding is written, so no data can outlive its owner.
   ///
-  /// Never throws: a binding failure must not fail the login itself.
-  Future<void> _bindAccount(String username) async {
+  /// Never throws; returns whether the canonical binding is now usable. A
+  /// `false` result means the caller must fail closed: the session has no
+  /// trustworthy identity, so it must not be persisted through the legacy
+  /// record or attributed to a previous account's canonical record.
+  Future<bool> _bindAccount(String username) async {
     // The login name and the student id are personal data and are never
     // logged (plan §10.1).
     appLog(
@@ -1967,7 +1998,7 @@ class AppState extends ChangeNotifier {
       'bound=${_account != null}',
     );
     final session = _session;
-    if (session == null) return;
+    if (session == null) return false;
     try {
       if (!await _loadPendingPurges()) {
         throw StateError('Pending cache purge list is unavailable');
@@ -2029,11 +2060,13 @@ class AppState extends ChangeNotifier {
       } catch (e) {
         appLog('account: legacy record removal failed (${e.runtimeType})');
       }
+      return true;
     } catch (e) {
       appLog('account: bind failed (${e.runtimeType})');
-      // A binding failure must not fail authentication. In particular, a
-      // failed cache purge leaves [_account] null, so this session continues
-      // without access to either account's cache.
+      // A failed transition must stay unbound. Neither the previous account
+      // identity nor the legacy token fallback may receive these credentials.
+      _account = null;
+      return false;
     }
   }
 
@@ -2042,7 +2075,10 @@ class AppState extends ChangeNotifier {
   /// With no binding yet, the provider profile's login name creates one (it is
   /// the same matrícula the user typed). With a binding, the student id is
   /// checked against the stored witness.
-  Future<void> _ensureAccountBinding(int studentId) async {
+  ///
+  /// Returns whether a usable canonical binding exists afterwards. A `false`
+  /// result means the caller must not persist the session.
+  Future<bool> _ensureAccountBinding(int studentId) async {
     // The student id is personal data and is never logged (plan §10.1).
     appLog(
       '_ensureAccountBinding: bound=${_account != null}, '
@@ -2050,12 +2086,11 @@ class AppState extends ChangeNotifier {
     );
     if (_account == null) {
       final username = userProfile?.username;
-      if (username != null && username.trim().isNotEmpty) {
-        await _bindAccount(username);
-      }
-      return;
+      if (username == null || username.trim().isEmpty) return false;
+      return _bindAccount(username);
     }
     await _verifyAccountBinding(studentId);
+    return true;
   }
 
   /// Confirms that the binding still describes the account the API returns.

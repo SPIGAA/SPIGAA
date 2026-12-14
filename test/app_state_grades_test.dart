@@ -12,6 +12,7 @@ import 'package:student_portal/state/app_state.dart';
 import 'package:student_portal/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
+import 'cache/fake_cache_store.dart';
 
 const _syntheticStudentId = 700001;
 
@@ -85,6 +86,7 @@ void main() {
         client: client,
         classicCredentials: _StubCredentials(),
         classicSourceOverride: source,
+        cacheStore: FakeCacheStore(),
       )..classicLinked = true;
 
       await state.login('student', 'password');

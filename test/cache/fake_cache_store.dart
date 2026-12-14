@@ -49,6 +49,9 @@ class FakeCacheStore implements CacheStore {
   /// holding a read open in concurrency tests.
   Duration? readDelay;
 
+  /// Optional hook for holding a write before its persistence boundary.
+  Future<void> Function()? beforeWrite;
+
   /// Pre-populates the store with an envelope for [key].
   void seed(CacheKey key, CacheEnvelope envelope) {
     entries[key] = envelope;
@@ -73,8 +76,14 @@ class FakeCacheStore implements CacheStore {
   }
 
   @override
-  Future<void> write(CacheKey key, CacheEnvelope envelope) async {
+  Future<void> write(
+    CacheKey key,
+    CacheEnvelope envelope, {
+    bool Function()? mayWrite,
+  }) async {
     log.add('write ${key.toString()}');
+    await beforeWrite?.call();
+    if (mayWrite != null && !mayWrite()) return;
     if (failNextWrite) {
       failNextWrite = false;
       throw StateError('injected write failure');

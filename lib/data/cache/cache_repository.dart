@@ -194,7 +194,11 @@ class CacheRepository {
     onWriteStarted?.call();
     try {
       if (mayWrite != null && !mayWrite()) return null;
-      await _store.write(key, envelope);
+      await _store.write(key, envelope, mayWrite: mayWrite);
+      // A store may spend time in its platform preflight or serialization
+      // queue. Do not publish a successful result if the caller was
+      // invalidated while that work was pending.
+      if (mayWrite != null && !mayWrite()) return null;
     } finally {
       onWriteCompleted?.call();
     }

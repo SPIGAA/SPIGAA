@@ -16,7 +16,11 @@ abstract interface class CacheStore {
   Future<CacheEnvelope?> read(CacheKey key);
 
   /// Writes [envelope] for [key] using the two-phase replace protocol.
-  Future<void> write(CacheKey key, CacheEnvelope envelope);
+  Future<void> write(
+    CacheKey key,
+    CacheEnvelope envelope, {
+    bool Function()? mayWrite,
+  });
 
   /// Deletes the cached document for [key] (and its .bak if present).
   Future<void> delete(CacheKey key);
@@ -202,17 +206,22 @@ class FileCacheStore implements CacheStore {
   }
 
   @override
-  Future<void> write(CacheKey key, CacheEnvelope envelope) async {
+  Future<void> write(
+    CacheKey key,
+    CacheEnvelope envelope, {
+    bool Function()? mayWrite,
+  }) async {
     if (envelope.account != key.accountKey) {
       throw ArgumentError(
         'Envelope account (${envelope.account}) does not match key account (${key.accountKey})',
       );
     }
     await _requireWritable();
+    if (mayWrite != null && !mayWrite()) return;
     final target = await _targetFile(key);
     await _serialize<void>(
       target.path,
-      () => _writeUnlocked(key, target, envelope),
+      () => _writeUnlocked(key, target, envelope, mayWrite: mayWrite),
     );
   }
 
@@ -235,13 +244,22 @@ class FileCacheStore implements CacheStore {
   Future<void> _writeUnlocked(
     CacheKey key,
     File target,
-    CacheEnvelope envelope,
-  ) async {
+    CacheEnvelope envelope, {
+    bool Function()? mayWrite,
+  }) async {
     final tmp = File('${target.path}.tmp');
     final bak = File('${target.path}.bak');
 
+    // The operation may have been invalidated while waiting for the
+    // per-file serialization chain. Check before recreating its directory.
+    if (mayWrite != null && !mayWrite()) return;
+
     // Ensure parent directory exists
     await target.parent.create(recursive: true);
+
+    // Directory creation is asynchronous; logout/relink may invalidate the
+    // operation while it is in progress. Do not persist the envelope then.
+    if (mayWrite != null && !mayWrite()) return;
 
     final jsonString = jsonEncode(envelope.toJson());
     final bytes = utf8.encode(jsonString);

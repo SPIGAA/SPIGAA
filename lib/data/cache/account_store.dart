@@ -309,7 +309,31 @@ class AccountStore {
   Future<void> save(CachedAccount account) async {
     _validateAccountKey(account.accountKey);
     final prefs = await _preferences;
-    await prefs.setString(stateKey, jsonEncode(account.toJson()));
+    final previous = prefs.getString(stateKey);
+    try {
+      final saved = await prefs.setString(
+        stateKey,
+        jsonEncode(account.toJson()),
+      );
+      if (!saved) {
+        throw StateError('Could not persist the canonical account record');
+      }
+    } catch (_) {
+      // SharedPreferences updates its process-local cache before asking the
+      // platform to persist. Restore the previous cached value on failure so
+      // a later read in this process cannot treat the rejected replacement
+      // as canonical. The durable old value remains authoritative as well.
+      try {
+        if (previous == null) {
+          await prefs.remove(stateKey);
+        } else {
+          await prefs.setString(stateKey, previous);
+        }
+      } catch (_) {
+        // The original persistence error is the relevant failure.
+      }
+      rethrow;
+    }
   }
 
   /// Binds [username] to a new record and returns it.

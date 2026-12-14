@@ -5,8 +5,12 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:student_portal/data/cache/account_store.dart';
+
+import 'inspectable_preferences_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -265,6 +269,55 @@ void main() {
       final raw = prefs.getString(AccountStore.stateKey)!;
       expect(raw.contains('aluno-123'), isFalse);
     });
+
+    test(
+      'a rejected canonical write rolls back the in-process record',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        // Install the wrapper before SharedPreferences captures its store.
+        final platform = InspectablePreferencesStore(
+          SharedPreferencesStorePlatform.instance,
+        );
+        SharedPreferencesStorePlatform.instance = platform;
+        final store = AccountStore(random: Random(5));
+
+        final accountA = await store.bind(
+          username: 'account-a',
+          accessToken: 'token-a',
+          refreshToken: 'refresh-a',
+          expiresAt: DateTime.utc(2026, 10, 2, 12),
+        );
+
+        platform.failNextStringWrite = true;
+        await expectLater(
+          store.bind(
+            username: 'account-b',
+            accessToken: 'token-b',
+            refreshToken: 'refresh-b',
+            expiresAt: DateTime.utc(2026, 10, 2, 12),
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        // The real setString() == false branch must restore the preference
+        // cache, so a read in this process still sees A.
+        final prefs = await SharedPreferences.getInstance();
+        final cached = jsonDecode(
+          prefs.getString(AccountStore.stateKey)!,
+        ) as Map<String, Object?>;
+        expect(cached['accountKey'], accountA.accountKey);
+        expect(cached['access'], 'token-a');
+        expect((await store.read())!.accessToken, 'token-a');
+
+        // The durable value was never replaced either.
+        await prefs.reload();
+        final durable = jsonDecode(
+          prefs.getString(AccountStore.stateKey)!,
+        ) as Map<String, Object?>;
+        expect(durable['accountKey'], accountA.accountKey);
+        expect(durable['access'], 'token-a');
+      },
+    );
 
     test('read round-trips every field', () async {
       SharedPreferences.setMockInitialValues({});

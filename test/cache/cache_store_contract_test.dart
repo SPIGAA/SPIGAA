@@ -5,6 +5,7 @@
 // must not be weakened if production code deviates — report the exact
 // deviation instead.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -992,5 +993,37 @@ void main() {
 
       expect(probes, greaterThanOrEqualTo(1));
     });
+
+    test(
+      'invalidated write after backup preflight creates no account dir',
+      () async {
+        final preflight = Completer<void>();
+        final release = Completer<void>();
+        final store = FileCacheStore(
+          resolveRoot: resolveRoot,
+          backupExclusionProbe: (_) async {
+            preflight.complete();
+            await release.future;
+            return true;
+          },
+        );
+        var current = true;
+        final pending = store.write(
+          makeKey(),
+          envelope(),
+          mayWrite: () => current,
+        );
+
+        await preflight.future;
+        current = false;
+        release.complete();
+        await pending;
+
+        expect(
+          await Directory('${tempRoot.path}/test-account-key').exists(),
+          isFalse,
+        );
+      },
+    );
   });
 }

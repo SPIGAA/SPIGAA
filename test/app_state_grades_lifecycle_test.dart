@@ -431,6 +431,35 @@ void main() {
     },
   );
 
+  test(
+    'relink during a grade batch prevents every obsolete scope write',
+    () async {
+      final source = TwoSectionGradeSource();
+      final cache = FakeCacheStore();
+      final state = await _loggedInState(source, cacheStore: cache);
+      final writesBeforeBatch = cache.writeCount;
+      final firstWriteEntered = Completer<void>();
+      final releaseFirstWrite = Completer<void>();
+      cache.beforeWrite = () {
+        if (firstWriteEntered.isCompleted) return Future<void>.value();
+        firstWriteEntered.complete();
+        return releaseFirstWrite.future;
+      };
+
+      final batch = state.ensureGradesLoaded();
+      await firstWriteEntered.future;
+      await state.markClassicLinked(reloadGrades: false);
+      releaseFirstWrite.complete();
+      await batch;
+
+      expect(
+        cache.entries.keys.where((key) => key.resource == 'grades'),
+        isEmpty,
+      );
+      expect(cache.writeCount, writesBeforeBatch);
+    },
+  );
+
   // --- New tests for per-subject grade recovery ---
 
   test('gradeSubjects is populated after a successful load', () async {
