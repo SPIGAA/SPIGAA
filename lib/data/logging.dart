@@ -39,9 +39,9 @@ bool get _debugLoggingEnabled {
   return enabled;
 }
 
-void authLog(String message) => _debugLog('student_portal/auth', message);
+void authLog(String message) => _debugLog('spigaa/auth', message);
 
-void appLog(String message) => _debugLog('student_portal/app', message);
+void appLog(String message) => _debugLog('spigaa/app', message);
 
 void _debugLog(String tag, String message) {
   if (!_debugLoggingEnabled) return;

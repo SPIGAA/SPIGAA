@@ -87,7 +87,7 @@ Future<void> pushTodayWidget({
     await pushNextClassWidget(schedule: schedule, loggedIn: message.isEmpty);
   } catch (e) {
     if (kDebugMode) {
-      debugPrint('[student_portal/widget] update failed: ${e.runtimeType}');
+      debugPrint('[spigaas/widget] update failed: ${e.runtimeType}');
     }
   }
 }
@@ -124,7 +124,7 @@ Future<void> pushNextClassWidget({
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
-        '[student_portal/widget] next-class update failed: ${error.runtimeType}',
+        '[spigaa/widget] next-class update failed: ${error.runtimeType}',
       );
     }
   }
@@ -156,7 +156,7 @@ Future<void> markNextClassWidgetOffline() async {
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
-        '[student_portal/widget] offline next-class update failed: '
+        '[spigaa/widget] offline next-class update failed: '
         '${error.runtimeType}',
       );
     }
@@ -185,7 +185,7 @@ Future<void> initializeTodayWidgetBackgroundRefresh() async {
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
-        '[student_portal/widget] background initialization failed: '
+        '[spigaa/widget] background initialization failed: '
         '${error.runtimeType}',
       );
     }
@@ -258,7 +258,7 @@ void todayWidgetCallbackDispatcher() {
     } catch (error) {
       if (kDebugMode) {
         debugPrint(
-          '[student_portal/widget] background refresh failed: '
+          '[spigaa/widget] background refresh failed: '
           '${error.runtimeType}',
         );
       }

@@ -16,7 +16,7 @@ Future<void> initializeTodayWidgetBackgroundRefresh() async {
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
-        '[student_portal/widget] background initialization failed: '
+        '[spigaa/widget] background initialization failed: '
         '${error.runtimeType}',
       );
     }
