@@ -4,8 +4,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/domain/activity_ordering.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/domain/activity_ordering.dart';
+import 'package:spigaa/models.dart';
 
 Activity atv(String title, {DateTime? date, bool completed = false}) =>
     Activity(

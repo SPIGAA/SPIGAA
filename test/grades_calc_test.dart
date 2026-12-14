@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/domain/grades_calc.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/domain/grades_calc.dart';
+import 'package:spigaa/models.dart';
 
 Assessment _av(String abbreviation, num? grade, num? weight) => Assessment(
   abbreviation: abbreviation,

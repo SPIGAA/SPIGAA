@@ -2,8 +2,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/data/classic/classic_errors.dart';
-import 'package:student_portal/data/classic/classic_grade_recovery.dart';
+import 'package:spigaa/data/classic/classic_errors.dart';
+import 'package:spigaa/data/classic/classic_grade_recovery.dart';
 
 void main() {
   group('classifyClassicGradeFailure', () {

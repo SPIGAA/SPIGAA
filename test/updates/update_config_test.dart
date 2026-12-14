@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/core/update_config.dart';
+import 'package:spigaa/core/update_config.dart';
 
 void main() {
   final stable = Uri.parse(UpdateConfig.stableManifestUrl);

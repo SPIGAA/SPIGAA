@@ -7,11 +7,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/activities/activities_card.dart';
-import 'package:student_portal/features/activities/activities_screen.dart';
-import 'package:student_portal/features/overview/overview_screen.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/activities/activities_card.dart';
+import 'package:spigaa/features/activities/activities_screen.dart';
+import 'package:spigaa/features/overview/overview_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';

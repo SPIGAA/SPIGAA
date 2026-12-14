@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/data/updates/installed_app_info.dart';
-import 'package:student_portal/data/updates/update_manifest.dart';
-import 'package:student_portal/data/updates/update_service.dart';
-import 'package:student_portal/state/update_controller.dart';
+import 'package:spigaa/data/updates/installed_app_info.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_service.dart';
+import 'package:spigaa/state/update_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -7,11 +7,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/app/app.dart';
-import 'package:student_portal/features/home/home_shell.dart';
-import 'package:student_portal/features/login/login_screen.dart';
-import 'package:student_portal/features/login/session_restore_screen.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/app/app.dart';
+import 'package:spigaa/features/home/home_shell.dart';
+import 'package:spigaa/features/login/login_screen.dart';
+import 'package:spigaa/features/login/session_restore_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 const _syntheticStudentId = 700001;
 

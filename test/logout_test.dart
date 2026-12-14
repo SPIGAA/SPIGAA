@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/app/l10n.dart';
-import 'package:student_portal/features/login/login_screen.dart';
-import 'package:student_portal/features/profile/logout_button.dart';
-import 'package:student_portal/features/profile/profile_screen.dart';
-import 'package:student_portal/state/classic_credentials.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/features/login/login_screen.dart';
+import 'package:spigaa/features/profile/logout_button.dart';
+import 'package:spigaa/features/profile/profile_screen.dart';
+import 'package:spigaa/state/classic_credentials.dart';
+import 'package:spigaa/state/app_state.dart';
 
 void main() {
   testWidgets('logging out from profile returns to the login screen', (

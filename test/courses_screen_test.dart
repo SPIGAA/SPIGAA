@@ -4,13 +4,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/courses/class_detail_screen.dart';
-import 'package:student_portal/features/courses/class_news_detail_screen.dart';
-import 'package:student_portal/features/courses/course_card.dart';
-import 'package:student_portal/features/courses/courses_screen.dart';
-import 'package:student_portal/models.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/courses/class_detail_screen.dart';
+import 'package:spigaa/features/courses/class_news_detail_screen.dart';
+import 'package:spigaa/features/courses/course_card.dart';
+import 'package:spigaa/features/courses/courses_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';

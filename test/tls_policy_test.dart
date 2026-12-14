@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/data/tls_policy.dart';
+import 'package:spigaa/data/tls_policy.dart';
 
 void main() {
   test('the pinned PEM loads as a trust anchor', () {

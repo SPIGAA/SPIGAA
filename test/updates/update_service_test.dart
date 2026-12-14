@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:student_portal/data/updates/installed_app_info.dart';
-import 'package:student_portal/data/updates/update_manifest.dart';
-import 'package:student_portal/data/updates/update_service.dart';
+import 'package:spigaa/data/updates/installed_app_info.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

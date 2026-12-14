@@ -4,10 +4,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/news/portal_news_card.dart';
-import 'package:student_portal/features/news/news_screen.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/news/portal_news_card.dart';
+import 'package:spigaa/features/news/news_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';

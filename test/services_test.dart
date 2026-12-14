@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:student_portal/core/config.dart';
-import 'package:student_portal/data/services.dart';
+import 'package:spigaa/core/config.dart';
+import 'package:spigaa/data/services.dart';
 
 void main() {
   group('redactLogPath', () {

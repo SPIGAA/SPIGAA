@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/data/updates/update_manifest_builder.dart';
+import 'package:spigaa/data/updates/update_manifest_builder.dart';
 
 void main() {
   late Directory temp;

@@ -4,9 +4,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/app/l10n.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/features/profile/profile_screen.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/features/profile/profile_screen.dart';
 
 import 'localized_app.dart';
 

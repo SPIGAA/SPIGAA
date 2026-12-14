@@ -4,7 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/app/l10n.dart';
+import 'package:spigaa/app/l10n.dart';
 
 /// Pumps [child] inside a localized MaterialApp (pt locale by default).
 Future<void> pumpLocalized(

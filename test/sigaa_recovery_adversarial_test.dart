@@ -10,14 +10,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/core/contracts/classic_source.dart';
-import 'package:student_portal/core/contracts/classic_status.dart';
-import 'package:student_portal/data/auth_service.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/data/session.dart';
-import 'package:student_portal/features/classic/classic_session_recovery.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/state/classic_credentials.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/auth_service.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session.dart';
+import 'package:spigaa/features/classic/classic_session_recovery.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
 

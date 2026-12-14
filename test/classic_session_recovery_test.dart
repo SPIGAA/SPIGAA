@@ -2,9 +2,9 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/core/contracts/classic_status.dart';
-import 'package:student_portal/features/classic/classic_session_recovery.dart';
-import 'package:student_portal/state/classic_credentials.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/features/classic/classic_session_recovery.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 /// Fake credential store for testing.
 class _FakeCredentialsStore implements ClassicCredentialsStore {

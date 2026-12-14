@@ -3,9 +3,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/features/schedule/schedule_screen.dart';
-import 'package:student_portal/models.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/features/schedule/schedule_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'localized_app.dart';
 

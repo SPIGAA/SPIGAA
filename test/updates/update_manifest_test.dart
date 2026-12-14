@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
 
 void main() {
   Map<String, Object?> validManifest() => {

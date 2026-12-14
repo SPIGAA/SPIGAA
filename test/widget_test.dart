@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/app/app.dart';
+import 'package:spigaa/app/app.dart';
 
 void main() {
   testWidgets('boots to the login screen', (WidgetTester tester) async {

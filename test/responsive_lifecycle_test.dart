@@ -13,14 +13,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_all/webview_all.dart';
 
-import 'package:student_portal/app/navigation.dart';
-import 'package:student_portal/core/contracts/classic_status.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/attendance/attendance_screen.dart';
-import 'package:student_portal/features/courses/courses_screen.dart';
-import 'package:student_portal/features/home/home_shell.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/state/classic_credentials.dart';
+import 'package:spigaa/app/navigation.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/attendance/attendance_screen.dart';
+import 'package:spigaa/features/courses/courses_screen.dart';
+import 'package:spigaa/features/home/home_shell.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
