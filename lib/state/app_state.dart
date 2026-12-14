@@ -5,7 +5,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../app/navigation.dart';
 import '../app/theme.dart';
 import '../core/contracts/classic_source.dart';
 import '../core/contracts/classic_status.dart';
@@ -17,10 +16,10 @@ import '../data/services.dart';
 import '../integration/classic/classic_content_controller.dart';
 import '../integration/classic/classic_data_controller.dart';
 import '../integration/classic/classic_session_recovery.dart';
-import '../features/launcher/today_widget.dart';
-import '../features/launcher/today_widget_background.dart';
 import 'classic_credentials.dart';
 import 'update_controller.dart';
+import 'ui/ui_state.dart';
+import 'today_widget_sync.dart';
 
 enum AppStatus {
   restoring,
@@ -44,13 +43,15 @@ class AppState extends ChangeNotifier {
     this.classicRecoveryOverride,
   }) : _client = client ?? http.Client(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
-       updateController = updateController ?? UpdateController() {
+       updateController = updateController ?? UpdateController(),
+       ui = UIState() {
     _auth = auth ?? AuthService(client: _client);
     classicContent =
         classicContentOverride ??
         ClassicContentController(source: classicSource);
     classicData.addListener(classicDataStateChanged);
     this.updateController.addListener(notifyListeners);
+    ui.addListener(notifyListeners);
     _initRecovery();
   }
 
@@ -97,6 +98,9 @@ class AppState extends ChangeNotifier {
   /// Where SIGAA pages are fetched from: the live WebView, or the
   /// override supplied at construction (tests).
   ClassicHtmlSource get classicSource => classicSourceOverride ?? classicData;
+
+  /// UI preferences and navigation state (theme, locale, home tab).
+  late final UIState ui;
 
   /// App-owned cache for the SIGAA data behind the home cards and Courses /
   /// Attendance. It survives widget rebuilds and is cleared by a (re)link,
@@ -346,11 +350,14 @@ class AppState extends ChangeNotifier {
   AppStatus status = AppStatus.loggedOut;
 
   /// Home destination selected by the app and Android widget launch intents.
-  int homeTabIndex = 0;
+  int get homeTabIndex => ui.homeTabIndex;
+
+  set homeTabIndex(int index) {
+    ui.selectHomeTab(index);
+  }
 
   void selectHomeTab(int index) {
-    if (index < 0 || index >= HomeTabs.count || homeTabIndex == index) return;
-    homeTabIndex = index;
+    ui.selectHomeTab(index);
     notifyListeners();
   }
 
@@ -413,9 +420,6 @@ class AppState extends ChangeNotifier {
   int? get studentId => enrollment?.studentId;
 
   static const _kToken = 'session_json';
-  static const _kThemeMode = 'theme_mode';
-  static const _kThemeColor = 'theme_color';
-  static const _kLocale = 'locale';
   static const _kClassicLinked = 'classic_linked';
   static const _kClassicPhoto = 'classic_photo';
 
@@ -425,13 +429,17 @@ class AppState extends ChangeNotifier {
   String? classicPhotoUrl;
 
   /// Light/dark preference; [ThemeMode.system] (the default) follows the OS.
-  ThemeMode themeMode = ThemeMode.system;
+  ThemeMode get themeMode => ui.themeMode;
 
   /// Accent color preference; green is the default.
-  AppThemeColor themeColor = AppThemeColor.green;
+  AppThemeColor get themeColor => ui.themeColor;
 
   /// Explicit language choice; null follows the device's preferred locale.
-  Locale? localePreference;
+  Locale? get localePreference => ui.localePreference;
+
+  set localePreference(Locale? locale) {
+    ui.localePreference = locale;
+  }
 
   /// Per-subject grade states exposed to the UI.
   List<GradeSubjectState> get gradeSubjects =>
@@ -442,92 +450,33 @@ class AppState extends ChangeNotifier {
 
   /// Reads the persisted appearance preference (safe to call at startup).
   Future<void> loadThemeMode() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      themeMode = ThemeMode.values.firstWhere(
-        (m) => m.name == prefs.getString(_kThemeMode),
-        orElse: () => ThemeMode.system,
-      );
-      notifyListeners();
-    } catch (e) {
-      appLog('loadThemeMode: could not read preference (${e.runtimeType})');
-    }
+    await ui.loadThemeMode();
   }
 
   /// Switches between system/light/dark and persists the choice.
   Future<void> setThemeMode(ThemeMode mode) async {
-    themeMode = mode;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kThemeMode, mode.name);
-    } catch (e) {
-      appLog('setThemeMode: could not save preference (${e.runtimeType})');
-    }
+    await ui.setThemeMode(mode);
   }
 
   /// Reads the persisted accent color preference (safe to call at startup).
   Future<void> loadThemeColor() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      themeColor = AppThemeColor.values.firstWhere(
-        (color) => color.name == prefs.getString(_kThemeColor),
-        orElse: () => AppThemeColor.green,
-      );
-      notifyListeners();
-    } catch (e) {
-      appLog('loadThemeColor: could not read preference (${e.runtimeType})');
-    }
+    await ui.loadThemeColor();
   }
 
   /// Selects and persists the accent color.
   Future<void> setThemeColor(AppThemeColor color) async {
-    themeColor = color;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kThemeColor, color.name);
-    } catch (e) {
-      appLog('setThemeColor: could not save preference (${e.runtimeType})');
-    }
+    await ui.setThemeColor(color);
   }
 
   /// Reads the persisted language preference. Missing/unknown values keep the
   /// app on system locale selection.
   Future<void> loadLocalePreference() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final languageCode = prefs.getString(_kLocale);
-      localePreference = switch (languageCode) {
-        'pt' => const Locale('pt'),
-        'en' => const Locale('en'),
-        _ => null,
-      };
-      notifyListeners();
-    } catch (e) {
-      appLog(
-        'loadLocalePreference: could not read preference (${e.runtimeType})',
-      );
-    }
+    await ui.loadLocalePreference();
   }
 
   /// Selects Portuguese, English, or null to follow the device locale.
   Future<void> setLocalePreference(Locale? locale) async {
-    final supported = switch (locale?.languageCode) {
-      'pt' => const Locale('pt'),
-      'en' => const Locale('en'),
-      _ => null,
-    };
-    localePreference = supported;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kLocale, supported?.languageCode ?? 'system');
-    } catch (e) {
-      appLog(
-        'setLocalePreference: could not save preference (${e.runtimeType})',
-      );
-    }
+    await ui.setLocalePreference(locale);
   }
 
   /// Reads the persisted SIGAA link status (safe to call at startup).
@@ -1335,7 +1284,7 @@ class AppState extends ChangeNotifier {
     classicLinked = false;
     classicPhotoUrl = null;
     await classicData.clearSession();
-    homeTabIndex = 0;
+    ui.resetNavigation();
     status = AppStatus.loggedOut;
     detail = '';
     failure = null;
