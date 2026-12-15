@@ -3,7 +3,7 @@
 /// Pure Dart (no Flutter imports) so it can be unit tested without a widget tree.
 library;
 
-import 'grades.dart';
+import 'package:spigaa/core/models/grades.dart';
 
 /// Sentinel meaning "keep the current value" in [GradeSubjectState.copyWith]
 /// and in `AppState`'s subject-state updates: omitting the argument keeps the

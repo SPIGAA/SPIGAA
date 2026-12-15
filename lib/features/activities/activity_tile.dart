@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../models.dart';
+import 'package:spigaa/models.dart';
 
 /// One "Minhas activities" entry: the deadline on the left (the date the
 /// student plans around), course + activity on the right, a check when it's

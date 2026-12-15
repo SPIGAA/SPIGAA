@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all/webview_all.dart';
 
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
-import '../../state/classic_credentials.dart';
-import '../../integration/classic/classic_login_js.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
+import 'package:spigaa/integration/classic/classic_login_js.dart';
 
 /// Where the automatic SIGAA login flow currently stands.
 enum ClassicPhase {

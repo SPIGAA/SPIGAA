@@ -10,27 +10,27 @@ import 'dart:typed_data';
 
 import 'package:html/dom.dart';
 
-import '../../core/contracts/classic_source.dart';
-import '../../core/contracts/classic_exceptions.dart';
-import '../../core/contracts/grade_recovery.dart';
-import '../../core/models/classic.dart';
-import '../../core/models/grades.dart';
-import '../../core/models/quiz.dart';
-import '../logging.dart';
-import 'course_parser.dart';
-import 'html_text.dart';
-import 'jsf.dart';
-import 'lessons_parser.dart';
-import 'members_parser.dart';
-import 'news_parser.dart';
-import 'portal_parser.dart';
-import 'quiz_attempt_parser.dart';
-import 'quizzes_parser.dart';
-import 'tasks_parser.dart';
-import 'task_submission_parser.dart';
-import 'task_delivery_parser.dart';
-import 'absence_parser.dart';
-import 'grades_parser.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/classic_exceptions.dart';
+import 'package:spigaa/core/contracts/grade_recovery.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/core/models/grades.dart';
+import 'package:spigaa/core/models/quiz.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/data/classic/course_parser.dart';
+import 'package:spigaa/data/classic/html_text.dart';
+import 'package:spigaa/data/classic/jsf.dart';
+import 'package:spigaa/data/classic/lessons_parser.dart';
+import 'package:spigaa/data/classic/members_parser.dart';
+import 'package:spigaa/data/classic/news_parser.dart';
+import 'package:spigaa/data/classic/portal_parser.dart';
+import 'package:spigaa/data/classic/quiz_attempt_parser.dart';
+import 'package:spigaa/data/classic/quizzes_parser.dart';
+import 'package:spigaa/data/classic/tasks_parser.dart';
+import 'package:spigaa/data/classic/task_submission_parser.dart';
+import 'package:spigaa/data/classic/task_delivery_parser.dart';
+import 'package:spigaa/data/classic/absence_parser.dart';
+import 'package:spigaa/data/classic/grades_parser.dart';
 
 typedef _GradeTarget = ({
   String courseSectionId,

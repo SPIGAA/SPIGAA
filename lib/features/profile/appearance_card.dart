@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../app/theme.dart';
-import '../../state/app_state.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/app/theme.dart';
+import 'package:spigaa/state/app_state.dart';
 
 /// Card with a system/light/dark appearance switch.
 class AppearanceCard extends StatelessWidget {

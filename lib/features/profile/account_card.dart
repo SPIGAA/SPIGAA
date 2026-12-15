@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../models.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/models.dart';
 
 /// Card listing the account details (user, enrolment, course, term).
 class AccountCard extends StatelessWidget {

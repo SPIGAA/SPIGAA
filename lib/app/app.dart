@@ -4,15 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../features/home/home_shell.dart';
-import '../features/login/login_screen.dart';
-import '../features/login/session_restore_screen.dart';
-import '../features/profile/update_dialog.dart';
-import '../state/app_state.dart';
-import '../state/update_controller.dart';
-import '../data/logging.dart';
-import 'l10n.dart';
-import 'theme.dart';
+import 'package:spigaa/features/home/home_shell.dart';
+import 'package:spigaa/features/login/login_screen.dart';
+import 'package:spigaa/features/login/session_restore_screen.dart';
+import 'package:spigaa/features/profile/update_dialog.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/update_controller.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/app/theme.dart';
 
 /// Root widget: wires theme + localization + the session-driven root screen.
 class StudentPortalApp extends StatefulWidget {

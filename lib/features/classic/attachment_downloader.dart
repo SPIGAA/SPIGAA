@@ -16,9 +16,9 @@ import 'package:file_saver/file_saver.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../data/classic/classic.dart';
-import '../../data/logging.dart';
-import '../../models.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/models.dart';
 
 /// What the system viewer answered with.
 enum AttachmentOpenResult {

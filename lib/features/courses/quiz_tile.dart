@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../models.dart';
-import 'status_chip.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/features/courses/status_chip.dart';
 
 /// One quiz row: title + time window on the left, status pill and an optional
 /// secondary action on the right. SIGAA's "Responder" command drives the row

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-import 'update_manifest.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
 
 /// One APK to reference from a generated update manifest.
 class ManifestApkInput {

@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../core/update_config.dart';
-import '../data/updates/installed_app_info.dart';
-import '../data/updates/update_manifest.dart';
-import '../data/updates/update_service.dart';
-import '../data/logging.dart';
+import 'package:spigaa/core/update_config.dart';
+import 'package:spigaa/data/updates/installed_app_info.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_service.dart';
+import 'package:spigaa/data/logging.dart';
 
 enum UpdateStatus {
   unsupported,

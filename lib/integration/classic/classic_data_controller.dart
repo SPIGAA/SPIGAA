@@ -14,11 +14,11 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all/webview_all.dart';
 
-import '../../core/contracts/classic_source.dart';
-import '../../core/contracts/classic_status.dart';
-import '../../data/classic/classic.dart';
-import '../../data/logging.dart';
-import 'classic_login_js.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/integration/classic/classic_login_js.dart';
 
 class ClassicDataController extends ChangeNotifier
     implements ClassicHtmlSource {

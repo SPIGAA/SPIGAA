@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:html/dom.dart' hide Text;
 
-import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
-import '../../state/app_state.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
-import 'class_news_detail_screen.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/courses/class_news_detail_screen.dart';
 
 /// Class-news tab (source label: "Notícias"); each row opens a fetched detail page
 /// through its own JSF command link.

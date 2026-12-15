@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'app/app.dart';
-import 'data/tls_policy.dart';
-import 'integration/launcher/today_widget_sync.dart';
+import 'package:spigaa/app/app.dart';
+import 'package:spigaa/data/tls_policy.dart';
+import 'package:spigaa/integration/launcher/today_widget_sync.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();

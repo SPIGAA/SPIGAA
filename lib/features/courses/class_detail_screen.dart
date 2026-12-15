@@ -1,22 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:html/dom.dart' hide Text;
 
-import '../../app/l10n.dart';
-import '../../core/contracts/classic_status.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
-import '../../state/app_state.dart';
-import '../../widgets/classic_link_prompt.dart';
-import '../../widgets/empty_state_card.dart';
-import '../../widgets/responsive_content.dart';
-import '../classic/classic_error_text.dart';
-import '../classic/classic_link_screen.dart';
-import 'class_news_tab.dart';
-import 'participants_tab.dart';
-import 'principal_tab.dart';
-import 'quizzes_tab.dart';
-import 'tasks_tab.dart';
-import 'attendance_tab.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/classic_link_prompt.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/courses/class_news_tab.dart';
+import 'package:spigaa/features/courses/participants_tab.dart';
+import 'package:spigaa/features/courses/principal_tab.dart';
+import 'package:spigaa/features/courses/quizzes_tab.dart';
+import 'package:spigaa/features/courses/tasks_tab.dart';
+import 'package:spigaa/features/courses/attendance_tab.dart';
 
 /// One class with the SIGAA tabs: Principal, Participants, News,
 /// Attendance, Tasks, and Quizzes. Attendance is read-only; quiz attempts are

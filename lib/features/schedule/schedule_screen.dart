@@ -6,14 +6,14 @@ import 'package:flutter/gestures.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../../app/l10n.dart';
-import '../../domain/schedule_merge.dart';
-import '../../models.dart';
-import '../../state/app_state.dart';
-import '../../widgets/bottom_bar_clearance_scope.dart';
-import '../../widgets/class_slot_card.dart';
-import '../../widgets/empty_state_card.dart';
-import '../../widgets/responsive_content.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/domain/schedule_merge.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
+import 'package:spigaa/widgets/class_slot_card.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
 
 /// Schedule: a continuously repeating weekday strip and day pager (opening on
 /// today), with the selected day's classes below.

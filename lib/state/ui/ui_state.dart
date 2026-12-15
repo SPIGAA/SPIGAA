@@ -10,8 +10,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/navigation.dart';
-import '../../app/theme.dart';
+import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/app/theme.dart';
 
 /// Light/dark preference; [ThemeMode.system] (the default) follows the OS.
 class UIState extends ChangeNotifier {

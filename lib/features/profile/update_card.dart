@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../data/updates/update_service.dart';
-import '../../state/app_state.dart';
-import '../../state/update_controller.dart';
-import 'update_dialog.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/updates/update_service.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/update_controller.dart';
+import 'package:spigaa/features/profile/update_dialog.dart';
 
 class UpdateCard extends StatelessWidget {
   const UpdateCard({super.key, required this.state});

@@ -24,9 +24,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/contracts/classic_status.dart';
-import '../../data/logging.dart';
-import '../../state/classic_credentials.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 /// Policy for bounded retries with backoff (injectable delay for tests).
 ///

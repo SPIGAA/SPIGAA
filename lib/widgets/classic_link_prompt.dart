@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../app/l10n.dart';
-import '../core/contracts/classic_status.dart';
-import '../state/app_state.dart';
-import 'empty_state_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// "Link SIGAA" prompt: message + CTA that opens the link flow.
 ///

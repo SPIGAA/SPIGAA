@@ -4,8 +4,8 @@
 /// BuildContext), so widget tests can assert wording in both locales.
 library;
 
-import '../../l10n/generated/app_localizations.dart';
-import '../../data/classic/classic_errors.dart';
+import 'package:spigaa/l10n/generated/app_localizations.dart';
+import 'package:spigaa/data/classic/classic_errors.dart';
 
 /// One wording per failure class:
 /// - expired session → prompt to link again;

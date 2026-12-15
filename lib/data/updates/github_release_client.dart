@@ -4,10 +4,10 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-import '../../core/update_config.dart';
-import '../../data/logging.dart';
-import 'update_manifest.dart';
-import 'update_service.dart';
+import 'package:spigaa/core/update_config.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_service.dart';
 
 class UpdateCheckResult {
   const UpdateCheckResult({

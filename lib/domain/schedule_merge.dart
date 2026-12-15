@@ -4,7 +4,7 @@
 /// and `tool/` scripts can reuse it.
 library;
 
-import '../../models.dart';
+import 'package:spigaa/models.dart';
 
 /// One row of the schedule list: a single class, or several entries of the
 /// same subject whose time ranges are continuous (overlapping *or* touching)

@@ -9,11 +9,11 @@ library;
 
 import 'package:html/dom.dart';
 
-import '../../core/models/classic.dart';
-import 'classic_errors.dart';
-import 'html_text.dart';
-import 'jsf.dart';
-import 'brazilian_date.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/data/classic/classic_errors.dart';
+import 'package:spigaa/data/classic/html_text.dart';
+import 'package:spigaa/data/classic/jsf.dart';
+import 'package:spigaa/data/classic/brazilian_date.dart';
 
 /// News rows with the form needed to open each detail.
 List<CourseNews> parseCourseNews(Document doc, Uri origin) {

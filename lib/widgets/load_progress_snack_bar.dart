@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'load_progress_bar.dart';
+import 'package:spigaa/widgets/load_progress_bar.dart';
 
 /// Content for a long-lived snackbar that reports loading progress.
 ///

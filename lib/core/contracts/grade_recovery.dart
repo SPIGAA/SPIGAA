@@ -5,7 +5,7 @@ library;
 
 import 'dart:async';
 
-import 'classic_exceptions.dart';
+import 'package:spigaa/core/contracts/classic_exceptions.dart';
 
 /// Kind of failure when loading a single subject's grades.
 enum ClassicGradeFailureKind {

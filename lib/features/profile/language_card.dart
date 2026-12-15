@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
 
 /// Lets the user follow the device language or explicitly choose Portuguese
 /// or English.

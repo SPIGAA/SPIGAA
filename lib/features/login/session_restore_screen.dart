@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
 
 /// Keeps returning users out of the sign-in form while their saved session is
 /// being restored, and provides recovery actions if restoration temporarily fails.

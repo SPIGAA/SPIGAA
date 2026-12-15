@@ -1,17 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../core/navigation.dart';
-import '../../state/app_state.dart';
-import '../../integration/classic/classic_data_host.dart';
-import '../grades/grades_screen.dart';
-import '../overview/overview_screen.dart';
-import '../schedule/schedule_screen.dart';
-import '../courses/courses_screen.dart';
-import '../attendance/attendance_screen.dart';
-import '../profile/profile_screen.dart';
-import '../../widgets/bottom_bar_clearance_scope.dart';
-import '../../widgets/user_avatar.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/integration/classic/classic_data_host.dart';
+import 'package:spigaa/features/grades/grades_screen.dart';
+import 'package:spigaa/features/overview/overview_screen.dart';
+import 'package:spigaa/features/schedule/schedule_screen.dart';
+import 'package:spigaa/features/courses/courses_screen.dart';
+import 'package:spigaa/features/attendance/attendance_screen.dart';
+import 'package:spigaa/features/profile/profile_screen.dart';
+import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
+import 'package:spigaa/widgets/user_avatar.dart';
 
 /// Bottom navigation shell: Home, Schedule, Grades, Attendance, Classes.
 ///

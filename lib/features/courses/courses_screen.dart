@@ -1,16 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../core/contracts/classic_status.dart';
-import '../../state/app_state.dart';
-import '../../widgets/bottom_bar_clearance_scope.dart';
-import '../../widgets/classic_link_prompt.dart';
-import '../../widgets/empty_state_card.dart';
-import '../../widgets/responsive_content.dart';
-import '../classic/classic_error_text.dart';
-import '../classic/classic_link_screen.dart';
-import 'class_detail_screen.dart';
-import 'course_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
+import 'package:spigaa/widgets/classic_link_prompt.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/courses/class_detail_screen.dart';
+import 'package:spigaa/features/courses/course_card.dart';
 
 /// Courses: classes enrolled in the current period, straight from the
 /// portal's "Componente Curricular" table (one portal fetch — the same page

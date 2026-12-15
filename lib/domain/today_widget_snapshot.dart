@@ -7,8 +7,8 @@ library;
 
 import 'dart:convert';
 
-import '../../models.dart';
-import 'schedule_merge.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/domain/schedule_merge.dart';
 
 /// Builds the snapshot the launcher widget renders.
 ///

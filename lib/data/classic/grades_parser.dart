@@ -12,9 +12,9 @@ library;
 
 import 'package:html/dom.dart';
 
-import '../../core/models/grades.dart';
-import 'classic_errors.dart';
-import 'html_text.dart';
+import 'package:spigaa/core/models/grades.dart';
+import 'package:spigaa/data/classic/classic_errors.dart';
+import 'package:spigaa/data/classic/html_text.dart';
 
 /// Builds the app's grade model from SIGAA's `table.tabelaRelatorio`.
 GradeComponent parseCourseGrades(

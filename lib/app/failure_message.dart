@@ -1,5 +1,5 @@
-import '../../data/services.dart';
-import 'l10n.dart';
+import 'package:spigaa/data/services.dart';
+import 'package:spigaa/app/l10n.dart';
 
 /// Maps a structured [AuthFailure] to a localized, user-facing message.
 ///

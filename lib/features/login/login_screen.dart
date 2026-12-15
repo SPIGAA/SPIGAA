@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../../app/failure_message.dart';
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
-import '../../widgets/status_banner.dart';
+import 'package:spigaa/app/failure_message.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/status_banner.dart';
 
 /// Reproduces the traced /login form and reports the outcome: a success
 /// SnackBar, or an inline banner stating exactly why the login failed (with an

@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
-import '../../widgets/user_avatar.dart';
-import '../../widgets/responsive_content.dart';
-import 'account_card.dart';
-import 'appearance_card.dart';
-import 'classic_card.dart';
-import 'language_card.dart';
-import 'logout_button.dart';
-import 'update_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/user_avatar.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
+import 'package:spigaa/features/profile/account_card.dart';
+import 'package:spigaa/features/profile/appearance_card.dart';
+import 'package:spigaa/features/profile/classic_card.dart';
+import 'package:spigaa/features/profile/language_card.dart';
+import 'package:spigaa/features/profile/logout_button.dart';
+import 'package:spigaa/features/profile/update_card.dart';
 
 /// Perfil: account date from /user + logout.
 class ProfileScreen extends StatelessWidget {

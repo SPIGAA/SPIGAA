@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../data/logging.dart';
-import '../../data/updates/update_manifest.dart';
-import '../../data/updates/update_service.dart';
-import '../../state/app_state.dart';
-import '../../state/update_controller.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_service.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/update_controller.dart';
 
 Future<void> showUpdateDialog(BuildContext context, AppState state) async {
   final update = state.updateController;

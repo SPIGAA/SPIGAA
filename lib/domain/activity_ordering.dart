@@ -4,7 +4,7 @@
 /// unit-testable alongside the other domain helpers.
 library;
 
-import '../core/models/classic.dart';
+import 'package:spigaa/core/models/classic.dart';
 
 /// Pending activities first (earliest deadline first, dateless last inside
 /// each group), then the completed ones the same way — the Home card takes the

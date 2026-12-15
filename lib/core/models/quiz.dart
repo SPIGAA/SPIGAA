@@ -6,7 +6,7 @@
 /// UI never touches raw HTML.
 library;
 
-import 'classic.dart';
+import 'package:spigaa/core/models/classic.dart';
 
 /// What kind of answer a question expects.
 enum QuizQuestionKind { singleChoice, multipleChoice, text, unsupported }

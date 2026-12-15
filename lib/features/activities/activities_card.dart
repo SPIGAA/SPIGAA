@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../core/contracts/classic_status.dart';
-import '../../data/classic/classic.dart';
-import '../../domain/activity_ordering.dart';
-import '../../state/app_state.dart';
-import '../classic/classic_error_text.dart';
-import '../classic/classic_link_screen.dart';
-import 'activity_tile.dart';
-import 'activities_screen.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/domain/activity_ordering.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/activities/activity_tile.dart';
+import 'package:spigaa/features/activities/activities_screen.dart';
 
 /// Home card with the portal's activities — upcoming tests and
 /// assignments first (three shown; "see all" opens the full list).
