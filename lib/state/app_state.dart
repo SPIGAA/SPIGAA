@@ -337,6 +337,14 @@ class AppState extends ChangeNotifier {
       // only repeat the same requests.
       _gradesLoaded = true;
 
+      // Recheck the session epoch after the grade reload awaits. If the user
+      // signed out while recovery was running, drop the result so we don't
+      // overwrite the login prompt.
+      if (epoch != _sessionEpoch) {
+        appLog('classicRecovery: success ignored (signed out after reload)');
+        return;
+      }
+
       // 5. Notify listeners (markClassicLinked already does, but ensure).
       notifyListeners();
 
