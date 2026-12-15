@@ -2,7 +2,7 @@
 
 SPIGAA is an unofficial, open-source Flutter client for IFSC student data and academic information. It talks to third-party services (Meu IFSC and SIGAA) on behalf of the signed-in student.
 
-- Dart package: `student_portal` (imports use `package:student_portal/...`).
+- Dart package: `spigaa` (imports use `package:spigaa/...`).
 - Prioritize correctness, security, and consistency with existing behavior over speed or code volume.
 
 ## Commands
@@ -42,9 +42,10 @@ python3 tool/experimental_release_assets_test.py
 ### Architecture
 
 - `AppState` (`lib/state/`) currently coordinates most app state. It is not necessarily permanent; split responsibilities only with a concrete reason and a safe migration path.
-- `AuthService`, `ApiClient`, `ClassicDataController`, and `UpdateController` are constructor-injected. Keep that testing seam; no hidden globals.
+- `AuthService`, `ApiClient`, `ClassicDataController`, `UpdateController`, and `TodayWidgetSync` are constructor-injected or called directly. Keep that testing seam; no hidden globals.
 - Meu IFSC REST endpoints provide profile, enrollment, and schedule data.
-- SIGAA data comes through a hidden WebView managed by `lib/features/classic/classic_data_controller.dart`. Orchestration and parsers live in `lib/data/classic/`.
+- SIGAA data comes through a hidden WebView managed by `lib/integration/classic/classic_data_controller.dart`. Orchestration and parsers live in `lib/data/classic/`.
+- Launcher widget integration (Today/Next Class widgets) is implemented in `lib/integration/launcher/today_widget_sync.dart`. Feature-level files in `lib/features/launcher/` re-export or delegate to this canonical implementation.
 - Displayed grades come from SIGAA, not `/v1/notas` (documented as incomplete).
 - Pure-Dart parsing and domain logic must not import Flutter.
 - Barrels exist (`lib/models.dart`, `lib/data/classic/classic.dart`, `lib/data/services.dart`). When adding, moving, or removing files, update exports and consumers.
