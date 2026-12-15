@@ -242,22 +242,36 @@ Future<void> initializeTodayWidgetBackgroundRefresh() async {
   }
 }
 
+/// Aligns the periodic background refresh with the current app session.
+///
+/// Best-effort: sign-in, recovery and logout fire this without awaiting it, so
+/// a missing plugin or a platform failure must never become an unhandled
+/// asynchronous error.
 Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.reload();
-  if (prefs.getString(_sessionKey) == null) {
-    await Workmanager().cancelByUniqueName(_uniqueWorkName);
-    return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (prefs.getString(_sessionKey) == null) {
+      await Workmanager().cancelByUniqueName(_uniqueWorkName);
+      return;
+    }
+    await Workmanager().registerPeriodicTask(
+      _uniqueWorkName,
+      _taskName,
+      frequency: const Duration(minutes: 30),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+      backoffPolicy: BackoffPolicy.exponential,
+      backoffPolicyDelay: const Duration(minutes: 10),
+    );
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/widget] background synchronization failed: '
+        '${error.runtimeType}',
+      );
+    }
   }
-  await Workmanager().registerPeriodicTask(
-    _uniqueWorkName,
-    _taskName,
-    frequency: const Duration(minutes: 30),
-    existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
-    backoffPolicy: BackoffPolicy.exponential,
-    backoffPolicyDelay: const Duration(minutes: 10),
-  );
 }
 
 @pragma('vm:entry-point')

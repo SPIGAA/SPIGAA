@@ -10,6 +10,7 @@ import 'package:spigaa/data/api_client.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/session.dart';
 import 'package:spigaa/integration/launcher/today_widget_sync.dart';
+import 'package:workmanager/workmanager.dart';
 
 const _sessionKey = 'session_json';
 const _nextClassCacheKey = 'next_class_widget_cache';
@@ -418,4 +419,31 @@ void main() {
       expect(cached['offline'], isTrue);
     },
   );
+
+  test('a failing background scheduler never escapes as an error', () async {
+    // The plugin registers its host platform implementation when the
+    // singleton is first created; create it before installing the fake.
+    Workmanager();
+    final previous = WorkmanagerPlatform.instance;
+    final scheduler = _ThrowingWorkmanager();
+    WorkmanagerPlatform.instance = scheduler;
+    addTearDown(() => WorkmanagerPlatform.instance = previous);
+
+    // No persisted session: the synchronization path cancels the periodic task.
+    await expectLater(
+      synchronizeTodayWidgetBackgroundRefresh(),
+      completes,
+    );
+    expect(scheduler.cancelCalls, 1);
+  });
+}
+
+class _ThrowingWorkmanager extends WorkmanagerPlatform {
+  int cancelCalls = 0;
+
+  @override
+  Future<void> cancelByUniqueName(String uniqueName) async {
+    cancelCalls++;
+    throw StateError('systemd unit already removed');
+  }
 }
