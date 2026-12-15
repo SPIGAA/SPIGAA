@@ -340,6 +340,16 @@ class AppState extends ChangeNotifier {
       // 5. Notify listeners (markClassicLinked already does, but ensure).
       notifyListeners();
 
+      // 6. Sync launcher widgets after recovery, similar to _loadAll.
+      unawaited(
+        pushTodayWidget(
+          schedule: schedule,
+          todayWeekday: DateTime.now().weekday % 7 + 1,
+          userName: userProfile?.fullName ?? '',
+        ),
+      );
+      unawaited(synchronizeTodayWidgetBackgroundRefresh());
+
       // The episode is over: a new expiry starts a new budget.
       _recoveryEpisodeBudget = 0;
     } finally {
