@@ -39,6 +39,14 @@ class ClassicNeedsRelinkException extends ClassicException {
   const ClassicNeedsRelinkException() : super('SIGAA session expired');
 }
 
+/// A resource has no local snapshot and the app is intentionally running
+/// without its SIGAA transport. It is distinct from an expired session: the
+/// user can retry after reconnecting, without being asked to relink.
+class ClassicOfflineCacheMissException extends ClassicException {
+  const ClassicOfflineCacheMissException()
+    : super('No saved SIGAA data is available for this section while offline');
+}
+
 /// A request or the WebView warm-up didn't complete in time.
 class ClassicTimeoutException extends ClassicException {
   const ClassicTimeoutException() : super('SIGAA request timed out');

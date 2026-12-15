@@ -68,7 +68,8 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
   /// over stale controller data, matching the previous card behaviour.
   Object? _error() {
     final controller = widget.state.classicContent;
-    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+    if (controller.academicSummary == null &&
+        widget.state.classicData.status == ClassicDataStatus.needsRelink) {
       return const ClassicNeedsRelinkException();
     }
     return controller.academicSummaryError;
@@ -95,14 +96,29 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
               ),
             ),
             const SizedBox(height: 12),
-            if (error != null)
+            if (summary != null) ...[
+              if (error != null ||
+                  widget.state.classicContent.academicSummaryCacheIsStale)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    (Localizations.localeOf(context).languageCode == 'en'
+                        ? (error != null
+                              ? 'Showing saved data; SIGAA could not be refreshed.'
+                              : 'Showing saved data; it may be out of date.')
+                        : (error != null
+                              ? 'Exibindo dados salvos; não foi possível atualizar o SIGAA.'
+                              : 'Exibindo dados salvos; eles podem estar desatualizados.')),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              _SummaryContent(summary: summary),
+            ] else if (error != null)
               _ErrorContent(
                 error: error,
                 onRetry: _refresh,
                 state: widget.state,
               )
-            else if (summary != null)
-              _SummaryContent(summary: summary)
             else if (widget.state.classicContent.academicSummaryLoading)
               const Center(
                 child: Padding(

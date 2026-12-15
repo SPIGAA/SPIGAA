@@ -4,7 +4,7 @@
 /// Pure Dart on purpose: no Flutter imports, so `tool/` scripts can reuse it.
 library;
 
-import '../../models.dart';
+import '../models.dart';
 
 /// SIGAA stores every grade as an integer: a fractional part >= 0.5 rounds
 /// up, < 0.5 rounds down.

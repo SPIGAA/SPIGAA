@@ -99,7 +99,8 @@ class _CoursesScreenState extends State<CoursesScreen> {
 
     // A dead session wins over cached rows: a retry cannot work until the
     // portal is re-linked.
-    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+    if (courseSections == null &&
+        widget.state.classicData.status == ClassicDataStatus.needsRelink) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -145,7 +146,11 @@ class _CoursesScreenState extends State<CoursesScreen> {
     if (courseSections.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [EmptyStateCard(l10n.coursesEmpty)],
+        children: [
+          if (error != null || content.coursesCacheIsStale)
+            _savedDataNotice(context, refreshFailed: error != null),
+          EmptyStateCard(l10n.coursesEmpty),
+        ],
       );
     }
 
@@ -156,9 +161,14 @@ class _CoursesScreenState extends State<CoursesScreen> {
 
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
-      itemCount: courseSections.length,
+      itemCount: courseSections.length +
+          (error != null || content.coursesCacheIsStale ? 1 : 0),
       itemBuilder: (context, index) {
-        final courseSection = courseSections[index];
+        final showNotice = error != null || content.coursesCacheIsStale;
+        if (showNotice && index == 0) {
+          return _savedDataNotice(context, refreshFailed: error != null);
+        }
+        final courseSection = courseSections[index - (showNotice ? 1 : 0)];
         return CourseCard(
           key: ValueKey('course-card-${courseSection.courseSectionId}'),
           courseSection: courseSection,
@@ -175,4 +185,22 @@ class _CoursesScreenState extends State<CoursesScreen> {
       },
     );
   }
+
+  Widget _savedDataNotice(
+    BuildContext context, {
+    required bool refreshFailed,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(
+          (Localizations.localeOf(context).languageCode == 'en'
+              ? (refreshFailed
+                    ? 'Showing saved data; SIGAA could not be refreshed.'
+                    : 'Showing saved data; it may be out of date.')
+              : (refreshFailed
+                    ? 'Exibindo dados salvos; não foi possível atualizar o SIGAA.'
+                    : 'Exibindo dados salvos; eles podem estar desatualizados.')),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
 }

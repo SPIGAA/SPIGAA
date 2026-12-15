@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
-import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
@@ -11,7 +10,9 @@ import '../classic/classic_data_controller.dart';
 import '../classic/classic_error_text.dart';
 import 'news_tile.dart';
 
-/// All portal news (the Home card previews five).
+/// All portal news (the Home card previews five). The list is served by the
+/// same persistent cache/controller as the Home card; only opening a news
+/// detail still performs its existing live SIGAA request.
 class NewsScreen extends StatefulWidget {
   const NewsScreen({super.key, required this.state});
 
@@ -24,48 +25,53 @@ class NewsScreen extends StatefulWidget {
 class _NewsScreenState extends State<NewsScreen> {
   late final ClassicApi _api = ClassicApi(widget.state.classicSource);
 
-  List<PortalNews>? _items;
-  Object? _error;
-
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    _load();
+    widget.state.classicContent.addListener(_onContentChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.state.classicLinked) {
+        widget.state.classicContent.ensureNews();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant NewsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state == widget.state) return;
+    oldWidget.state.removeListener(_onStateChanged);
+    oldWidget.state.classicContent.removeListener(_onContentChanged);
+    widget.state.addListener(_onStateChanged);
+    widget.state.classicContent.addListener(_onContentChanged);
+    if (widget.state.classicLinked) {
+      widget.state.classicContent.ensureNews();
+    }
   }
 
   @override
   void dispose() {
     widget.state.removeListener(_onStateChanged);
+    widget.state.classicContent.removeListener(_onContentChanged);
     super.dispose();
   }
 
   void _onStateChanged() {
-    if (widget.state.classicLinked &&
-        widget.state.classicData.status == ClassicDataStatus.ready &&
-        _error != null &&
-        classicNeedsRelink(_error!)) {
-      _load();
+    if (!mounted) return;
+    setState(() {});
+    if (widget.state.classicLinked) {
+      widget.state.classicContent.ensureNews();
     }
   }
 
-  Future<void> _load() async {
-    if (!widget.state.classicLinked) {
-      setState(() {
-        _items = null;
-        _error = null;
-      });
-      return;
-    }
-    setState(() => _error = null);
-    try {
-      final items = await _api.portalNews();
-      if (!mounted) return;
-      setState(() => _items = items);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
+  void _onContentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _refresh() {
+    if (!widget.state.classicLinked) return Future<void>.value();
+    return widget.state.classicContent.refreshNews();
   }
 
   @override
@@ -74,7 +80,7 @@ class _NewsScreenState extends State<NewsScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.newsCardTitle)),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: ResponsiveContent(maxWidth: 1000, child: _body(l10n)),
       ),
     );
@@ -90,8 +96,14 @@ class _NewsScreenState extends State<NewsScreen> {
       );
     }
 
-    final error = _error;
-    if (error != null && _items == null) {
+    final content = widget.state.classicContent;
+    final items = content.news;
+    final error = content.newsError ??
+        (items == null &&
+                widget.state.classicData.status == ClassicDataStatus.needsRelink
+            ? const ClassicNeedsRelinkException()
+            : null);
+    if (error != null && items == null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -103,13 +115,15 @@ class _NewsScreenState extends State<NewsScreen> {
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),
             const SizedBox(height: 16),
-            FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+            FilledButton.tonal(
+              onPressed: _refresh,
+              child: Text(l10n.retryButton),
+            ),
           ],
         ],
       );
     }
 
-    final items = _items;
     if (items == null) {
       return ListView(
         children: const [
@@ -120,18 +134,55 @@ class _NewsScreenState extends State<NewsScreen> {
         ],
       );
     }
+
+    final stale = error != null || content.newsCacheIsStale;
+    final staleText = _staleMessage(
+      context,
+      refreshFailed: error != null,
+    );
     if (items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [EmptyStateCard(l10n.newsEmpty)],
+        children: [
+          if (stale)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(staleText),
+            ),
+          EmptyStateCard(l10n.newsEmpty),
+        ],
       );
     }
 
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      itemCount: items.length,
+      itemCount: items.length + (stale ? 1 : 0),
       separatorBuilder: (_, _) => const Divider(height: 8),
-      itemBuilder: (context, index) => NewsTile(item: items[index], api: _api),
+      itemBuilder: (context, index) {
+        if (stale && index == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(staleText),
+          );
+        }
+        final item = items[index - (stale ? 1 : 0)];
+        return NewsTile(item: item, api: _api);
+      },
     );
+  }
+
+  String _staleMessage(
+    BuildContext context, {
+    required bool refreshFailed,
+  }) {
+    final english = Localizations.localeOf(context).languageCode == 'en';
+    if (english) {
+      return refreshFailed
+          ? 'Showing saved data; SIGAA could not be refreshed.'
+          : 'Showing saved data; it may be out of date.';
+    }
+    return refreshFailed
+        ? 'Exibindo dados salvos; não foi possível atualizar o SIGAA.'
+        : 'Exibindo dados salvos; eles podem estar desatualizados.';
   }
 }

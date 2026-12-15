@@ -20,3 +20,5 @@ export 'quizzes_parser.dart';
 export 'tasks_parser.dart';
 export 'task_submission_parser.dart';
 export 'grades_parser.dart';
+export 'classic_cache.dart';
+export 'classic_cache_codec.dart';

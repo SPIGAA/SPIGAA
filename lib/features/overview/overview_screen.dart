@@ -9,6 +9,7 @@ import '../activities/activities_card.dart';
 import '../news/portal_news_card.dart';
 import '../home/home_shell.dart';
 import 'academic_summary_card.dart';
+import 'cache_changes_card.dart';
 import '../profile/profile_screen.dart';
 import 'today_classes.dart';
 
@@ -80,6 +81,14 @@ class OverviewScreen extends StatelessWidget {
                 ? ListView(
                     padding: const EdgeInsets.all(24),
                     children: [
+                      if (state.offlineCacheMode) ...[
+                        _OfflineCacheNotice(onRetry: state.refresh),
+                        const SizedBox(height: 16),
+                      ],
+                      if (state.unseenClassicCacheChangeCount > 0) ...[
+                        CacheChangesCard(state: state),
+                        const SizedBox(height: 16),
+                      ],
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -116,6 +125,14 @@ class OverviewScreen extends StatelessWidget {
                       BottomBarClearanceScope.of(context),
                     ),
                     children: [
+                      if (state.offlineCacheMode) ...[
+                        _OfflineCacheNotice(onRetry: state.refresh),
+                        const SizedBox(height: 16),
+                      ],
+                      if (state.unseenClassicCacheChangeCount > 0) ...[
+                        CacheChangesCard(state: state),
+                        const SizedBox(height: 16),
+                      ],
                       TodayClasses(slots: today),
                       const SizedBox(height: 16),
                       // Deadlines before news: what needs preparation comes first.
@@ -130,6 +147,47 @@ class OverviewScreen extends StatelessWidget {
                   );
             return ResponsiveContent(maxWidth: 1360, child: content);
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _OfflineCacheNotice extends StatelessWidget {
+  const _OfflineCacheNotice({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isEnglish = Localizations.localeOf(context).languageCode == 'en';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                isEnglish
+                    ? 'Offline mode: showing the last saved SIGAA data. '
+                        'Some sections, including the schedule, need an online refresh.'
+                    : 'Modo offline: exibindo os últimos dados salvos do SIGAA. '
+                        'Algumas seções, como os horários, precisam de atualização online.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: isEnglish
+                  ? 'Try connecting again'
+                  : 'Tentar conectar novamente',
+              onPressed: () => onRetry(),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
       ),
     );

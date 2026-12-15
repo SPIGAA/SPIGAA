@@ -7,7 +7,7 @@ library;
 
 import 'dart:convert';
 
-import '../../models.dart';
+import '../models.dart';
 import 'schedule_merge.dart';
 
 /// Builds the snapshot the launcher widget renders.

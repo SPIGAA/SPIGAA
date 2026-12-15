@@ -3,7 +3,10 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/classic/classic_cache_codec.dart';
+import '../../data/classic/classic_errors.dart';
 import '../../models.dart';
+import '../../state/app_state.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/user_avatar.dart';
 import '../classic/classic_error_text.dart';
@@ -12,10 +15,18 @@ import '../classic/classic_error_text.dart';
 /// use the cookie-less `verFoto` URL. Emails, usernames, and enrollment numbers stay on
 /// the website (privacy) — same scope as the plan's v1 decision.
 class ParticipantsTab extends StatefulWidget {
-  const ParticipantsTab({super.key, required this.api, required this.base});
+  const ParticipantsTab({
+    super.key,
+    required this.api,
+    required this.base,
+    this.state,
+    this.courseSectionId,
+  });
 
   final ClassicApi api;
-  final Document base;
+  final Document? base;
+  final AppState? state;
+  final String? courseSectionId;
 
   @override
   State<ParticipantsTab> createState() => _ParticipantsTabState();
@@ -35,15 +46,58 @@ class _ParticipantsTabState extends State<ParticipantsTab>
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant ParticipantsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.courseSectionId != widget.courseSectionId ||
+        (oldWidget.base == null && widget.base != null)) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
+    final state = widget.state;
+    final courseId = widget.courseSectionId;
+    Map<String, dynamic>? cached;
+    var cachedUsable = false;
+    if (state != null && courseId != null) {
+      cached = state.readCachedCourseData(courseId, 'participants');
+      if (cached != null) {
+        try {
+          final decoded = ClassicCacheCodec.decodeParticipants(cached);
+          cachedUsable = true;
+          if (mounted) setState(() => _page = decoded);
+        } catch (error) {
+          if (mounted) setState(() => _error = error);
+        }
+      }
+    }
+    if (cachedUsable &&
+        courseId != null &&
+        state!.isCachedCourseDataFresh(courseId, 'participants')) {
+      return;
+    }
+    if (widget.base == null || state?.offlineCacheMode == true) {
+      if (!cachedUsable && mounted) {
+        setState(() => _error = const ClassicOfflineCacheMissException());
+      }
+      return;
+    }
     try {
-      final page = await widget.api.participants(widget.base);
+      final page = await widget.api.participants(widget.base!);
       if (!mounted) return;
       setState(() => _page = page);
+      if (state != null && courseId != null) {
+        await state.writeCachedCourseData(
+          courseId,
+          'participants',
+          ClassicCacheCodec.encodeParticipants(page),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e);
+      if (_page == null) setState(() => _error = e);
     }
   }
 
@@ -59,8 +113,10 @@ class _ParticipantsTabState extends State<ParticipantsTab>
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
-          const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          if (widget.base != null && widget.state?.offlineCacheMode != true) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          ],
         ],
       );
     }

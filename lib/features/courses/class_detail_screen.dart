@@ -3,6 +3,7 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/classic/classic_errors.dart';
 import '../../models.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
@@ -62,19 +63,31 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
 
   Document? _base;
   Object? _error;
+  bool _usingCachedData = false;
+  ClassicDataStatus _lastObservedClassicStatus = ClassicDataStatus.idle;
+  bool _lastObservedOfflineMode = false;
 
   @override
   void initState() {
     super.initState();
+    _lastObservedOfflineMode = widget.state.offlineCacheMode;
+    _lastObservedClassicStatus = widget.state.classicData.status;
     widget.state.addListener(_onStateChanged);
     _load();
   }
 
   void _onStateChanged() {
-    if (widget.state.classicLinked &&
-        widget.state.classicData.status == ClassicDataStatus.ready &&
-        _error != null &&
-        classicNeedsRelink(_error!)) {
+    final currentStatus = widget.state.classicData.status;
+    final isOffline = widget.state.offlineCacheMode;
+    final becameReady =
+        currentStatus == ClassicDataStatus.ready &&
+        _lastObservedClassicStatus != ClassicDataStatus.ready;
+    final cameOnline = _lastObservedOfflineMode && !isOffline;
+    _lastObservedClassicStatus = currentStatus;
+    _lastObservedOfflineMode = isOffline;
+    if ((becameReady || cameOnline) &&
+        widget.state.classicLinked &&
+        !isOffline) {
       _load();
     }
   }
@@ -87,20 +100,46 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   }
 
   Future<void> _load() async {
-    if (!widget.state.classicLinked) {
-      setState(() => _error = const ClassicNeedsRelinkException());
+    final courseId = widget.courseSection.courseSectionId;
+    final hasSnapshot = widget.state.hasCachedCourseData(courseId);
+    if (widget.state.offlineCacheMode) {
+      if (!mounted) return;
+      setState(() {
+        _base = null;
+        _error = hasSnapshot ? null : const ClassicOfflineCacheMissException();
+        _usingCachedData = hasSnapshot;
+      });
       return;
     }
-    setState(() => _error = null);
-    try {
-      final doc = await _api.openCourseSection(
-        widget.courseSection.courseSectionId,
-      );
+    if (!widget.state.classicLinked) {
       if (!mounted) return;
-      setState(() => _base = doc);
+      setState(() {
+        _base = null;
+        _usingCachedData = hasSnapshot;
+        _error = hasSnapshot
+            ? null
+            : const ClassicNeedsRelinkException();
+      });
+      return;
+    }
+    setState(() {
+      _error = null;
+      _usingCachedData = false;
+    });
+    try {
+      final doc = await _api.openCourseSection(courseId);
+      if (!mounted) return;
+      setState(() {
+        _base = doc;
+        _usingCachedData = false;
+      });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e);
+      setState(() {
+        _base = null;
+        _usingCachedData = hasSnapshot;
+        _error = hasSnapshot ? null : e;
+      });
     }
   }
 
@@ -108,7 +147,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final base = _base;
-    final showTabs = base != null && _error == null;
+    final showTabs = (base != null || _usingCachedData) && _error == null;
 
     return Scaffold(
       appBar: AppBar(
@@ -134,12 +173,42 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             ? TabBarView(
                 controller: _tab,
                 children: [
-                  PrincipalTab(api: _api, base: base),
-                  ParticipantsTab(api: _api, base: base),
-                  ClassNewsTab(api: _api, base: base, state: widget.state),
-                  AttendanceTab(api: _api, base: base),
-                  TasksTab(state: widget.state, api: _api, base: base),
-                  QuizzesTab(api: _api, base: base),
+                  PrincipalTab(
+                    api: _api,
+                    base: base,
+                    state: widget.state,
+                    courseSectionId: widget.courseSection.courseSectionId,
+                  ),
+                  ParticipantsTab(
+                    api: _api,
+                    base: base,
+                    state: widget.state,
+                    courseSectionId: widget.courseSection.courseSectionId,
+                  ),
+                  ClassNewsTab(
+                    api: _api,
+                    base: base,
+                    state: widget.state,
+                    courseSectionId: widget.courseSection.courseSectionId,
+                  ),
+                  AttendanceTab(
+                    api: _api,
+                    base: base,
+                    state: widget.state,
+                    courseSectionId: widget.courseSection.courseSectionId,
+                  ),
+                  TasksTab(
+                    state: widget.state,
+                    api: _api,
+                    base: base,
+                    courseSectionId: widget.courseSection.courseSectionId,
+                  ),
+                  QuizzesTab(
+                    api: _api,
+                    base: base,
+                    state: widget.state,
+                    courseSectionId: widget.courseSection.courseSectionId,
+                  ),
                 ],
               )
             : _body(l10n),
@@ -162,8 +231,10 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
           )
         else ...[
           EmptyStateCard(classicErrorText(error, l10n)),
-          const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          if (!widget.state.offlineCacheMode) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          ],
         ],
       ],
     );

@@ -3,17 +3,28 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
+import '../../state/app_state.dart';
 import '../../data/classic/classic.dart';
+import '../../data/classic/classic_cache_codec.dart';
+import '../../data/classic/classic_errors.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 import '../attendance/attendance_meter.dart';
 
 /// Read-only attendance and absence totals from the SIGAA.
 class AttendanceTab extends StatefulWidget {
-  const AttendanceTab({super.key, required this.api, required this.base});
+  const AttendanceTab({
+    super.key,
+    required this.api,
+    required this.base,
+    this.state,
+    this.courseSectionId,
+  });
 
   final ClassicApi api;
-  final Document base;
+  final Document? base;
+  final AppState? state;
+  final String? courseSectionId;
 
   @override
   State<AttendanceTab> createState() => _AttendanceTabState();
@@ -34,21 +45,69 @@ class _AttendanceTabState extends State<AttendanceTab>
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant AttendanceTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.courseSectionId != widget.courseSectionId ||
+        (oldWidget.base == null && widget.base != null)) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _error = null;
       _unavailable = false;
     });
+    final state = widget.state;
+    final courseId = widget.courseSectionId;
+    Map<String, dynamic>? cached;
+    var cachedUsable = false;
+    if (state != null && courseId != null) {
+      cached = state.readCachedCourseData(courseId, 'attendance');
+      if (cached != null) {
+        try {
+          final decoded = ClassicCacheCodec.decodeAbsences(cached);
+          cachedUsable = true;
+          if (mounted) {
+            setState(() {
+              _attendance = decoded;
+              _unavailable = decoded == null;
+            });
+          }
+        } catch (error) {
+          if (mounted) setState(() => _error = error);
+        }
+      }
+    }
+    if (cachedUsable &&
+        courseId != null &&
+        state!.isCachedCourseDataFresh(courseId, 'attendance')) {
+      return;
+    }
+    if (widget.base == null || state?.offlineCacheMode == true) {
+      if (!cachedUsable && mounted) {
+        setState(() => _error = const ClassicOfflineCacheMissException());
+      }
+      return;
+    }
     try {
-      final attendance = await widget.api.absences(widget.base);
+      final attendance = await widget.api.absences(widget.base!);
       if (!mounted) return;
       setState(() {
         _attendance = attendance;
         _unavailable = attendance == null;
       });
+      if (state != null && courseId != null) {
+        await state.writeCachedCourseData(
+          courseId,
+          'attendance',
+          ClassicCacheCodec.encodeAbsences(attendance),
+        );
+      }
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error);
+      if (cached == null) setState(() => _error = error);
     }
   }
 
@@ -63,8 +122,10 @@ class _AttendanceTabState extends State<AttendanceTab>
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
-          const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          if (widget.base != null && widget.state?.offlineCacheMode != true) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          ],
         ],
       );
     }

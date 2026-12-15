@@ -3,7 +3,10 @@ import 'package:html/dom.dart' hide Text;
 
 import '../../app/l10n.dart';
 import '../../data/classic/classic.dart';
+import '../../data/classic/classic_cache_codec.dart';
+import '../../data/classic/classic_errors.dart';
 import '../../models.dart';
+import '../../state/app_state.dart';
 import '../../widgets/empty_state_card.dart';
 import '../classic/classic_error_text.dart';
 import 'quiz_intro_screen.dart';
@@ -15,10 +18,18 @@ import 'quiz_tile.dart';
 /// attempts left open the read-only summary. Starting/sending always require
 /// the user's explicit confirmation.
 class QuizzesTab extends StatefulWidget {
-  const QuizzesTab({super.key, required this.api, required this.base});
+  const QuizzesTab({
+    super.key,
+    required this.api,
+    required this.base,
+    this.state,
+    this.courseSectionId,
+  });
 
   final ClassicApi api;
-  final Document base;
+  final Document? base;
+  final AppState? state;
+  final String? courseSectionId;
 
   @override
   State<QuizzesTab> createState() => _QuizzesTabState();
@@ -38,15 +49,59 @@ class _QuizzesTabState extends State<QuizzesTab>
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant QuizzesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.courseSectionId != widget.courseSectionId ||
+        (oldWidget.base == null && widget.base != null)) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
+    final state = widget.state;
+    final courseId = widget.courseSectionId;
+    Map<String, dynamic>? cached;
+    var cachedUsable = false;
+    if (state != null && courseId != null) {
+      cached = state.readCachedCourseData(courseId, 'quizzes');
+      if (cached != null) {
+        try {
+          final decoded = ClassicCacheCodec.decodeQuizzes(cached);
+          cachedUsable = true;
+          if (mounted) setState(() => _questionarios = decoded);
+        } catch (error) {
+          if (mounted) setState(() => _error = error);
+        }
+      }
+    }
+    if (cachedUsable &&
+        courseId != null &&
+        state!.isCachedCourseDataFresh(courseId, 'quizzes')) {
+      return;
+    }
+    if (widget.base == null || state?.offlineCacheMode == true) {
+      if (!cachedUsable && mounted) {
+        setState(() => _error = const ClassicOfflineCacheMissException());
+      }
+      return;
+    }
     try {
-      final quizzes = await widget.api.quizzes(widget.base);
+      final quizzes = await widget.api.quizzes(widget.base!);
       if (!mounted) return;
       setState(() => _questionarios = quizzes);
+      if (state != null && courseId != null) {
+        await state.writeCachedCourseData(
+          courseId,
+          'quizzes',
+          ClassicCacheCodec.encodeQuizzes(quizzes),
+          itemIdentityKey: 'identity',
+        );
+      }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e);
+      if (_questionarios == null) setState(() => _error = e);
     }
   }
 
@@ -91,8 +146,10 @@ class _QuizzesTabState extends State<QuizzesTab>
         padding: const EdgeInsets.all(16),
         children: [
           EmptyStateCard(classicErrorText(error, l10n)),
-          const SizedBox(height: 16),
-          FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          if (widget.base != null && widget.state?.offlineCacheMode != true) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(onPressed: _load, child: Text(l10n.retryButton)),
+          ],
         ],
       );
     }

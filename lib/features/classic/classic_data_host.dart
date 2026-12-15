@@ -59,7 +59,9 @@ class _ClassicDataHostState extends State<ClassicDataHost> {
 
   /// Attaches the WebView if linked and not using a fixture source.
   void _maybeAttach() {
-    if (!widget.state.classicLinked) return;
+    // Offline fallback is deliberately cache-only. Do not warm the WebView or
+    // launch automatic session recovery until the primary API has reconnected.
+    if (!widget.state.classicLinked || widget.state.offlineCacheMode) return;
     // Tests inject a fixture-backed source instead of the live WebView; there
     // is nothing to attach in that case (and platforms without the WebView
     // plugin must not be asked to create one).

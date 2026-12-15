@@ -8,12 +8,47 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:student_portal/app/app.dart';
+import 'package:student_portal/core/models/classic.dart';
+import 'package:student_portal/data/classic/classic_cache.dart';
+import 'package:student_portal/data/classic/classic_cache_codec.dart';
 import 'package:student_portal/features/home/home_shell.dart';
 import 'package:student_portal/features/login/login_screen.dart';
 import 'package:student_portal/features/login/session_restore_screen.dart';
 import 'package:student_portal/state/app_state.dart';
+import 'package:student_portal/state/classic_credentials.dart';
+
+import 'classic_fixtures.dart';
 
 const _syntheticStudentId = 700001;
+
+class _MemoryCacheStorage implements ClassicCacheStorage {
+  final Map<String, Map<String, dynamic>> snapshots = {};
+
+  @override
+  Future<Map<String, dynamic>?> read(String accountScope) async =>
+      snapshots[accountScope];
+
+  @override
+  Future<void> write(
+    String accountScope,
+    Map<String, dynamic> value,
+  ) async {
+    snapshots[accountScope] = Map<String, dynamic>.from(value);
+  }
+
+  @override
+  Future<void> delete(String accountScope) async {
+    snapshots.remove(accountScope);
+  }
+}
+
+class _StubCredentials extends ClassicCredentialsStore {
+  @override
+  Future<ClassicCredentials?> read() async => const ClassicCredentials(
+    username: 'student',
+    password: 'unused-test-password',
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -119,4 +154,130 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'opens saved SIGAA data offline even when the Meu IFSC token is missing',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'classic_linked': true});
+
+      final storage = _MemoryCacheStorage();
+      final cache = ClassicCacheRepository(storage: storage);
+      await cache.activate('student');
+      await cache.writeResource(
+        'news',
+        ClassicCacheCodec.encodeNews([
+          const PortalNews(
+            id: 'offline-news-without-token',
+            title: 'Notícia disponível sem sessão principal',
+            description: 'Conteúdo persistido localmente.',
+          ),
+        ]),
+      );
+      cache.deactivate();
+
+      final state = AppState(
+        client: MockClient((_) async => http.Response('Unavailable', 503)),
+        classicCredentials: _StubCredentials(),
+        classicCacheRepository: cache,
+        classicSourceOverride: FakeClassicSource(),
+      );
+
+      await tester.pumpWidget(
+        StudentPortalApp(state: state, locale: const Locale('pt')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(state.status, AppStatus.ready);
+      expect(state.offlineCacheMode, isTrue);
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(
+        find.text('Notícia disponível sem sessão principal'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Modo offline:'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'opens the home shell with persisted SIGAA data when startup is offline',
+    (tester) async {
+      final expiration = DateTime.now()
+          .add(const Duration(minutes: 20))
+          .millisecondsSinceEpoch;
+      SharedPreferences.setMockInitialValues({
+        'session_json': 'saved-access|saved-refresh|$expiration',
+        'classic_linked': true,
+      });
+
+      final storage = _MemoryCacheStorage();
+      var writeOldTimestamp = true;
+      final cache = ClassicCacheRepository(
+        storage: storage,
+        // Make the snapshot stale so the test proves offline mode suppresses
+        // background revalidation instead of only relying on the TTL.
+        clock: () => writeOldTimestamp
+            ? DateTime.now().subtract(const Duration(days: 2))
+            : DateTime.now(),
+      );
+      await cache.activate('student');
+      await cache.writeResource(
+        'news',
+        ClassicCacheCodec.encodeNews([
+          const PortalNews(
+            id: 'offline-news-1',
+            title: 'Aviso salvo offline',
+            description: 'Este aviso precisa aparecer sem rede.',
+          ),
+        ]),
+      );
+      writeOldTimestamp = false;
+      cache.deactivate();
+
+      final requestStarted = Completer<void>();
+      final finishRequest = Completer<http.Response>();
+      final client = MockClient((_) {
+        if (!requestStarted.isCompleted) requestStarted.complete();
+        return finishRequest.future;
+      });
+      final source = FakeClassicSource();
+      final state = AppState(
+        client: client,
+        classicCredentials: _StubCredentials(),
+        classicCacheRepository: cache,
+        classicSourceOverride: source,
+      );
+
+      await tester.pumpWidget(
+        StudentPortalApp(state: state, locale: const Locale('en')),
+      );
+      await requestStarted.future;
+      await tester.pump();
+
+      // The shell and cached content are visible before the primary API
+      // responds, so startup does not wait for a network timeout.
+      expect(state.status, AppStatus.ready);
+      expect(state.offlineCacheMode, isTrue);
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.text('Aviso salvo offline'), findsOneWidget);
+
+      finishRequest.complete(http.Response('Unavailable', 503));
+      await tester.pumpAndSettle();
+
+      expect(state.status, AppStatus.ready);
+      expect(state.offlineCacheMode, isTrue);
+      expect(state.classicContent.news, hasLength(1));
+      expect(state.classicContent.newsCacheIsStale, isTrue);
+      expect(source.log, isEmpty);
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.byType(SessionRestoreScreen), findsNothing);
+      expect(find.text('Aviso salvo offline'), findsOneWidget);
+      expect(find.textContaining('Offline mode:'), findsOneWidget);
+      expect(
+        (await SharedPreferences.getInstance()).getString('session_json'),
+        'saved-access|saved-refresh|$expiration',
+      );
+    },
+  );
+
 }

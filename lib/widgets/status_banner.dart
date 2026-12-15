@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
+import '../app/l10n.dart';
 
 /// Coloured card showing a success/failure message, with an optional
 /// technical-details expander for the raw cause (also in logcat).

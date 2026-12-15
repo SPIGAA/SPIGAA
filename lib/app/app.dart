@@ -42,11 +42,14 @@ class _StudentPortalAppState extends State<StudentPortalApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _state = widget.state ?? AppState();
-    _state.restore();
+    // Restore the account-scoped SIGAA cache before validating the primary
+    // API session. If the device is offline, AppState can then open the shell
+    // with durable SIGAA snapshots instead of trapping the user on the
+    // session-restore screen.
+    unawaited(_initializeSession());
     _state.loadThemeMode();
     _state.loadThemeColor();
     _state.loadLocalePreference();
-    _state.loadClassicStatus();
     if (_state.updateController.supported) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await _state.updateController.loadInstalledInfo();
@@ -58,6 +61,11 @@ class _StudentPortalAppState extends State<StudentPortalApp>
       _widgetNavigationChannel.setMethodCallHandler(_onWidgetNavigationCall);
       unawaited(_consumeInitialWidgetNavigation());
     }
+  }
+
+  Future<void> _initializeSession() async {
+    await _state.loadClassicStatus();
+    await _state.restore();
   }
 
   Future<Object?> _onWidgetNavigationCall(MethodCall call) async {

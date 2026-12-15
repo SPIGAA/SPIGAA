@@ -154,16 +154,43 @@ class _GradesScreenState extends State<GradesScreen> {
     if (allSubjects.isEmpty) {
       return ListView(
         padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
-        children: [EmptyStateCard(l10n.gradesEmpty)],
+        children: [
+          if (state.gradesCacheIsStale)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Showing saved grades; they may be out of date.'
+                    : 'Exibindo notas salvas; elas podem estar desatualizadas.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          EmptyStateCard(l10n.gradesEmpty),
+        ],
       );
     }
 
-    return ListView.builder(
+    return ListView(
       padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
-      itemCount: allSubjects.length + 1,
-      itemBuilder: (context, i) => i == 0
-          ? PeriodCard(components: state.grades)
-          : _buildSubjectItem(context, state, theme, allSubjects[i - 1]),
+      children: [
+        if (state.gradesError != null || state.gradesCacheIsStale)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              (Localizations.localeOf(context).languageCode == 'en'
+                  ? (state.gradesError != null
+                        ? 'Showing saved grades; SIGAA could not be refreshed.'
+                        : 'Showing saved grades; they may be out of date.')
+                  : (state.gradesError != null
+                        ? 'Exibindo notas salvas; não foi possível atualizar o SIGAA.'
+                        : 'Exibindo notas salvas; elas podem estar desatualizadas.')),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        PeriodCard(components: state.grades),
+        for (final subject in allSubjects)
+          _buildSubjectItem(context, state, theme, subject),
+      ],
     );
   }
 

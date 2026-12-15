@@ -79,7 +79,8 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
   /// over stale controller data, matching the previous card behaviour.
   Object? _error() {
     final controller = widget.state.classicContent;
-    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+    if (controller.news == null &&
+        widget.state.classicData.status == ClassicDataStatus.needsRelink) {
       return const ClassicNeedsRelinkException();
     }
     return controller.newsError;
@@ -130,7 +131,8 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
 
   List<Widget> _content(AppLocalizations l10n) {
     final error = _error();
-    if (error != null) {
+    final items = widget.state.classicContent.news;
+    if (error != null && items == null) {
       final relink = classicNeedsRelink(error);
       return [
         Text(
@@ -154,7 +156,6 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
       ];
     }
 
-    final items = widget.state.classicContent.news;
     if (items == null) {
       return const [
         Padding(
@@ -172,6 +173,20 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
     }
     if (items.isEmpty) {
       return [
+        if (error != null || widget.state.classicContent.newsCacheIsStale)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              (Localizations.localeOf(context).languageCode == 'en'
+                  ? (error != null
+                        ? 'Showing saved data; SIGAA could not be refreshed.'
+                        : 'Showing saved data; it may be out of date.')
+                  : (error != null
+                        ? 'Exibindo dados salvos; não foi possível atualizar o SIGAA.'
+                        : 'Exibindo dados salvos; eles podem estar desatualizados.')),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
@@ -184,6 +199,20 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
 
     final shown = items.take(_previewCount).toList(growable: false);
     return [
+      if (error != null || widget.state.classicContent.newsCacheIsStale)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            (Localizations.localeOf(context).languageCode == 'en'
+                ? (error != null
+                      ? 'Showing saved data; SIGAA could not be refreshed.'
+                      : 'Showing saved data; it may be out of date.')
+                : (error != null
+                      ? 'Exibindo dados salvos; não foi possível atualizar o SIGAA.'
+                      : 'Exibindo dados salvos; eles podem estar desatualizados.')),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
       for (var i = 0; i < shown.length; i++) ...[
         if (i > 0) const Divider(height: 8),
         NewsTile(item: shown[i], api: _api),

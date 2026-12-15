@@ -1,4 +1,4 @@
-import '../../data/services.dart';
+import '../data/services.dart';
 import 'l10n.dart';
 
 /// Maps a structured [AuthFailure] to a localized, user-facing message.

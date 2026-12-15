@@ -39,6 +39,33 @@ import UIKit
       result(groupId)
     }
 
+    let cacheChannel = FlutterMethodChannel(
+      name: "student_portal/classic_cache",
+      binaryMessenger: registrar.messenger()
+    )
+    cacheChannel.setMethodCallHandler { call, result in
+      guard call.method == "excludeFromBackup",
+            let arguments = call.arguments as? [String: Any],
+            let path = arguments["path"] as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+
+      var directoryURL = URL(fileURLWithPath: path, isDirectory: true)
+      var resourceValues = URLResourceValues()
+      resourceValues.isExcludedFromBackup = true
+      do {
+        try directoryURL.setResourceValues(resourceValues)
+        result(nil)
+      } catch {
+        result(FlutterError(
+          code: "classic_cache_backup_exclusion_failed",
+          message: error.localizedDescription,
+          details: nil
+        ))
+      }
+    }
+
     let mediaChannel = FlutterMethodChannel(
       name: "student_portal/task_media",
       binaryMessenger: registrar.messenger()

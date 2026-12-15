@@ -10,6 +10,8 @@ import '../app/theme.dart';
 import '../core/models/grade_subjects.dart';
 import '../models.dart';
 import '../data/classic/classic.dart';
+import '../data/classic/classic_cache.dart';
+import '../data/classic/classic_cache_codec.dart';
 import '../data/classic/classic_grade_recovery.dart';
 import '../data/services.dart';
 import '../features/classic/classic_content_controller.dart';
@@ -38,16 +40,22 @@ class AppState extends ChangeNotifier {
     ClassicCredentialsStore? classicCredentials,
     UpdateController? updateController,
     this.classicSourceOverride,
+    ClassicCacheRepository? classicCacheRepository,
     ClassicContentController? classicContentOverride,
     this.classicRecoveryOverride,
   }) : _client = client ?? http.Client(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
+       classicCache = classicCacheRepository ?? ClassicCacheRepository(),
        updateController = updateController ?? UpdateController() {
     _auth = auth ?? AuthService(client: _client);
     classicContent =
         classicContentOverride ??
-        ClassicContentController(source: classicSource);
+        ClassicContentController(
+          source: classicSource,
+          cacheRepository: classicCache,
+        );
     classicData.addListener(classicDataStateChanged);
+    classicContent.addListener(notifyListeners);
     this.updateController.addListener(notifyListeners);
     _initRecovery();
   }
@@ -78,6 +86,11 @@ class AppState extends ChangeNotifier {
   late final AuthService _auth;
   final ClassicCredentialsStore _classicCredentials;
 
+  /// Durable cache for parsed SIGAA data, scoped by a hash of the linked username.
+  final ClassicCacheRepository classicCache;
+
+  Future<void> _classicCacheReady = Future<void>.value();
+
   /// Injected session recovery (tests); the default one drives the WebView.
   final ClassicSessionRecovery? classicRecoveryOverride;
   late final ClassicSessionRecovery _classicRecovery;
@@ -96,9 +109,10 @@ class AppState extends ChangeNotifier {
   /// override supplied at construction (tests).
   ClassicHtmlSource get classicSource => classicSourceOverride ?? classicData;
 
-  /// App-owned cache for the SIGAA data behind the home cards and Courses /
-  /// Attendance. It survives widget rebuilds and is cleared by a (re)link,
-  /// session recovery, or logout.
+  /// App-owned cache for the SIGAA data behind the home cards, Grades,
+  /// Courses and Attendance. Parsed snapshots survive app restarts and are
+  /// isolated by linked SIGAA username; logout deletes the active account's
+  /// snapshot while relinking reselects the matching account scope.
   late final ClassicContentController classicContent;
 
   /// Last observed [ClassicDataStatus], so a notification storm (the WebView
@@ -380,9 +394,17 @@ class AppState extends ChangeNotifier {
 
   Object? gradesError;
 
+  bool get gradesCacheIsStale =>
+      classicCache.updatedAt('grades') != null &&
+      !classicCache.isFresh('grades', const Duration(minutes: 15));
+
   /// Whether the current [grades] list came from a successful load (including
   /// an empty result). Used to dedupe warm-up notifications.
   bool _gradesLoaded = false;
+  // An incomplete batch remains visible, but must not restart on every app
+  // notification. The user can force a refresh; the next app launch will
+  // revalidate the partial snapshot again.
+  bool _gradesAutoRevalidationBlocked = false;
 
   /// Generation token for the current grades operation. Every new logical
   /// operation (forced refresh or a fresh ensure) bumps it; a completion whose
@@ -416,11 +438,17 @@ class AppState extends ChangeNotifier {
   static const _kLocale = 'locale';
   static const _kClassicLinked = 'classic_linked';
   static const _kClassicPhoto = 'classic_photo';
+  static const _kPrimaryCacheScopeHash = 'primary_cache_scope_hash';
 
   /// Whether the SIGAA website is linked, and the photo URL
   /// (verFoto id+key) found on its portal, if any.
   bool classicLinked = false;
   String? classicPhotoUrl;
+
+  /// True while the app is serving only durable SIGAA snapshots. Startup
+  /// exposes this cache immediately and validates the primary API session in
+  /// parallel; a successful validation turns this mode off.
+  bool offlineCacheMode = false;
 
   /// Light/dark preference; [ThemeMode.system] (the default) follows the OS.
   ThemeMode themeMode = ThemeMode.system;
@@ -437,6 +465,15 @@ class AppState extends ChangeNotifier {
 
   /// Subjects currently being retried.
   Set<String> get gradesRetrying => Set<String>.unmodifiable(_gradesRetrying);
+
+  /// Detected changes since the previous successful SIGAA snapshots.
+  List<ClassicCacheChange> get classicCacheChanges => classicCache.changes;
+  int get unseenClassicCacheChangeCount => classicCache.unseenChangeCount;
+
+  Future<void> markClassicCacheChangesSeen() async {
+    await classicCache.markChangesSeen();
+    notifyListeners();
+  }
 
   /// Reads the persisted appearance preference (safe to call at startup).
   Future<void> loadThemeMode() async {
@@ -530,11 +567,22 @@ class AppState extends ChangeNotifier {
 
   /// Reads the persisted SIGAA link status (safe to call at startup).
   Future<void> loadClassicStatus() async {
+    // Keep the login screen from flashing while the local credentials and
+    // snapshots are being restored before the primary session check.
+    if (status == AppStatus.loggedOut) {
+      status = AppStatus.restoring;
+      notifyListeners();
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
-      classicLinked = prefs.getBool(_kClassicLinked) ?? false;
+      final linked = prefs.getBool(_kClassicLinked) ?? false;
       final photo = prefs.getString(_kClassicPhoto) ?? '';
       classicPhotoUrl = photo.isEmpty ? null : photo;
+      _classicCacheReady = _prepareClassicCache();
+      await _classicCacheReady;
+      // Publish the linked state only after the local snapshot has been
+      // hydrated. Screens can then call ensure* without racing cache restore.
+      classicLinked = linked;
       notifyListeners();
     } catch (e) {
       appLog(
@@ -552,6 +600,117 @@ class AppState extends ChangeNotifier {
         'classicCredentials: could not read credentials (${e.runtimeType})',
       );
       return null;
+    }
+  }
+
+  /// Activates this account's cache and restores parsed snapshots before
+  /// the linked WebView starts scraping.
+  Future<void> _prepareClassicCache() async {
+    final credentials = await classicCredentials();
+    if (credentials != null) {
+      await classicCache.activate(credentials.username);
+    } else {
+      // The weekly timetable is provided by Meu IFSC, so it must remain
+      // available even when the user has not linked the separate SIGAA WebView
+      // account. Store only the derived SHA-256 scope in preferences.
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final scopeHash = prefs.getString(_kPrimaryCacheScopeHash);
+        if (scopeHash == null) {
+          classicCache.deactivate();
+          return;
+        }
+        await classicCache.activateHashedScope(scopeHash);
+      } catch (error) {
+        appLog('classicCache: primary scope restore failed (${error.runtimeType})');
+        classicCache.deactivate();
+        return;
+      }
+    }
+    if (!classicCache.isActive || _isDisposed) return;
+    _hydrateScheduleFromCache();
+    await classicContent.hydrateFromCache();
+    _hydrateGradesFromCache();
+  }
+
+  void _hydrateScheduleFromCache() {
+    final cachedEnrollments = classicCache.readResource('enrollments');
+    if (cachedEnrollments != null) {
+      try {
+        enrollments = List<Enrollment>.unmodifiable(
+          ClassicCacheCodec.decodeEnrollments(cachedEnrollments),
+        );
+      } catch (error) {
+        appLog('classicCache: cached enrollments ignored (${error.runtimeType})');
+      }
+    }
+    final cachedSchedule = classicCache.readResource('schedule');
+    if (cachedSchedule != null) {
+      try {
+        schedule = List<ScheduleDay>.unmodifiable(
+          ClassicCacheCodec.decodeSchedule(cachedSchedule),
+        );
+      } catch (error) {
+        appLog('classicCache: cached schedule ignored (${error.runtimeType})');
+      }
+    }
+    if (!_isDisposed) notifyListeners();
+  }
+
+  /// Access to read-only per-class snapshots. Form state is never exposed by
+  /// these helpers; the codec stores only the parsed display models.
+  Map<String, dynamic>? readCachedCourseData(
+    String courseSectionId,
+    String tab,
+  ) => classicCache.readCourseResource(courseSectionId, tab);
+
+  bool hasCachedCourseData(String courseSectionId) =>
+      classicCache.hasCourseData(courseSectionId);
+
+  /// Course tabs are revalidated less often than screens are opened. The
+  /// cached attendance page uses the same longer window as the overview.
+  bool isCachedCourseDataFresh(String courseSectionId, String tab) =>
+      classicCache.isCourseResourceFresh(
+        courseSectionId,
+        tab,
+        tab == 'attendance'
+            ? const Duration(minutes: 10)
+            : const Duration(minutes: 5),
+      );
+
+  Future<void> writeCachedCourseData(
+    String courseSectionId,
+    String tab,
+    Map<String, dynamic> data, {
+    String? itemIdentityKey,
+  }) => classicCache.writeCourseResource(
+    courseSectionId,
+    tab,
+    data,
+    itemIdentityKey: itemIdentityKey,
+  );
+
+  void _hydrateGradesFromCache() {
+    final stored = classicCache.readResource('grades');
+    if (stored == null || _isDisposed) return;
+    try {
+      final byId = ClassicCacheCodec.decodeGrades(stored);
+      grades = List<GradeComponent>.unmodifiable(byId.values);
+      _gradeSubjects
+        ..clear()
+        ..addAll([
+          for (final entry in byId.entries)
+            GradeSubjectState(
+              courseSectionId: entry.key,
+              description: entry.value.description,
+              component: entry.value,
+            ),
+        ]);
+      _gradesLoaded = true;
+      gradesError = null;
+      notifyListeners();
+    } catch (error) {
+      appLog('classicCache: cached grades could not be decoded (${error.runtimeType})');
     }
   }
 
@@ -577,6 +736,8 @@ class AppState extends ChangeNotifier {
   }) async {
     classicLinked = true;
     classicPhotoUrl = photoUrl;
+    offlineCacheMode = false;
+    classicContent.setOfflineOnly(false);
     // A user-visible (re)link may point at a different account. The cached
     // cards and grades are invalid, and the old grade rows are cleared because
     // showing another session's data would be misleading. Automatic recovery
@@ -585,12 +746,18 @@ class AppState extends ChangeNotifier {
     // or the just-refreshed data would be discarded and fetched again.
     if (rewarm) {
       _needsRelinkSeen = false;
+      // Do not let a previous account's in-memory snapshot be served while
+      // the newly linked username is being resolved from secure storage.
+      classicCache.deactivate();
       classicContent.invalidateAll();
       _invalidateGrades(clearGrades: true);
-      // Clears any stale cache and re-warms an already-attached WebView (a
-      // no-op before the first attach, which warms by itself).
+      // Clear only the WebView's short-lived HTML cache and warm the portal.
       classicData.rewarm();
     }
+    // Also rehydrate after automatic session recovery (rewarm:false), which
+    // invalidates in-memory slots but must not discard the durable snapshots.
+    _classicCacheReady = _prepareClassicCache();
+    await _classicCacheReady;
     notifyListeners();
     // The automatic recovery resumes only the failed subjects, so it asks for
     // no full reload here.
@@ -608,7 +775,9 @@ class AppState extends ChangeNotifier {
 
   /// Restore a previously persisted session, if any.
   Future<void> restore() async {
-    status = AppStatus.restoring;
+    // Preserve the usable cached shell while retrying the primary session.
+    // With no cache, use the normal restoring screen.
+    status = offlineCacheMode ? AppStatus.ready : AppStatus.restoring;
     failure = null;
     detail = '';
     notifyListeners();
@@ -620,11 +789,21 @@ class AppState extends ChangeNotifier {
       _restoreFailed(e);
       return;
     }
+
+    // Cache-first startup: once the account-scoped snapshots are hydrated,
+    // render them immediately. The API session is still validated below; a
+    // successful request will leave offline mode and resume normal refreshes.
+    await _enterOfflineCacheMode(null);
+
     final raw = prefs.getString(_kToken);
     if (raw == null) {
-      appLog('restore: no saved session; showing sign-in');
+      // The Meu IFSC token is separate from the locally linked SIGAA account.
+      // A missing primary token must not hide durable SIGAA snapshots when
+      // the device is offline (or the primary session was cleared elsewhere).
       _session = null;
       _api = null;
+      if (offlineCacheMode) return;
+      appLog('restore: no saved session; showing sign-in');
       status = AppStatus.loggedOut;
       notifyListeners();
       unawaited(clearTodayWidget());
@@ -657,6 +836,7 @@ class AppState extends ChangeNotifier {
       }
       _session = null;
       _api = null;
+      if (await _enterOfflineCacheMode(e)) return;
       status = AppStatus.loggedOut;
       notifyListeners();
       unawaited(clearTodayWidget());
@@ -668,6 +848,10 @@ class AppState extends ChangeNotifier {
       appLog('restore: session revalidated');
     } on AuthException catch (e) {
       if (e.kind == AuthFailure.sessionExpired) {
+        // The primary API session may have expired while the locally linked
+        // SIGAA account still has useful offline snapshots. Prefer those
+        // snapshots over logging out (logout intentionally erases the cache).
+        if (await _enterOfflineCacheMode(e)) return;
         appLog('restore: saved session expired; requesting sign-in');
         try {
           await logout();
@@ -675,20 +859,25 @@ class AppState extends ChangeNotifier {
           _restoreFailed(storageError);
         }
       } else {
-        // Preserve a valid token when the API is temporarily unavailable.
+        // Preserve the token and expose cached SIGAA data when the API is
+        // temporarily unavailable. Without a local snapshot, retain the
+        // existing restore-error/retry flow.
         unawaited(markNextClassWidgetOffline());
-        _restoreFailed(e);
+        if (!await _enterOfflineCacheMode(e)) _restoreFailed(e);
       }
     } catch (e) {
       // Keep the token and offer retry instead of sending a returning user to
-      // the sign-in form for transient API or storage failures.
+      // the sign-in form. A linked SIGAA snapshot is enough to open the app in
+      // read-only/offline mode even when the Meu IFSC API cannot be reached.
       unawaited(markNextClassWidgetOffline());
-      _restoreFailed(e);
+      if (!await _enterOfflineCacheMode(e)) _restoreFailed(e);
     }
   }
 
   void _restoreFailed(Object error) {
     status = AppStatus.restoreError;
+    offlineCacheMode = false;
+    classicContent.setOfflineOnly(false);
     if (error is AuthException) {
       failure = error.kind;
       detail = error.message;
@@ -699,7 +888,45 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears a session that could not be restored and returns to sign-in.
+  /// Opens the app shell from durable SIGAA data without claiming that the
+  /// Meu IFSC session or the SIGAA WebView is online. Cache hydration must
+  /// already have completed (startup loads classic status before restore).
+  Future<bool> _enterOfflineCacheMode([Object? error]) async {
+    await _classicCacheReady;
+    if (_isDisposed) return false;
+    final hasPrimarySnapshots =
+        classicCache.readResource('schedule') != null ||
+        classicCache.readResource('enrollments') != null;
+    final hasOfflineAccountData =
+        classicLinked || hasPrimarySnapshots;
+    if (!hasOfflineAccountData || !classicCache.hasCachedData) {
+      if (offlineCacheMode) {
+        offlineCacheMode = false;
+        classicContent.setOfflineOnly(false);
+      }
+      return false;
+    }
+    offlineCacheMode = true;
+    classicContent.setOfflineOnly(true);
+    if (error == null) {
+      failure = null;
+      detail = '';
+    } else if (error is AuthException) {
+      failure = error.kind;
+      detail = error.message;
+    } else {
+      failure = AuthFailure.unknown;
+      detail = error.runtimeType.toString();
+    }
+    status = AppStatus.ready;
+    appLog(
+      'restore: opening local SIGAA cache '
+      '(${classicCache.cachedResources.length} cached resources)',
+    );
+    notifyListeners();
+    return true;
+  }
+
   Future<void> signInInstead() async {
     try {
       await logout();
@@ -739,7 +966,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    if (_api == null) return;
+    if (_api == null) {
+      // In cache-only startup there may be no primary token to refresh yet.
+      // Re-read preferences so a session saved by another sign-in flow can
+      // be picked up without discarding the local SIGAA cache.
+      await restore();
+      return;
+    }
     status = AppStatus.refreshing;
     notifyListeners();
     try {
@@ -749,26 +982,62 @@ class AppState extends ChangeNotifier {
     } on AuthException catch (e) {
       appLog('refresh FAILED [${e.kind.name}]');
       unawaited(markNextClassWidgetOffline());
-      _fail(e.kind, e.message);
+      if (!await _enterOfflineCacheMode(e)) _fail(e.kind, e.message);
     } catch (e) {
       appLog('refresh FAILED [unexpected] ${e.runtimeType}');
       unawaited(markNextClassWidgetOffline());
-      _fail(AuthFailure.unknown, e.runtimeType.toString());
+      if (!await _enterOfflineCacheMode(e)) {
+        _fail(AuthFailure.unknown, e.runtimeType.toString());
+      }
     }
   }
 
   Future<void> _loadAll() async {
     final api = _api!;
     userProfile = await api.getUserProfile();
+    if (userProfile!.username.isNotEmpty) {
+      final scopeHash = ClassicCacheRepository.scopeHashForUsername(
+        userProfile!.username,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kPrimaryCacheScopeHash, scopeHash);
+      // Without a linked SIGAA account, the primary API identity owns the
+      // cache scope so schedule data can be persisted and restored on its own.
+      if (!classicLinked || !classicCache.isActive) {
+        await classicCache.activateHashedScope(scopeHash);
+      }
+    }
     enrollments = await api.getEnrollments();
+    if (classicCache.isActive) {
+      await classicCache.writeResource(
+        'enrollments',
+        ClassicCacheCodec.encodeEnrollments(enrollments),
+      );
+    }
     final id = studentId;
     if (id != null) {
-      // Same sequence the traced app used.
+      // Same sequence the traced app used. A parsed timetable is safe to
+      // persist; unlike the SIGAA WebView, this endpoint has no JSF session
+      // forms or transient navigation state to retain.
       schedule = await api.getSchedule(id);
-      _session = api.session; // token may have been refreshed
-      await _persist();
+    } else {
+      // Do not keep a previous term's timetable when the account has no
+      // current enrollment. The empty snapshot is still a valid cached result.
+      schedule = const [];
     }
+    if (classicCache.isActive) {
+      await classicCache.writeResource(
+        'schedule',
+        ClassicCacheCodec.encodeSchedule(schedule),
+      );
+    }
+    _session = api.session; // token may have been refreshed
+    await _persist();
     status = AppStatus.ready;
+    offlineCacheMode = false;
+    classicContent.setOfflineOnly(false);
+    failure = null;
+    detail = '';
     notifyListeners();
     // Keep the launcher widget in sync; never blocks the UI.
     unawaited(
@@ -802,14 +1071,24 @@ class AppState extends ChangeNotifier {
   /// - no-ops after an observable [gradesError]: a manual retry
   ///   ([refreshGrades] or the retry button) or an invalidation must clear it
   ///   first, preventing notification storms from auto-retrying forever.
-  Future<void> ensureGradesLoaded() {
-    if (_isDisposed) return Future<void>.value();
-    if (_gradesLoaded) return Future<void>.value();
+  Future<void> ensureGradesLoaded() async {
+    if (_isDisposed) return;
+    await _classicCacheReady;
+    if (_isDisposed) return;
     final inFlight = _gradesInFlight;
     if (inFlight != null) return inFlight;
-    if (gradesError != null) return Future<void>.value();
-    if (!_canLoadGrades) return Future<void>.value();
-    return _loadGrades(force: false);
+    if (_gradesLoaded) {
+      // Render cached grades immediately and revalidate only after their TTL.
+      if (!classicCache.isFresh('grades', const Duration(minutes: 15)) &&
+          !_gradesAutoRevalidationBlocked &&
+          _canLoadGrades) {
+        await _loadGrades(force: false);
+      }
+      return;
+    }
+    if (gradesError != null) return;
+    if (!_canLoadGrades) return;
+    await _loadGrades(force: false);
   }
 
   /// Same readiness rules [refreshGrades] has always used.
@@ -828,6 +1107,7 @@ class AppState extends ChangeNotifier {
     _gradesEpoch++;
     _gradesRequest++;
     _gradesLoaded = false;
+    _gradesAutoRevalidationBlocked = false;
     gradesError = null;
     gradesLoading = false;
     gradesProgress = null;
@@ -849,6 +1129,7 @@ class AppState extends ChangeNotifier {
     final request = ++_gradesRequest;
     final epoch = _gradesEpoch;
     _gradesLoaded = false;
+    _gradesAutoRevalidationBlocked = false;
     gradesLoading = true;
     gradesProgress = null;
     gradesError = null;
@@ -964,6 +1245,9 @@ class AppState extends ChangeNotifier {
     required int epoch,
   }) async {
     final loaded = <GradeComponent>[];
+    final loadedById = <String, GradeComponent>{};
+    var completedSuccessfully = false;
+    var allSubjectsSucceeded = true;
     try {
       final api = ClassicApi(classicSource);
 
@@ -983,6 +1267,7 @@ class AppState extends ChangeNotifier {
         onGradeLoaded: (courseSectionId, grade) {
           if (!_isCurrentGradesOp(request, epoch)) return;
           loaded.add(grade);
+          loadedById[courseSectionId] = grade;
 
           // The API delivers SIGAA's own idTurma, so the subject is keyed by
           // identity even when the course list has not been loaded yet.
@@ -1000,6 +1285,7 @@ class AppState extends ChangeNotifier {
         },
         onSubjectFailed: (failure) {
           if (!_isCurrentGradesOp(request, epoch)) return;
+          allSubjectsSucceeded = false;
 
           // The failure already carries SIGAA's own subject id — use it
           // instead of guessing from the name.
@@ -1083,7 +1369,9 @@ class AppState extends ChangeNotifier {
 
       if (!_isCurrentGradesOp(request, epoch)) return;
       grades = result;
+      completedSuccessfully = true;
       _gradesLoaded = true;
+      _gradesAutoRevalidationBlocked = !allSubjectsSucceeded;
       appLog('grades: loaded ${result.length} class reports');
     } on ClassicNeedsRelinkException catch (error) {
       if (!_isCurrentGradesOp(request, epoch)) return;
@@ -1111,6 +1399,28 @@ class AppState extends ChangeNotifier {
       _gradesLoaded = false;
       appLog('grades: failed (${error.runtimeType})');
     } finally {
+      if (_isCurrentGradesOp(request, epoch) &&
+          (completedSuccessfully || loadedById.isNotEmpty)) {
+        final cacheComplete = completedSuccessfully && allSubjectsSucceeded;
+        final next = cacheComplete
+            ? Map<String, GradeComponent>.from(loadedById)
+            : <String, GradeComponent>{
+                ...ClassicCacheCodec.decodeGrades(
+                  classicCache.readResource('grades') ?? const {'items': []},
+                ),
+                ...loadedById,
+              };
+        // Preserve previously cached rows whose current report failed, and
+        // require revalidation next launch instead of declaring this batch
+        // fresh. The partial data is still useful offline.
+        grades = List<GradeComponent>.unmodifiable(next.values);
+        _gradesAutoRevalidationBlocked = !cacheComplete;
+        await classicCache.writeResource(
+          'grades',
+          ClassicCacheCodec.encodeGrades(next),
+          complete: cacheComplete,
+        );
+      }
       if (request == _gradesRequest && epoch == _gradesEpoch) {
         _gradesInFlight = null;
         if (!_isDisposed) {
@@ -1248,6 +1558,19 @@ class AppState extends ChangeNotifier {
         }
         grades = List<GradeComponent>.unmodifiable(newGrades);
 
+        final cachedGrades = ClassicCacheCodec.decodeGrades(
+          classicCache.readResource('grades') ?? const {'items': []},
+        );
+        cachedGrades[courseSectionId] = grade;
+        await classicCache.writeResource(
+          'grades',
+          ClassicCacheCodec.encodeGrades(cachedGrades),
+          // A single-subject retry cannot certify that the full grade report
+          // is current; keep the useful row but require a later batch refresh.
+          complete: false,
+        );
+        _gradesAutoRevalidationBlocked = true;
+
         // Remove from failed subjects map if present
         _failedSubjectSections.remove(courseSectionId);
 
@@ -1311,10 +1634,28 @@ class AppState extends ChangeNotifier {
     _recoveryEpisodeBudget = 0;
     _failedSubjectSections.clear();
 
+    // Invalidate operations and erase this account's local academic cache
+    // before deleting its credentials. The next account must not see this data.
+    classicContent.invalidateAll();
+    _invalidateGrades(clearGrades: true);
     final prefs = await SharedPreferences.getInstance();
+    if (!classicCache.isActive) {
+      final credentials = await classicCredentials();
+      if (credentials != null) {
+        await classicCache.activate(credentials.username);
+      } else {
+        final scopeHash = prefs.getString(_kPrimaryCacheScopeHash);
+        if (scopeHash != null) {
+          await classicCache.activateHashedScope(scopeHash);
+        }
+      }
+    }
+    await classicCache.clearActiveAccount();
+
     await prefs.remove(_kToken);
     await prefs.remove(_kClassicLinked);
     await prefs.remove(_kClassicPhoto);
+    await prefs.remove(_kPrimaryCacheScopeHash);
     try {
       await _classicCredentials.clear();
     } catch (e) {
@@ -1327,11 +1668,11 @@ class AppState extends ChangeNotifier {
     enrollments = const [];
     schedule = const [];
     grades = const [];
-    _invalidateGrades(clearGrades: true);
-    classicContent.invalidateAll();
     _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;
+    offlineCacheMode = false;
+    classicContent.setOfflineOnly(false);
     await classicData.clearSession();
     homeTabIndex = 0;
     status = AppStatus.loggedOut;
@@ -1346,10 +1687,12 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     classicData.removeListener(classicDataStateChanged);
+    classicContent.removeListener(notifyListeners);
     _classicRecovery.removeListener(_onRecoveryStateChanged);
     updateController.removeListener(notifyListeners);
     updateController.dispose();
     classicContent.dispose();
+    classicCache.deactivate();
     classicData.dispose();
     super.dispose();
   }

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../core/models/classic.dart';
+import '../../data/classic/classic_errors.dart';
 import '../../state/app_state.dart';
 import '../../widgets/classic_link_prompt.dart';
 import '../../widgets/empty_state_card.dart';
@@ -209,7 +210,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     // A dead session wins over cached/partial rows: retries and refreshes
     // cannot succeed until the portal is re-linked.
-    if (widget.state.classicData.status == ClassicDataStatus.needsRelink) {
+    if (subjects.isEmpty &&
+        widget.state.classicData.status == ClassicDataStatus.needsRelink) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -248,7 +250,19 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       if (error != null) return _errorBody(error, l10n);
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [EmptyStateCard(l10n.coursesEmpty)],
+        children: [
+          if (_content.attendanceCacheIsStale)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Showing saved attendance; it may be out of date.'
+                    : 'Exibindo frequência salva; ela pode estar desatualizada.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          EmptyStateCard(l10n.coursesEmpty),
+        ],
       );
     }
 
@@ -268,7 +282,38 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
       children: [
         if (error != null)
-          _InlineError(state: widget.state, error: error, onRetry: _refresh),
+          _InlineError(state: widget.state, error: error, onRetry: _refresh)
+        else if (widget.state.classicData.status == ClassicDataStatus.needsRelink)
+          _InlineError(
+            state: widget.state,
+            error: const ClassicNeedsRelinkException(),
+            onRetry: _refresh,
+          ),
+        if (_content.attendanceCacheIsStale ||
+            subjects.any(
+              (subject) => subject.error != null && subject.absences != null,
+            ))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              (Localizations.localeOf(context).languageCode == 'en'
+                  ? (error != null ||
+                          subjects.any(
+                            (subject) =>
+                                subject.error != null && subject.absences != null,
+                          )
+                        ? 'Some attendance data could not be refreshed; showing saved values.'
+                        : 'Showing saved attendance; it may be out of date.')
+                  : (error != null ||
+                          subjects.any(
+                            (subject) =>
+                                subject.error != null && subject.absences != null,
+                          )
+                        ? 'Não foi possível atualizar algumas frequências; exibindo os dados salvos.'
+                        : 'Exibindo frequência salva; ela pode estar desatualizada.')),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         for (final subject in subjects)
           SubjectAttendanceCard(
             subject: subject,
