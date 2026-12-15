@@ -55,6 +55,40 @@ Future<String> _resolvedAppGroupId() async {
   return todayWidgetAppGroupId;
 }
 
+String _serializeSession(Session session) =>
+    '${session.accessToken}|${session.refreshToken}|'
+    '${session.expiresAt.millisecondsSinceEpoch}';
+
+Future<void> _pushTodayWidgetStrict({
+  required List<ScheduleDay> schedule,
+  required int todayWeekday,
+  String userName = '',
+  String message = '',
+}) async {
+  final l10n = await _l10n();
+  await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
+  await HomeWidget.saveWidgetData<String>(
+    todayWidgetDataKey,
+    buildTodayWidgetJson(
+      title: l10n.widgetTitle,
+      schedule: schedule,
+      todayWeekday: todayWeekday,
+      userName: userName,
+      message: message,
+      emptyText: l10n.widgetEmptyToday,
+      updatedPrefix: l10n.widgetUpdatedPrefix,
+    ),
+  );
+  await HomeWidget.updateWidget(
+    androidName: todayWidgetAndroidName,
+    iOSName: todayWidgetIOSName,
+  );
+  await _pushNextClassWidgetStrict(
+    schedule: schedule,
+    loggedIn: message.isEmpty,
+  );
+}
+
 /// Saves [buildTodayWidgetJson] output and asks the OS to redraw the widget.
 ///
 /// Never throws: a missing plugin (tests, unsupported platform) or a missing
@@ -66,29 +100,43 @@ Future<void> pushTodayWidget({
   String message = '',
 }) async {
   try {
-    final l10n = await _l10n();
-    await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-    await HomeWidget.saveWidgetData<String>(
-      todayWidgetDataKey,
-      buildTodayWidgetJson(
-        title: l10n.widgetTitle,
-        schedule: schedule,
-        todayWeekday: todayWeekday,
-        userName: userName,
-        message: message,
-        emptyText: l10n.widgetEmptyToday,
-        updatedPrefix: l10n.widgetUpdatedPrefix,
-      ),
+    await _pushTodayWidgetStrict(
+      schedule: schedule,
+      todayWeekday: todayWeekday,
+      userName: userName,
+      message: message,
     );
-    await HomeWidget.updateWidget(
-      androidName: todayWidgetAndroidName,
-      iOSName: todayWidgetIOSName,
-    );
-    await pushNextClassWidget(schedule: schedule, loggedIn: message.isEmpty);
   } catch (e) {
     if (kDebugMode) {
       debugPrint('[spigaas/widget] update failed: ${e.runtimeType}');
     }
+  }
+}
+
+Future<void> _pushNextClassWidgetStrict({
+  required List<ScheduleDay> schedule,
+  required bool loggedIn,
+  bool offline = false,
+  DateTime? updatedAt,
+}) async {
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
+  final encoded = buildNextClassWidgetJson(
+    schedule: schedule,
+    loggedIn: loggedIn,
+    offline: offline,
+    updatedAt: updatedAt,
+  );
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(_nextClassWidgetCacheKey, encoded);
+  await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
+  await HomeWidget.saveWidgetData<String>(nextClassWidgetDataKey, encoded);
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
+  } else {
+    await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
   }
 }
 
@@ -106,21 +154,12 @@ Future<void> pushNextClassWidget({
     return;
   }
   try {
-    final encoded = buildNextClassWidgetJson(
+    await _pushNextClassWidgetStrict(
       schedule: schedule,
       loggedIn: loggedIn,
       offline: offline,
       updatedAt: updatedAt,
     );
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_nextClassWidgetCacheKey, encoded);
-    await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-    await HomeWidget.saveWidgetData<String>(nextClassWidgetDataKey, encoded);
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
-    } else {
-      await HomeWidget.updateWidget(iOSName: todayWidgetIOSName);
-    }
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
@@ -139,6 +178,7 @@ Future<void> markNextClassWidgetOffline() async {
   }
   try {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final cached = prefs.getString(_nextClassWidgetCacheKey);
     if (cached == null) return;
     final snapshot = jsonDecode(cached) as Map<String, dynamic>;
@@ -151,7 +191,7 @@ Future<void> markNextClassWidgetOffline() async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
     } else {
-      await HomeWidget.updateWidget(iOSName: todayWidgetIOSName);
+      await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
     }
   } catch (error) {
     if (kDebugMode) {
@@ -165,6 +205,16 @@ Future<void> markNextClassWidgetOffline() async {
 
 /// Called on logout so the widget stops showing another user's schedule.
 Future<void> clearTodayWidget() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_sessionKey);
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/widget] session clear failed: ${error.runtimeType}',
+      );
+    }
+  }
   final l10n = await _l10n();
   await pushTodayWidget(
     schedule: const [],
@@ -195,6 +245,7 @@ Future<void> initializeTodayWidgetBackgroundRefresh() async {
 Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
   if (prefs.getString(_sessionKey) == null) {
     await Workmanager().cancelByUniqueName(_uniqueWorkName);
     return;
@@ -213,57 +264,112 @@ Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
 void todayWidgetCallbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     if (task != _taskName) return true;
-    try {
-      installPinnedRootTlsPolicy();
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_sessionKey);
-      if (raw == null) {
-        await pushNextClassWidget(schedule: const [], loggedIn: false);
-        return true;
-      }
-      final parts = raw.split('|');
-      if (parts.length != 3) {
-        await pushNextClassWidget(schedule: const [], loggedIn: false);
-        return true;
-      }
+    return runTodayWidgetBackgroundRefresh();
+  });
+}
 
-      final session = Session(
-        accessToken: parts[0],
-        refreshToken: parts[1],
-        expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
-      );
-      final auth = AuthService();
-      final api = ApiClient(auth: auth, session: session);
-      final user = await api.getUserProfile();
-      final enrollments = await api.getEnrollments();
-      if (enrollments.isEmpty) {
-        await pushNextClassWidget(schedule: const [], loggedIn: true);
-        return true;
-      }
-      final schedule = await api.getSchedule(enrollments.first.studentId);
+@visibleForTesting
+Future<bool> runTodayWidgetBackgroundRefresh({
+  ApiClient Function(Session session)? apiClientFactory,
+  DateTime Function()? now,
+}) async {
+  SharedPreferences? prefs;
+  String? expectedSessionRaw;
+  ApiClient? api;
 
-      // Publish only after all required API requests succeeded, so transient
-      // errors retain the last good widget contents.
-      await prefs.setString(
-        _sessionKey,
-        '${api.session.accessToken}|${api.session.refreshToken}|'
-        '${api.session.expiresAt.millisecondsSinceEpoch}',
-      );
-      await pushTodayWidget(
-        schedule: schedule,
-        todayWeekday: DateTime.now().weekday % 7 + 1,
-        userName: user.fullName,
-      );
-      return true;
-    } catch (error) {
-      if (kDebugMode) {
-        debugPrint(
-          '[spigaa/widget] background refresh failed: '
-          '${error.runtimeType}',
-        );
-      }
-      await markNextClassWidgetOffline();
+  Future<bool> isSessionStillCurrent() async {
+    final p = prefs;
+    final expected = expectedSessionRaw;
+    if (p == null || expected == null) return false;
+    await p.reload();
+    return p.getString(_sessionKey) == expected;
+  }
+
+  Future<bool> persistRefreshedSessionIfAuthorized() async {
+    final p = prefs;
+    final client = api;
+    final expected = expectedSessionRaw;
+    if (p == null || client == null || expected == null) return false;
+    final currentRaw = _serializeSession(client.session);
+    if (currentRaw == expected) return true;
+    await p.reload();
+    if (p.getString(_sessionKey) != expected) {
       return false;
     }
-  });
+    await p.setString(_sessionKey, currentRaw);
+    expectedSessionRaw = currentRaw;
+    return true;
+  }
+
+  try {
+    installPinnedRootTlsPolicy();
+    prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final raw = prefs.getString(_sessionKey);
+    if (raw == null) {
+      await _pushNextClassWidgetStrict(schedule: const [], loggedIn: false);
+      return true;
+    }
+    final parts = raw.split('|');
+    if (parts.length != 3) {
+      await _pushNextClassWidgetStrict(schedule: const [], loggedIn: false);
+      return true;
+    }
+
+    final session = Session(
+      accessToken: parts[0],
+      refreshToken: parts[1],
+      expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
+    );
+    expectedSessionRaw = raw;
+    api = apiClientFactory != null
+        ? apiClientFactory(session)
+        : ApiClient(auth: AuthService(), session: session);
+
+    final user = await api.getUserProfile();
+    if (!await persistRefreshedSessionIfAuthorized()) return true;
+
+    final enrollments = await api.getEnrollments();
+    if (!await persistRefreshedSessionIfAuthorized()) return true;
+
+    if (enrollments.isEmpty) {
+      if (!await isSessionStillCurrent()) return true;
+      await _pushNextClassWidgetStrict(schedule: const [], loggedIn: true);
+      return true;
+    }
+
+    final schedule = await api.getSchedule(enrollments.first.studentId);
+    if (!await persistRefreshedSessionIfAuthorized()) return true;
+    if (!await isSessionStillCurrent()) return true;
+
+    // Publish only after all required API requests succeeded, so transient
+    // errors retain the last good widget contents.
+    final currentNow = (now ?? DateTime.now)();
+    await _pushTodayWidgetStrict(
+      schedule: schedule,
+      todayWeekday: currentNow.weekday % 7 + 1,
+      userName: user.fullName,
+    );
+    return true;
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/widget] background refresh failed: ${error.runtimeType}',
+      );
+    }
+    try {
+      await persistRefreshedSessionIfAuthorized();
+      if (await isSessionStillCurrent()) {
+        await markNextClassWidgetOffline();
+      }
+    } catch (cleanupError) {
+      if (kDebugMode) {
+        debugPrint(
+          '[spigaa/widget] post-failure cleanup failed: '
+          '${cleanupError.runtimeType}',
+        );
+      }
+    }
+    return false;
+  }
 }
