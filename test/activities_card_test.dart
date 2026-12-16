@@ -78,8 +78,7 @@ void main() {
       final source = _ReadinessRaceSource(
         portalActivities(activityRow(date: '01/01/2099', title: 'Ready')),
       );
-      final state = AppState(classicSourceOverride: source)
-        ..classicLinked = true;
+      final state = AppState(classicSourceOverride: source)..classicLinked = true;
       state.classicData.status = ClassicDataStatus.warming;
       await pumpLocalized(
         tester,
@@ -236,8 +235,7 @@ void main() {
   });
 
   testWidgets('an empty box shows the registered message', (tester) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, portalActivities(''));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, portalActivities(''));
     final state = AppState(classicSourceOverride: fake)..classicLinked = true;
 
     await pumpLocalized(tester, OverviewScreen(state: state));

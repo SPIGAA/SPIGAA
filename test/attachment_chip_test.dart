@@ -127,8 +127,7 @@ void main() {
 
   group('AttachmentChip', () {
     FakeClassicSource fakeComBytes() =>
-        FakeClassicSource()
-          ..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
+        FakeClassicSource()..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
 
     testWidgets('downloads the file and offers an explicit open action', (
       tester,
@@ -168,8 +167,7 @@ void main() {
     testWidgets('shows the busy spinner while the download runs', (
       tester,
     ) async {
-      final fake = SlowFakeSource()
-        ..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
+      final fake = SlowFakeSource()..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
       final api = ClassicApi(fake);
       await pumpLocalized(
         tester,

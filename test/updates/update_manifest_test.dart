@@ -79,8 +79,7 @@ void main() {
   });
 
   test('rejects a non-GitHub release page host', () {
-    final json = validManifest()
-      ..['releaseUrl'] = 'https://example.com/release';
+    final json = validManifest()..['releaseUrl'] = 'https://example.com/release';
     expect(() => UpdateManifest.fromJson(json), throwsFormatException);
   });
 
@@ -108,8 +107,7 @@ void main() {
 
   test('allows local http host for testing', () {
     final json = validManifest();
-    (json['apks'] as List)[0]['url'] =
-        'http://127.0.0.1:8000/spigaa-android.apk';
+    (json['apks'] as List)[0]['url'] = 'http://127.0.0.1:8000/spigaa-android.apk';
     final manifest = UpdateManifest.fromJson(json);
     expect(manifest.apks[0].url.host, '127.0.0.1');
   });

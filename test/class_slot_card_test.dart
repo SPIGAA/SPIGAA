@@ -8,14 +8,13 @@ import 'package:spigaa/widgets/class_slot_card.dart';
 
 import 'localized_app.dart';
 
-ScheduleSlot slot({String start = '10:00', String end = '12:00'}) =>
-    ScheduleSlot(
-      start: start,
-      end: end,
-      courseName: 'SYNTHETIC COURSE',
-      location: 'Synthetic Room',
-      count: 1,
-    );
+ScheduleSlot slot({String start = '10:00', String end = '12:00'}) => ScheduleSlot(
+  start: start,
+  end: end,
+  courseName: 'SYNTHETIC COURSE',
+  location: 'Synthetic Room',
+  count: 1,
+);
 
 void main() {
   testWidgets('the class in progress is highlighted', (tester) async {

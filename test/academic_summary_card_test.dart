@@ -22,8 +22,7 @@ void main() {
   testWidgets('renders summary sections from returned portal data', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = AppState(classicSourceOverride: fake)..classicLinked = true;
 
     await pumpLocalized(tester, OverviewScreen(state: state));

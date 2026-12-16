@@ -13,8 +13,7 @@ void main() {
     temp = Directory.systemTemp.createTempSync('manifest_builder');
     files = {};
     for (final abi in ['armeabi-v7a', 'arm64-v8a', 'x86_64']) {
-      final file = File('${temp.path}/spigaa-$abi.apk')
-        ..writeAsBytesSync(utf8.encode('apk-$abi'));
+      final file = File('${temp.path}/spigaa-$abi.apk')..writeAsBytesSync(utf8.encode('apk-$abi'));
       files[abi] = file.path;
     }
   });
@@ -31,16 +30,14 @@ void main() {
         path: files[abi]!,
         versionCode:
             overrides?[abi] ??
-            base +
-                {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}[abi]!,
+            base + {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}[abi]!,
       ),
   ];
 
   Map<String, Object?> build({
     String applicationId = 'com.SPIGAA.SPIGAA',
     int base = 7,
-    String baseAssetUrl =
-        'https://github.com/SPIGAA/SPIGAA/releases/download/v1.2.3/',
+    String baseAssetUrl = 'https://github.com/SPIGAA/SPIGAA/releases/download/v1.2.3/',
     String releaseUrl = 'https://github.com/SPIGAA/SPIGAA/releases/tag/v1.2.3',
     String? sourceCommit,
     Map<String, int>? overrides,
@@ -93,10 +90,8 @@ void main() {
     () {
       final manifest = build(
         applicationId: 'com.SPIGAA.SPIGAA.dev',
-        baseAssetUrl:
-            'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/',
-        releaseUrl:
-            'https://github.com/SPIGAA/SPIGAA/releases/tag/experimental',
+        baseAssetUrl: 'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/',
+        releaseUrl: 'https://github.com/SPIGAA/SPIGAA/releases/tag/experimental',
       );
       expect(manifest['applicationId'], 'com.SPIGAA.SPIGAA.dev');
       final apks = (manifest['apks'] as List).cast<Map<String, Object?>>();

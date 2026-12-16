@@ -100,55 +100,60 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     SharedPreferences.setMockInitialValues({});
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_homeWidgetChannel, (call) async {
-          homeWidgetCalls.add(call);
-          final isTodaySave =
-              call.method == 'saveWidgetData' &&
-              (call.arguments as Map)['id'] == todayWidgetDataKey;
-          final isNextClassSave =
-              call.method == 'saveWidgetData' &&
-              (call.arguments as Map)['id'] == nextClassWidgetDataKey;
-          if (failTodayWidgetSave && isTodaySave) {
-            throw PlatformException(code: 'save_failed', message: 'disk full');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _homeWidgetChannel,
+      (call) async {
+        homeWidgetCalls.add(call);
+        final isTodaySave =
+            call.method == 'saveWidgetData' && (call.arguments as Map)['id'] == todayWidgetDataKey;
+        final isNextClassSave =
+            call.method == 'saveWidgetData' &&
+            (call.arguments as Map)['id'] == nextClassWidgetDataKey;
+        if (failTodayWidgetSave && isTodaySave) {
+          throw PlatformException(code: 'save_failed', message: 'disk full');
+        }
+        if (isTodaySave) {
+          final payload = (call.arguments as Map)['data'] as String;
+          final snapshot = jsonDecode(payload) as Map<String, dynamic>;
+          if (todaySaveEntered != null && !todaySaveGateUsed && snapshot['message'] == '') {
+            todaySaveGateUsed = true;
+            todaySaveEntered!.complete();
+            await releaseTodaySave!.future;
           }
-          if (isTodaySave) {
-            final payload = (call.arguments as Map)['data'] as String;
-            final snapshot = jsonDecode(payload) as Map<String, dynamic>;
-            if (todaySaveEntered != null &&
-                !todaySaveGateUsed &&
-                snapshot['message'] == '') {
-              todaySaveGateUsed = true;
-              todaySaveEntered!.complete();
-              await releaseTodaySave!.future;
-            }
-            if (rejectTodayWidgetSave) return false;
-            storedTodayWidgetPayload = payload;
-          }
-          if (isNextClassSave && rejectNextClassWidgetSave) return false;
-          return true;
-        });
+          if (rejectTodayWidgetSave) return false;
+          storedTodayWidgetPayload = payload;
+        }
+        if (isNextClassSave && rejectNextClassWidgetSave) return false;
+        return true;
+      },
+    );
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_appGroupChannel, (call) async {
-          if (call.method == 'getAppGroupId') {
-            if (appGroupLookupEntered != null && !appGroupGateUsed) {
-              appGroupGateUsed = true;
-              appGroupLookupEntered!.complete();
-              await releaseAppGroupLookup!.future;
-            }
-            return todayWidgetAppGroupId;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _appGroupChannel,
+      (call) async {
+        if (call.method == 'getAppGroupId') {
+          if (appGroupLookupEntered != null && !appGroupGateUsed) {
+            appGroupGateUsed = true;
+            appGroupLookupEntered!.complete();
+            await releaseAppGroupLookup!.future;
           }
-          return null;
-        });
+          return todayWidgetAppGroupId;
+        }
+        return null;
+      },
+    );
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_homeWidgetChannel, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_appGroupChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _homeWidgetChannel,
+      null,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _appGroupChannel,
+      null,
+    );
   });
 
   test('logout while background request is pending prevents stale session '
@@ -205,9 +210,7 @@ void main() {
 
     // clearTodayWidget() published the logged-out prompt; the worker did not
     // overwrite it with User 1's schedule.
-    final saveCalls = homeWidgetCalls
-        .where((c) => c.method == 'saveWidgetData')
-        .toList();
+    final saveCalls = homeWidgetCalls.where((c) => c.method == 'saveWidgetData').toList();
     final lastTodaySave = saveCalls.lastWhere(
       (c) => (c.arguments as Map)['id'] == todayWidgetDataKey,
     );
@@ -250,9 +253,7 @@ void main() {
     await pushNextClassWidget(schedule: const [], loggedIn: true);
     await markNextClassWidgetOffline();
 
-    final updateCalls = homeWidgetCalls
-        .where((call) => call.method == 'updateWidget')
-        .toList();
+    final updateCalls = homeWidgetCalls.where((call) => call.method == 'updateWidget').toList();
     expect(updateCalls, hasLength(4));
     expect(
       (updateCalls[0].arguments as Map)['qualifiedAndroidName'],
@@ -378,8 +379,7 @@ void main() {
       expect(saves.map((save) => save['id']), contains(todayWidgetDataKey));
       expect(saves.map((save) => save['id']), contains(nextClassWidgetDataKey));
       final today = jsonDecode(
-        saves.lastWhere((save) => save['id'] == todayWidgetDataKey)['data']
-            as String,
+        saves.lastWhere((save) => save['id'] == todayWidgetDataKey)['data'] as String,
       ) as Map<String, dynamic>;
       expect(today['classes'], isEmpty);
       expect(today['message'], isNotEmpty);
@@ -398,8 +398,7 @@ void main() {
 
       final todaySave = homeWidgetCalls.singleWhere(
         (call) =>
-            call.method == 'saveWidgetData' &&
-            (call.arguments as Map)['id'] == todayWidgetDataKey,
+            call.method == 'saveWidgetData' && (call.arguments as Map)['id'] == todayWidgetDataKey,
       );
       final today = jsonDecode(
         (todaySave.arguments as Map)['data'] as String,
@@ -495,8 +494,7 @@ void main() {
           .map((call) => call.arguments as Map)
           .toList();
       final today = jsonDecode(
-        saves.singleWhere((save) => save['id'] == todayWidgetDataKey)['data']
-            as String,
+        saves.singleWhere((save) => save['id'] == todayWidgetDataKey)['data'] as String,
       ) as Map<String, dynamic>;
       final nextClass = jsonDecode(
         saves.singleWhere(
@@ -539,8 +537,7 @@ void main() {
 
     final todaySave = homeWidgetCalls.singleWhere(
       (call) =>
-          call.method == 'saveWidgetData' &&
-          (call.arguments as Map)['id'] == todayWidgetDataKey,
+          call.method == 'saveWidgetData' && (call.arguments as Map)['id'] == todayWidgetDataKey,
     );
     final today = jsonDecode(
       (todaySave.arguments as Map)['data'] as String,
@@ -608,8 +605,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       expect(prefs.getString(_sessionKey), isNull);
-      final payload =
-          jsonDecode(storedTodayWidgetPayload!) as Map<String, dynamic>;
+      final payload = jsonDecode(storedTodayWidgetPayload!) as Map<String, dynamic>;
       expect(payload['classes'], isEmpty);
       expect(payload['message'], isNotEmpty);
     },
@@ -639,8 +635,7 @@ void main() {
       await publication;
       await logout;
 
-      final payload =
-          jsonDecode(storedTodayWidgetPayload!) as Map<String, dynamic>;
+      final payload = jsonDecode(storedTodayWidgetPayload!) as Map<String, dynamic>;
       expect(payload['classes'], isEmpty);
       expect(payload['message'], isNotEmpty);
     },
@@ -732,8 +727,7 @@ void main() {
     expect(stored, startsWith('refreshed_access|refreshed_refresh|'));
     final todaySave = homeWidgetCalls.lastWhere(
       (call) =>
-          call.method == 'saveWidgetData' &&
-          (call.arguments as Map)['id'] == todayWidgetDataKey,
+          call.method == 'saveWidgetData' && (call.arguments as Map)['id'] == todayWidgetDataKey,
     );
     final todayPayload = jsonDecode(
       (todaySave.arguments as Map)['data'] as String,
@@ -894,9 +888,7 @@ void main() {
     await pushNextClassWidget(schedule: const [], loggedIn: true);
     await markNextClassWidgetOffline();
 
-    final updateCalls = homeWidgetCalls
-        .where((c) => c.method == 'updateWidget')
-        .toList();
+    final updateCalls = homeWidgetCalls.where((c) => c.method == 'updateWidget').toList();
     expect(updateCalls, hasLength(2));
     for (final call in updateCalls) {
       final args = call.arguments as Map;
@@ -930,9 +922,7 @@ void main() {
       );
       await markNextClassWidgetOffline();
 
-      final updateCalls = homeWidgetCalls
-          .where((call) => call.method == 'updateWidget')
-          .toList();
+      final updateCalls = homeWidgetCalls.where((call) => call.method == 'updateWidget').toList();
       expect(updateCalls, hasLength(1));
       final cached = jsonDecode(
         prefs.getString(_nextClassCacheKey)!,

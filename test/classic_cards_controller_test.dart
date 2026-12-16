@@ -32,8 +32,7 @@ void main() {
   testWidgets('recreated home cards reuse populated controller slots', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = _linkedState(fake);
     final controller = state.classicContent;
 
@@ -59,8 +58,7 @@ void main() {
   testWidgets('recreated courses screen reuses the populated slot', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = _linkedState(fake);
     await state.classicContent.ensureCourses();
     final reads = _portalReads(fake);
@@ -112,8 +110,7 @@ void main() {
   testWidgets('an AppState notification reloads a card after invalidation', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = _linkedState(fake);
     final controller = state.classicContent;
     await controller.ensureActivities();

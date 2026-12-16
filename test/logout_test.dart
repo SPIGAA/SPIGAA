@@ -24,19 +24,23 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     var failTodaySave = true;
     const homeWidgetChannel = MethodChannel('home_widget');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(homeWidgetChannel, (call) async {
-          if (failTodaySave &&
-              call.method == 'saveWidgetData' &&
-              (call.arguments as Map)['id'] == 'today_widget_json') {
-            throw PlatformException(code: 'save_failed');
-          }
-          return true;
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      homeWidgetChannel,
+      (call) async {
+        if (failTodaySave &&
+            call.method == 'saveWidgetData' &&
+            (call.arguments as Map)['id'] == 'today_widget_json') {
+          throw PlatformException(code: 'save_failed');
+        }
+        return true;
+      },
+    );
     addTearDown(() {
       debugDefaultTargetPlatformOverride = null;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(homeWidgetChannel, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        homeWidgetChannel,
+        null,
+      );
     });
     final credentials = _NoopClassicCredentialsStore();
     final classicData = _NoopClassicDataController();
@@ -77,8 +81,7 @@ void main() {
     ).logoutButton;
     await tester.tap(find.widgetWithText(FilledButton, logoutLabel));
     await state.logout();
-    Navigator.of(tester.element(find.byType(ProfileScreen)))
-        .popUntil((route) => route.isFirst);
+    Navigator.of(tester.element(find.byType(ProfileScreen))).popUntil((route) => route.isFirst);
     await tester.pumpAndSettle();
 
     expect(state.status, AppStatus.loggedOut);

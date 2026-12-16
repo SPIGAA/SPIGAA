@@ -26,9 +26,7 @@ void main() {
     // Password managers need the fields grouped to offer saving on success.
     expect(find.byType(AutofillGroup), findsOneWidget);
 
-    final fields = tester
-        .widgetList<TextField>(find.byType(TextField))
-        .toList();
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
     expect(fields[0].autofillHints, contains(AutofillHints.username));
     expect(fields[1].autofillHints, contains(AutofillHints.password));
   });

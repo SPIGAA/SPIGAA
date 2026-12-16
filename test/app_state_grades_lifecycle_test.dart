@@ -186,8 +186,7 @@ class _FailingGradeSource extends FakeClassicSource {
       final attempts = (_subjectAttempts[idTurma] ?? 0) + 1;
       _subjectAttempts[idTurma] = attempts;
 
-      final failure =
-          _subjectFailures[idTurma] ?? const ClassicNeedsRelinkException();
+      final failure = _subjectFailures[idTurma] ?? const ClassicNeedsRelinkException();
       throw failure;
     }
     if (action.path == '/sigaa/ava/index.jsf') {

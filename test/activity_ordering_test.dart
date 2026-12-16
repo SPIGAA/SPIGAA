@@ -7,15 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:spigaa/domain/activity_ordering.dart';
 import 'package:spigaa/models.dart';
 
-Activity atv(String title, {DateTime? date, bool completed = false}) =>
-    Activity(
-      courseName: 'DISCIPLINA',
-      type: 'Avaliação',
-      title: title,
-      dateText: '—',
-      date: date,
-      completed: completed,
-    );
+Activity atv(String title, {DateTime? date, bool completed = false}) => Activity(
+  courseName: 'DISCIPLINA',
+  type: 'Avaliação',
+  title: title,
+  dateText: '—',
+  date: date,
+  completed: completed,
+);
 
 void main() {
   test('pending (earliest first) lead, dateless after them, done last', () {

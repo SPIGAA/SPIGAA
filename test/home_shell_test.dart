@@ -45,9 +45,7 @@ void main() {
     );
     // Enlarged icons for the compact, icon-only bar.
     expect(
-      tester
-          .getSize(find.descendant(of: nav, matching: find.byIcon(Icons.home)))
-          .width,
+      tester.getSize(find.descendant(of: nav, matching: find.byIcon(Icons.home))).width,
       28,
     );
     // No selected-pill highlight; active state is the filled icon only.

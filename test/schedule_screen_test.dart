@@ -24,22 +24,20 @@ const _weekdayNames = [
 
 String weekdayName(int weekday) => _weekdayNames[weekday - 1];
 
-ClassSession classSession(String name, String start, String end) =>
-    ClassSession(
-      courseName: name,
-      active: true,
-      location: 'Sala 1',
-      start: start,
-      end: end,
-      order: 0,
-    );
+ClassSession classSession(String name, String start, String end) => ClassSession(
+  courseName: name,
+  active: true,
+  location: 'Sala 1',
+  start: start,
+  end: end,
+  order: 0,
+);
 
-ScheduleDay scheduleDayWithClasses(int weekday, List<ClassSession> classes) =>
-    ScheduleDay(
-      weekday: weekday,
-      weekdayLabel: weekdayName(weekday),
-      classes: classes,
-    );
+ScheduleDay scheduleDayWithClasses(int weekday, List<ClassSession> classes) => ScheduleDay(
+  weekday: weekday,
+  weekdayLabel: weekdayName(weekday),
+  classes: classes,
+);
 
 /// A weekday that is never the real today (so "the other tab" stays stable
 /// whatever day the suite runs on).

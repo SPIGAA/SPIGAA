@@ -141,8 +141,7 @@ void main() {
         cleanupStackTrace ??= stackTrace;
       }
       try {
-        await runWithSessionRecordLockForTesting(() async {})
-            .timeout(const Duration(seconds: 5));
+        await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
       } catch (error, stackTrace) {
         cleanupError ??= error;
         cleanupStackTrace ??= stackTrace;
@@ -172,8 +171,7 @@ void main() {
     try {
       await entered.future.timeout(const Duration(seconds: 5));
       holder.kill(priority: Isolate.immediate);
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
     } finally {
       holder.kill(priority: Isolate.immediate);
       events.close();
@@ -260,8 +258,7 @@ void main() {
 
       SessionRecordStore.markerDeleteForTesting = null;
       SessionRecordStore.markerWriteForTesting = null;
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
     },
   );
 
@@ -294,8 +291,7 @@ void main() {
     expect(writeAttempts, 1);
     SessionRecordStore.markerDeleteForTesting = null;
     SessionRecordStore.markerWriteForTesting = null;
-    await runWithSessionRecordLockForTesting(() async {})
-        .timeout(const Duration(seconds: 5));
+    await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
   });
 
   test(
@@ -362,8 +358,7 @@ void main() {
         SessionRecordStore.recoveryClaimDeleteForTesting = null;
       });
 
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
       SessionRecordStore.markerDeleteForTesting = null;
 
       var claimDeleteAttempts = 0;
@@ -378,8 +373,7 @@ void main() {
         claim.deleteSync();
       };
 
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
       expect(claimDeleteAttempts, 2);
     },
   );
@@ -439,8 +433,7 @@ void main() {
         if (claim?.existsSync() ?? false) claim!.deleteSync();
       });
 
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
       expect(marker!.readAsStringSync(), startsWith('released:'));
 
       SessionRecordStore.recoveryClaimDeleteForTesting = (file) async {
@@ -552,9 +545,7 @@ void main() {
         ]).timeout(const Duration(seconds: 5));
         await Future<void>.delayed(const Duration(milliseconds: 100));
         expect(
-          firstOwner == 1
-              ? secondEntered.isCompleted
-              : firstEntered.isCompleted,
+          firstOwner == 1 ? secondEntered.isCompleted : firstEntered.isCompleted,
           isFalse,
         );
 
@@ -592,8 +583,7 @@ void main() {
           cleanupStackTrace ??= stackTrace;
         }
         try {
-          await runWithSessionRecordLockForTesting(() async {})
-              .timeout(const Duration(seconds: 5));
+          await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
         } catch (error, stackTrace) {
           cleanupError ??= error;
           cleanupStackTrace ??= stackTrace;
@@ -639,8 +629,7 @@ void main() {
         ),
       );
 
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
       expect(deleteAttempts, 4);
     },
   );
@@ -670,8 +659,7 @@ void main() {
         if (marker.existsSync()) await marker.delete();
       });
 
-      await runWithSessionRecordLockForTesting(() async {})
-          .timeout(const Duration(seconds: 5));
+      await runWithSessionRecordLockForTesting(() async {}).timeout(const Duration(seconds: 5));
 
       expect(marker.existsSync(), isFalse);
     },

@@ -57,8 +57,7 @@ void main() {
       final portalHtml = fixture('portal.html');
       final expectedTitle = parsePortalNews(portalHtml).first.title;
       final source = _ReadinessRaceSource(portalHtml);
-      final state = AppState(classicSourceOverride: source)
-        ..classicLinked = true;
+      final state = AppState(classicSourceOverride: source)..classicLinked = true;
       state.classicData.status = ClassicDataStatus.warming;
       await pumpLocalized(tester, NewsScreen(state: state), settle: false);
       await source.firstRequestStarted.future;
@@ -129,8 +128,7 @@ void main() {
   });
 
   testWidgets('linked shows the portal news preview', (tester) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = AppState(classicSourceOverride: fake)..classicLinked = true;
 
     await pumpLocalized(tester, PortalNewsCard(state: state));
@@ -144,9 +142,7 @@ void main() {
     // The preview renders returned data without depending on any particular
     // title or on the number of items in a portal response.
     expect(find.text(items.first.title), findsOneWidget);
-    final visibleItems = items
-        .where((item) => find.text(item.title).evaluate().isNotEmpty)
-        .length;
+    final visibleItems = items.where((item) => find.text(item.title).evaluate().isNotEmpty).length;
     expect(visibleItems, greaterThan(0));
     expect(visibleItems, lessThanOrEqualTo(5));
   });
@@ -174,8 +170,7 @@ void main() {
   });
 
   testWidgets('"see all" opens the full list', (tester) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = AppState(classicSourceOverride: fake)..classicLinked = true;
 
     await pumpLocalized(tester, PortalNewsCard(state: state));

@@ -116,15 +116,11 @@ void main() {
       final grade = await api.gradeComponentFor(section);
 
       expect(grade.description, 'Synthetic Course');
-      final getsCoursesPath = fake.log
-          .where((e) => e == 'GET ${ClassicApi.coursesPath}')
-          .length;
+      final getsCoursesPath = fake.log.where((e) => e == 'GET ${ClassicApi.coursesPath}').length;
       final postsTurmas = fake.log
           .where((e) => e == 'POST /sigaa/portais/discente/turmas.jsf')
           .length;
-      final postsAva = fake.log
-          .where((e) => e == 'POST /sigaa/ava/index.jsf')
-          .length;
+      final postsAva = fake.log.where((e) => e == 'POST /sigaa/ava/index.jsf').length;
       expect(getsCoursesPath, 1);
       expect(postsTurmas, 1);
       expect(postsAva, 1);
@@ -308,9 +304,7 @@ void main() {
         // Verify retry logic was triggered (refreshed target called)
         // The fake source queue limitations mean we can't fully verify
         // the retry cycle, but we can verify the refreshed target was fetched.
-        final getsCoursesPath = flaky.log
-            .where((e) => e == 'GET ${ClassicApi.coursesPath}')
-            .length;
+        final getsCoursesPath = flaky.log.where((e) => e == 'GET ${ClassicApi.coursesPath}').length;
         expect(getsCoursesPath, 2); // 1 original + 1 refreshed
 
         // Verify retry event was emitted (at least scheduled)
@@ -459,9 +453,7 @@ void main() {
       );
 
       // Verify jsfState triggered refreshed target
-      final getsCoursesPath = flaky.log
-          .where((e) => e == 'GET ${ClassicApi.coursesPath}')
-          .length;
+      final getsCoursesPath = flaky.log.where((e) => e == 'GET ${ClassicApi.coursesPath}').length;
       expect(getsCoursesPath, 2); // 1 original + 1 refreshed
 
       // Verify jsfState kind was used in scheduled event
@@ -593,9 +585,7 @@ void main() {
 
       expect(grade.description, 'Synthetic Course');
       // Verify retry logic was triggered (refreshed target fetched)
-      final getsCoursesPath = flaky.log
-          .where((e) => e == 'GET ${ClassicApi.coursesPath}')
-          .length;
+      final getsCoursesPath = flaky.log.where((e) => e == 'GET ${ClassicApi.coursesPath}').length;
       expect(getsCoursesPath, 2);
       // Scheduled event emitted
       final scheduledEvents = retries.where(

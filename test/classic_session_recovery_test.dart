@@ -29,8 +29,7 @@ class _FakeCredentialsStore implements ClassicCredentialsStore {
 /// Credential store that throws on read — used to verify storage failure handling.
 class _ThrowingCredentialsStore implements ClassicCredentialsStore {
   @override
-  Future<ClassicCredentials?> read() async =>
-      throw StateError('storage failure');
+  Future<ClassicCredentials?> read() async => throw StateError('storage failure');
 
   @override
   Future<void> save(String username, String password) async {}
@@ -81,8 +80,7 @@ class _RecoveryHarness {
 
   Future<bool> validateSession() async {
     validateCallCount++;
-    if (validateDelays != null &&
-        validateCallCount - 1 < validateDelays!.length) {
+    if (validateDelays != null && validateCallCount - 1 < validateDelays!.length) {
       await Future<void>.delayed(validateDelays![validateCallCount - 1]);
     }
     final index = validateCallCount - 1;
@@ -154,20 +152,23 @@ void main() {
       },
     );
 
-    test('human verification required -> humanVerificationRequired + requiresAuthentication', () async {
-      credentialsStore.credentials = const ClassicCredentials(
-        username: 'user',
-        password: 'pass',
-      );
-      harness.relinkOutcomes = [ClassicRelinkOutcome.humanVerificationRequired];
+    test(
+      'human verification required -> humanVerificationRequired + requiresAuthentication',
+      () async {
+        credentialsStore.credentials = const ClassicCredentials(
+          username: 'user',
+          password: 'pass',
+        );
+        harness.relinkOutcomes = [ClassicRelinkOutcome.humanVerificationRequired];
 
-      final outcome = await recovery.recover();
+        final outcome = await recovery.recover();
 
-      expect(outcome, ClassicRecoveryOutcome.humanVerificationRequired);
-      expect(recovery.state, ClassicRecoveryState.requiresAuthentication);
-      expect(harness.relinkCallCount, 1);
-      expect(harness.validateCallCount, 0);
-    });
+        expect(outcome, ClassicRecoveryOutcome.humanVerificationRequired);
+        expect(recovery.state, ClassicRecoveryState.requiresAuthentication);
+        expect(harness.relinkCallCount, 1);
+        expect(harness.validateCallCount, 0);
+      },
+    );
 
     test('transient failure -> bounded retry then failed', () async {
       credentialsStore.credentials = const ClassicCredentials(
@@ -495,42 +496,45 @@ void main() {
       expect(harness.validateCallCount, 1);
     });
 
-    test('relinkDelays and validateDelays passed via constructor prove injectable backoff', () async {
-      credentialsStore = _FakeCredentialsStore(
-        credentials: const ClassicCredentials(
-          username: 'user',
-          password: 'pass',
-        ),
-      );
-      final delays = <Duration>[
-        const Duration(milliseconds: 5),
-        const Duration(milliseconds: 10),
-      ];
-      // First attempt fails transiently, second succeeds
-      final harness = _RecoveryHarness(
-        relinkOutcomes: [
-          ClassicRelinkOutcome.timedOut,
-          ClassicRelinkOutcome.success,
-        ],
-        validateResults: [true],
-        relinkDelays: delays,
-        validateDelays: delays,
-      );
-      recovery = ClassicSessionRecovery(
-        credentials: credentialsStore,
-        relink: harness.relink,
-        validateSession: harness.validateSession,
-        policy: ClassicRecoveryPolicy(maxRetries: 1, backoff: delays),
-      );
+    test(
+      'relinkDelays and validateDelays passed via constructor prove injectable backoff',
+      () async {
+        credentialsStore = _FakeCredentialsStore(
+          credentials: const ClassicCredentials(
+            username: 'user',
+            password: 'pass',
+          ),
+        );
+        final delays = <Duration>[
+          const Duration(milliseconds: 5),
+          const Duration(milliseconds: 10),
+        ];
+        // First attempt fails transiently, second succeeds
+        final harness = _RecoveryHarness(
+          relinkOutcomes: [
+            ClassicRelinkOutcome.timedOut,
+            ClassicRelinkOutcome.success,
+          ],
+          validateResults: [true],
+          relinkDelays: delays,
+          validateDelays: delays,
+        );
+        recovery = ClassicSessionRecovery(
+          credentials: credentialsStore,
+          relink: harness.relink,
+          validateSession: harness.validateSession,
+          policy: ClassicRecoveryPolicy(maxRetries: 1, backoff: delays),
+        );
 
-      final stopwatch = Stopwatch()..start();
-      final outcome = await recovery.recover();
-      stopwatch.stop();
+        final stopwatch = Stopwatch()..start();
+        final outcome = await recovery.recover();
+        stopwatch.stop();
 
-      expect(outcome, ClassicRecoveryOutcome.success);
-      // Should have waited for at least the backoff delay (5ms)
-      expect(stopwatch.elapsedMilliseconds, greaterThanOrEqualTo(5));
-    });
+        expect(outcome, ClassicRecoveryOutcome.success);
+        // Should have waited for at least the backoff delay (5ms)
+        expect(stopwatch.elapsedMilliseconds, greaterThanOrEqualTo(5));
+      },
+    );
 
     test('customRelink passed via constructor', () async {
       credentialsStore = _FakeCredentialsStore(

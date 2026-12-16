@@ -36,8 +36,7 @@ void main() {
     });
 
     test('isCacheableHtml is inverse of containsJsfViewState', () {
-      const htmlWithViewState =
-          '<input name="javax.faces.ViewState" value="x" />';
+      const htmlWithViewState = '<input name="javax.faces.ViewState" value="x" />';
       const htmlWithoutViewState = '<div>Clean content</div>';
 
       expect(ClassicDataController.isCacheableHtml(htmlWithViewState), isFalse);
@@ -56,41 +55,47 @@ void main() {
       );
     });
 
-    test('seedCacheForTest JSF entry -> cachedResponseFor returns null and entry is evicted', () async {
-      const path = '/sigaa/test.jsf';
-      const jsfHtml = '<input name="javax.faces.ViewState" value="j_id1" />';
-      final at = DateTime.now();
+    test(
+      'seedCacheForTest JSF entry -> cachedResponseFor returns null and entry is evicted',
+      () async {
+        const path = '/sigaa/test.jsf';
+        const jsfHtml = '<input name="javax.faces.ViewState" value="j_id1" />';
+        final at = DateTime.now();
 
-      controller.seedCacheForTest(path, jsfHtml, at);
-      expect(controller.hasCachedEntry(path), isTrue);
+        controller.seedCacheForTest(path, jsfHtml, at);
+        expect(controller.hasCachedEntry(path), isTrue);
 
-      final result = controller.cachedResponseFor(path, at);
+        final result = controller.cachedResponseFor(path, at);
 
-      expect(result, isNull);
-      expect(
-        controller.hasCachedEntry(path),
-        isFalse,
-        reason: 'JSF entry should be evicted on access',
-      );
-    });
+        expect(result, isNull);
+        expect(
+          controller.hasCachedEntry(path),
+          isFalse,
+          reason: 'JSF entry should be evicted on access',
+        );
+      },
+    );
 
-    test('seedCacheForTest fresh non-JSF entry -> cachedResponseFor returns it; entry remains', () async {
-      const path = '/sigaa/portal.jsf';
-      const cleanHtml = '<html><body>Clean portal page</body></html>';
-      final at = DateTime.now();
+    test(
+      'seedCacheForTest fresh non-JSF entry -> cachedResponseFor returns it; entry remains',
+      () async {
+        const path = '/sigaa/portal.jsf';
+        const cleanHtml = '<html><body>Clean portal page</body></html>';
+        final at = DateTime.now();
 
-      controller.seedCacheForTest(path, cleanHtml, at);
-      expect(controller.hasCachedEntry(path), isTrue);
+        controller.seedCacheForTest(path, cleanHtml, at);
+        expect(controller.hasCachedEntry(path), isTrue);
 
-      final result = controller.cachedResponseFor(path, at);
+        final result = controller.cachedResponseFor(path, at);
 
-      expect(result, cleanHtml);
-      expect(
-        controller.hasCachedEntry(path),
-        isTrue,
-        reason: 'Fresh non-JSF entry should remain cached',
-      );
-    });
+        expect(result, cleanHtml);
+        expect(
+          controller.hasCachedEntry(path),
+          isTrue,
+          reason: 'Fresh non-JSF entry should remain cached',
+        );
+      },
+    );
 
     test('expired non-JSF entry -> cachedResponseFor returns null', () async {
       const path = '/sigaa/portal.jsf';

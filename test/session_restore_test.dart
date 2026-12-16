@@ -66,9 +66,7 @@ void main() {
   testWidgets('restores a saved session without showing the login screen', (
     tester,
   ) async {
-    final expiration = DateTime.now()
-        .add(const Duration(minutes: 20))
-        .millisecondsSinceEpoch;
+    final expiration = DateTime.now().add(const Duration(minutes: 20)).millisecondsSinceEpoch;
     SharedPreferences.setMockInitialValues({
       'session_json': 'saved-access|saved-refresh|$expiration',
     });

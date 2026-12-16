@@ -25,8 +25,7 @@ ScheduleDay weekday(
   String extenso = 'Segunda-feira',
 }) => ScheduleDay(weekday: weekday, weekdayLabel: extenso, classes: classes);
 
-Map<String, dynamic> decode(String json) =>
-    jsonDecode(json) as Map<String, dynamic>;
+Map<String, dynamic> decode(String json) => jsonDecode(json) as Map<String, dynamic>;
 
 void main() {
   group('buildTodayWidgetJson', () {

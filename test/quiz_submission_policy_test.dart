@@ -46,13 +46,11 @@ void main() {
   });
 
   test('UI gates start and send behind explicit dialogs', () {
-    final intro = File('lib/features/courses/quiz_intro_screen.dart')
-        .readAsStringSync();
+    final intro = File('lib/features/courses/quiz_intro_screen.dart').readAsStringSync();
     expect(intro, contains('showDialog<bool>'));
     expect(intro, contains('quizDisclosureAccept'));
 
-    final attempt = File('lib/features/courses/quiz_attempt_screen.dart')
-        .readAsStringSync();
+    final attempt = File('lib/features/courses/quiz_attempt_screen.dart').readAsStringSync();
     expect(attempt, contains('showDialog<bool>'));
     expect(attempt, contains('quizConfirmSend'));
     expect(attempt, contains('quizAnswerRequired'));

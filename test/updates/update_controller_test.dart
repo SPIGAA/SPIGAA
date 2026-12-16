@@ -36,8 +36,7 @@ void main() {
           'https://github.com/SPIGAA/SPIGAA/releases/download/v1.0.1/x.apk',
         ),
         size: 3,
-        sha256:
-            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         versionCode: 2002, // base 2 + 1000*2 for arm64-v8a
       ),
     ],

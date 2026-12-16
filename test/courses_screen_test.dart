@@ -37,8 +37,7 @@ void main() {
   testWidgets('linked lists the enrolled classes from the portal', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = linkedState(fake);
 
     await pumpLocalized(tester, CoursesScreen(state: state));
@@ -74,8 +73,7 @@ void main() {
   });
 
   testWidgets('empty portal shows the empty state', (tester) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, '<html><body></body></html>');
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, '<html><body></body></html>');
     final state = linkedState(fake);
 
     await pumpLocalized(tester, CoursesScreen(state: state));
