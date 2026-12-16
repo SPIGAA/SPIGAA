@@ -9,15 +9,15 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:html/dom.dart';
-
-import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/classic_exceptions.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/classic.dart';
 import 'package:spigaa/core/models/grades.dart';
 import 'package:spigaa/core/models/quiz.dart';
-import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/data/classic/absence_parser.dart';
 import 'package:spigaa/data/classic/course_parser.dart';
+import 'package:spigaa/data/classic/grades_parser.dart';
 import 'package:spigaa/data/classic/html_text.dart';
 import 'package:spigaa/data/classic/jsf.dart';
 import 'package:spigaa/data/classic/lessons_parser.dart';
@@ -26,11 +26,10 @@ import 'package:spigaa/data/classic/news_parser.dart';
 import 'package:spigaa/data/classic/portal_parser.dart';
 import 'package:spigaa/data/classic/quiz_attempt_parser.dart';
 import 'package:spigaa/data/classic/quizzes_parser.dart';
-import 'package:spigaa/data/classic/tasks_parser.dart';
-import 'package:spigaa/data/classic/task_submission_parser.dart';
 import 'package:spigaa/data/classic/task_delivery_parser.dart';
-import 'package:spigaa/data/classic/absence_parser.dart';
-import 'package:spigaa/data/classic/grades_parser.dart';
+import 'package:spigaa/data/classic/task_submission_parser.dart';
+import 'package:spigaa/data/classic/tasks_parser.dart';
+import 'package:spigaa/data/logging.dart';
 
 typedef _GradeTarget = ({
   String courseSectionId,

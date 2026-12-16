@@ -1,26 +1,25 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/app/theme.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
-import 'package:spigaa/data/session_record_store.dart';
-import 'package:spigaa/models.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/services.dart';
+import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/integration/classic/classic_content_controller.dart';
 import 'package:spigaa/integration/classic/classic_data_controller.dart';
 import 'package:spigaa/integration/classic/classic_session_recovery.dart';
-import 'package:spigaa/state/classic_credentials.dart';
-import 'package:spigaa/state/update_controller.dart';
-import 'package:spigaa/state/ui/ui_state.dart';
 import 'package:spigaa/integration/launcher/today_widget_sync.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/classic_credentials.dart';
+import 'package:spigaa/state/ui/ui_state.dart';
+import 'package:spigaa/state/update_controller.dart';
 
 enum AppStatus {
   restoring,

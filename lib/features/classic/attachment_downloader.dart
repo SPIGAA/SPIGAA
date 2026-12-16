@@ -93,7 +93,7 @@ class AttachmentDownloader {
   /// Downloads [attachment] (or reuses the saved copy) without opening it.
   Future<DownloadedAttachment> download(Attachment attachment) async {
     final path = await prepare(sanitizeAttachmentName(attachment.name));
-    var saved = await read(path);
+    final saved = await read(path);
     if (saved == null) {
       final bytes = await api.downloadAttachment(attachment);
       return _storeBytes(path, bytes);

@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/data/classic/classic.dart';
-import 'package:spigaa/features/courses/class_detail_screen.dart';
 import 'package:spigaa/features/attendance/attendance_screen.dart';
+import 'package:spigaa/features/courses/class_detail_screen.dart';
 import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';

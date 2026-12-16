@@ -9,9 +9,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:spigaa/core/navigation.dart';
 import 'package:spigaa/app/theme.dart';
+import 'package:spigaa/core/navigation.dart';
 
 enum UIPreferenceOperation {
   loadThemeMode,

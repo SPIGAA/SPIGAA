@@ -4,9 +4,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:spigaa/core/contracts/classic_exceptions.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/classic/classic_api.dart';
-import 'package:spigaa/core/contracts/classic_exceptions.dart';
 
 /// Reads a fixture from `test/fixtures/classic/`.
 String fixture(String name) =>

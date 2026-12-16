@@ -1,17 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/features/login/login_screen.dart';
 import 'package:spigaa/features/profile/logout_button.dart';
 import 'package:spigaa/features/profile/profile_screen.dart';
 import 'package:spigaa/integration/classic/classic_data_controller.dart';
-import 'package:spigaa/state/classic_credentials.dart';
 import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 void main() {
   setUpAll(() {

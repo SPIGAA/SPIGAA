@@ -7,14 +7,13 @@ library;
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-
 import 'package:spigaa/core/config.dart';
-import 'package:spigaa/models.dart';
 import 'package:spigaa/data/auth_failures.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/logging.dart';
 import 'package:spigaa/data/session.dart';
 import 'package:spigaa/data/transport.dart';
+import 'package:spigaa/models.dart';
 
 class ApiClient {
   ApiClient({required this.auth, required this.session, http.Client? client})

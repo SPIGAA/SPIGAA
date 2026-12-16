@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-
 import 'package:spigaa/app/l10n.dart';
-import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 /// Card that links (or shows as linked) the SIGAA website using the
 /// credentials stored at login time.

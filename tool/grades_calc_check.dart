@@ -2,9 +2,9 @@
 // printing personal academic details.
 import 'dart:convert';
 
+import 'package:spigaa/data/services.dart';
 import 'package:spigaa/domain/grades_calc.dart';
 import 'package:spigaa/models.dart';
-import 'package:spigaa/data/services.dart';
 
 import 'tool_credentials.dart';
 

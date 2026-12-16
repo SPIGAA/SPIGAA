@@ -1,6 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/failure_message.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/state/app_state.dart';

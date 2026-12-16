@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:spigaa/models.dart';
 import 'package:spigaa/domain/schedule_merge.dart';
+import 'package:spigaa/models.dart';
 
 ClassSession classSession({
   String name = 'DISCIPLINA',

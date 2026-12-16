@@ -3,9 +3,8 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerScrollEvent, PointerSignalEvent;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/domain/schedule_merge.dart';
 import 'package:spigaa/models.dart';

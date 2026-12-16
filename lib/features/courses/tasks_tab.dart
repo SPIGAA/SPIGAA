@@ -1,15 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:html/dom.dart' hide Text;
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/courses/task_delivery_screen.dart';
+import 'package:spigaa/features/courses/task_submission_screen.dart';
+import 'package:spigaa/features/courses/task_tile.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/widgets/empty_state_card.dart';
-import 'package:spigaa/features/classic/classic_error_text.dart';
-import 'package:spigaa/features/courses/task_delivery_screen.dart';
-import 'package:spigaa/features/courses/task_tile.dart';
-import 'package:spigaa/features/courses/task_submission_screen.dart';
 
 /// Tasks tab: assignments are view-only. Already-submitted rows can open
 /// their existing submission/correction; pending tasks have no tap action.

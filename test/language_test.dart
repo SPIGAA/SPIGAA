@@ -1,7 +1,6 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/features/profile/profile_screen.dart';
 import 'package:spigaa/state/app_state.dart';

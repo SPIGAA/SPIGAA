@@ -3,13 +3,12 @@
 
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/data/classic/classic.dart';
-import 'package:spigaa/features/news/portal_news_card.dart';
 import 'package:spigaa/features/news/news_screen.dart';
+import 'package:spigaa/features/news/portal_news_card.dart';
 import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';

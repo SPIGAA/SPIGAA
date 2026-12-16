@@ -1,7 +1,6 @@
 // Verifies hops 1-2 of the login flow against the real auth server (no credentials used).
-import 'package:spigaa/data/services.dart';
 import 'package:spigaa/core/config.dart';
-import 'package:http/http.dart' as http;
+import 'package:spigaa/data/services.dart';
 
 Future<void> main() async {
   final auth = AuthService();
@@ -12,8 +11,9 @@ Future<void> main() async {
   print('hop1: HTTP ${r1.statusCode}; redirect received');
   print('hop1: session cookie received = ${auth.debugCookies.isNotEmpty}');
   if (r1.statusCode != 302) throw StateError('hop1 failed');
-  if (!r1.headers['location']!.endsWith('/login'))
+  if (!r1.headers['location']!.endsWith('/login')) {
     throw StateError('hop1 location wrong');
+  }
 
   // Hop 2: GET /login -> expect 200 HTML with CSRF
   final r2 = await auth.debugGet(authorizeUri.resolve(r1.headers['location']!));

@@ -2,20 +2,19 @@
 // plain, computed values are badged, and the period card
 // must state its denominator (docs/grade-calculations.md).
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/core/contracts/classic_source.dart';
-import 'package:spigaa/models.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session.dart';
+import 'package:spigaa/features/grades/grades_screen.dart';
+import 'package:spigaa/models.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/state/classic_credentials.dart';
-import 'package:spigaa/features/grades/grades_screen.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';

@@ -1,9 +1,8 @@
 // Turmas screen + class detail (Principal/Participantes/Notícias tabs),
 // driven through fixtures with the WebView transport swapped out.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/features/courses/class_detail_screen.dart';
 import 'package:spigaa/features/courses/class_news_detail_screen.dart';

@@ -1,9 +1,8 @@
 // Smoke test: the app boots to the login screen.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/app/app.dart';
 import 'package:spigaa/data/session_record_store.dart';
 

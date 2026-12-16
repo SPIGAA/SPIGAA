@@ -6,12 +6,11 @@
 library;
 
 import 'package:html/dom.dart';
-
 import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/data/classic/brazilian_date.dart';
 import 'package:spigaa/data/classic/classic_errors.dart';
 import 'package:spigaa/data/classic/html_text.dart';
 import 'package:spigaa/data/classic/jsf.dart';
-import 'package:spigaa/data/classic/brazilian_date.dart';
 
 /// Enrolled classes from the "Componente Curricular" table: each row carries
 /// a `form_acessarTurmaVirtual` form with the `courseSectionId` hidden input, the

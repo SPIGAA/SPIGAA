@@ -1,8 +1,7 @@
 // Highlighting of the in-progress class on the shared ClassSlotCard.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/theme.dart';
 import 'package:spigaa/domain/schedule_merge.dart';
 import 'package:spigaa/widgets/class_slot_card.dart';

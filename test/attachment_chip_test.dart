@@ -6,9 +6,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/features/classic/attachment_downloader.dart';
 import 'package:spigaa/features/courses/attachment_chip.dart';

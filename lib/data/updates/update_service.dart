@@ -5,13 +5,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-
-import 'package:spigaa/data/logging.dart';
-
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/core/update_config.dart';
+import 'package:spigaa/data/logging.dart';
 import 'package:spigaa/data/updates/apk_installer.dart';
 import 'package:spigaa/data/updates/github_release_client.dart';
 import 'package:spigaa/data/updates/installed_app_info.dart';

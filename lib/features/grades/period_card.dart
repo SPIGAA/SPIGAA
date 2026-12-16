@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-
 import 'package:spigaa/app/l10n.dart';
-import 'package:spigaa/models.dart';
 import 'package:spigaa/domain/grades_calc.dart';
 import 'package:spigaa/features/grades/grade_badge.dart';
+import 'package:spigaa/models.dart';
 
 /// Header card with the period-wide average.
 class PeriodCard extends StatelessWidget {

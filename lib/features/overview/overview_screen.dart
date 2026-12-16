@@ -1,16 +1,15 @@
 import 'package:material_ui/material_ui.dart';
-
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/domain/schedule_merge.dart';
-import 'package:spigaa/state/app_state.dart';
-import 'package:spigaa/widgets/user_avatar.dart';
-import 'package:spigaa/widgets/responsive_content.dart';
-import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
 import 'package:spigaa/features/activities/activities_card.dart';
 import 'package:spigaa/features/news/portal_news_card.dart';
 import 'package:spigaa/features/overview/academic_summary_card.dart';
-import 'package:spigaa/features/profile/profile_screen.dart';
 import 'package:spigaa/features/overview/today_classes.dart';
+import 'package:spigaa/features/profile/profile_screen.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
+import 'package:spigaa/widgets/user_avatar.dart';
 
 /// Home: greeting, today's classes, activities, portal news, and the academic
 /// summary at the end.

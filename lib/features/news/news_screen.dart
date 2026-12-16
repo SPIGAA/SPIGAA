@@ -1,16 +1,15 @@
 import 'package:material_ui/material_ui.dart';
-
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/news/news_tile.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/widgets/classic_link_prompt.dart';
 import 'package:spigaa/widgets/empty_state_card.dart';
 import 'package:spigaa/widgets/responsive_content.dart';
-import 'package:spigaa/features/classic/classic_error_text.dart';
-import 'package:spigaa/features/classic/classic_link_screen.dart';
-import 'package:spigaa/features/news/news_tile.dart';
 
 /// All portal news (the Home card previews five).
 class NewsScreen extends StatefulWidget {

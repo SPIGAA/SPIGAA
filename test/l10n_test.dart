@@ -1,12 +1,11 @@
 // The app must render localized strings and follow the active locale, so no
 // user-facing label is hardcoded (docs/localization.md).
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
-import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/features/profile/profile_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'localized_app.dart';
 

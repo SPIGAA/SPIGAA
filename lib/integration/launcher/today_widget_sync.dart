@@ -13,15 +13,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show basicLocaleListResolution;
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
-
 import 'package:spigaa/app/l10n.dart';
-import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/services.dart';
+import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/tls_policy.dart';
 import 'package:spigaa/domain/next_class_widget_snapshot.dart';
 import 'package:spigaa/domain/today_widget_snapshot.dart';
 import 'package:spigaa/models.dart';
+import 'package:workmanager/workmanager.dart';
 
 /// Android manifest `receiver` class (package-relative).
 const String todayWidgetAndroidName = 'com.SPIGAA.SPIGAA.TodayWidgetProvider';

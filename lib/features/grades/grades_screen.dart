@@ -1,23 +1,22 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-
 import 'package:spigaa/app/l10n.dart';
-import 'package:spigaa/core/navigation.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/core/models/grades.dart';
+import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/grades/grade_failure_card.dart';
+import 'package:spigaa/features/grades/period_card.dart';
+import 'package:spigaa/features/grades/subject_card.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
 import 'package:spigaa/widgets/classic_link_prompt.dart';
 import 'package:spigaa/widgets/empty_state_card.dart';
 import 'package:spigaa/widgets/load_progress_snack_bar.dart';
 import 'package:spigaa/widgets/responsive_content.dart';
-import 'package:spigaa/features/classic/classic_error_text.dart';
-import 'package:spigaa/features/classic/classic_link_screen.dart';
-import 'package:spigaa/features/grades/grade_failure_card.dart';
-import 'package:spigaa/features/grades/period_card.dart';
-import 'package:spigaa/features/grades/subject_card.dart';
 
 /// Grades: period average card + subject cards expandable into units ->
 /// evaluations.

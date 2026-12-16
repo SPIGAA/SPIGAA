@@ -1,14 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:html/dom.dart' hide Text;
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/data/classic/classic.dart';
-import 'package:spigaa/models.dart';
-import 'package:spigaa/widgets/empty_state_card.dart';
 import 'package:spigaa/features/classic/classic_error_text.dart';
 import 'package:spigaa/features/courses/quiz_intro_screen.dart';
 import 'package:spigaa/features/courses/quiz_result_screen.dart';
 import 'package:spigaa/features/courses/quiz_tile.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Quiz tab (source label: "Questionários"). Rows with attempts left open the
 /// answering flow on tap, even after a previous submission; rows with no

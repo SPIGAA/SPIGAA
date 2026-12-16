@@ -1,17 +1,16 @@
 // Shell: the five destinations and the off-screen SIGAA host staying out
 // of the way while unlinked.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:webview_all/webview_all.dart';
-
-import 'package:spigaa/integration/classic/classic_data_host.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/navigation.dart';
 import 'package:spigaa/features/grades/grades_screen.dart';
 import 'package:spigaa/features/home/home_shell.dart';
 import 'package:spigaa/features/schedule/schedule_screen.dart';
-import 'package:spigaa/app/navigation.dart';
+import 'package:spigaa/integration/classic/classic_data_host.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/widgets/user_avatar.dart';
+import 'package:webview_all/webview_all.dart';
 
 import 'localized_app.dart';
 

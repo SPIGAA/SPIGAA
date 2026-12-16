@@ -1,9 +1,8 @@
 // The main screen's AppBar action must show the SIGAA photo when
 // linked, falling back to the person icon otherwise (shared UserAvatar).
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/features/overview/overview_screen.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/app_state.dart';

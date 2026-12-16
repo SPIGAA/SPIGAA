@@ -1,9 +1,8 @@
 // The profile avatar must show the SIGAA photo (verFoto id+key) once
 // linked, while keeping the letter child as the load/error fallback.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/features/profile/profile_screen.dart';
 import 'package:spigaa/state/app_state.dart';
 

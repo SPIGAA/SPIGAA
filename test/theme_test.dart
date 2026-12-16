@@ -1,10 +1,9 @@
 // Appearance preferences live in AppState so they can be persisted and read
 // before the first frame.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:spigaa/app/theme.dart';
 import 'package:spigaa/features/profile/appearance_card.dart';
 import 'package:spigaa/features/profile/profile_screen.dart';
