@@ -16,6 +16,8 @@
   "restoreFailureMessage": "Your saved session is still available, but we couldn't load your data. Check your connection and try again.",
   "restoreSignInButton": "Go to sign in",
   "loginFailedTitle": "Couldn't sign in",
+  "widgetCleanupFailedTitle": "Couldn't clear the widgets",
+  "widgetCleanupFailedMessage": "You are signed out, but widgets may still show old data. Try clearing them again.",
   "loginSuccess": "Welcome, {name}!",
   "@loginSuccess": {
     "placeholders": {

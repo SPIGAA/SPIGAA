@@ -10,6 +10,7 @@ import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
+import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/services.dart';
@@ -31,6 +32,10 @@ enum AppStatus {
   error,
 }
 
+enum WidgetCleanupStatus { idle, pending, failed }
+
+enum _LogoutOutcome { completed, sessionChanged, sessionRemovalFailed }
+
 /// Single source of truth for the session and data loaded from both backends.
 class AppState extends ChangeNotifier {
   AppState({
@@ -40,8 +45,10 @@ class AppState extends ChangeNotifier {
     UpdateController? updateController,
     this.classicSourceOverride,
     ClassicContentController? classicContentOverride,
+    ClassicDataController? classicDataOverride,
     this.classicRecoveryOverride,
   }) : _client = client ?? http.Client(),
+       classicData = classicDataOverride ?? ClassicDataController(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
        updateController = updateController ?? UpdateController(),
        ui = UIState() {
@@ -87,7 +94,7 @@ class AppState extends ChangeNotifier {
 
   /// Hidden SIGAA session WebView: the production transport for SIGAA
   /// pages (attached by `ClassicDataHost` while linked).
-  final ClassicDataController classicData = ClassicDataController();
+  final ClassicDataController classicData;
 
   /// Android in-app update checks/downloads from GitHub Releases.
   final UpdateController updateController;
@@ -128,6 +135,8 @@ class AppState extends ChangeNotifier {
   /// Bumped on logout: a recovery that was still starting must not resurrect
   /// the session after the user signed out.
   int _sessionEpoch = 0;
+  Future<_LogoutOutcome>? _logoutInFlight;
+  Future<void> _classicCredentialsQueue = Future<void>.value();
 
   /// True while the post-recovery sequence runs. The `ready` transition it
   /// causes must not start a second, full grades reload.
@@ -333,10 +342,6 @@ class AppState extends ChangeNotifier {
         // Fallback: full reload.
         await ensureGradesLoaded();
       }
-      // The academic data is as complete as it can be: a full reload would
-      // only repeat the same requests.
-      _gradesLoaded = true;
-
       // Recheck the session epoch after the grade reload awaits. If the user
       // signed out while recovery was running, drop the result so we don't
       // overwrite the login prompt.
@@ -344,6 +349,10 @@ class AppState extends ChangeNotifier {
         appLog('classicRecovery: success ignored (signed out after reload)');
         return;
       }
+
+      // The academic data is as complete as it can be: a full reload would
+      // only repeat the same requests.
+      _gradesLoaded = true;
 
       // 5. Notify listeners (markClassicLinked already does, but ensure).
       notifyListeners();
@@ -354,6 +363,7 @@ class AppState extends ChangeNotifier {
           schedule: schedule,
           todayWeekday: DateTime.now().weekday % 7 + 1,
           userName: userProfile?.fullName ?? '',
+          sessionRecord: _api == null ? null : sessionRecordFor(_api!.session),
         ),
       );
       unawaited(synchronizeTodayWidgetBackgroundRefresh());
@@ -366,6 +376,11 @@ class AppState extends ChangeNotifier {
   }
 
   AppStatus status = AppStatus.loggedOut;
+  WidgetCleanupStatus widgetCleanupStatus = WidgetCleanupStatus.idle;
+  Object? widgetCleanupError;
+  bool _widgetCleanupNeedsSessionRemoval = false;
+  String? _widgetCleanupExpectedSessionRecord;
+  bool _widgetCleanupChecksExpectedSession = false;
 
   /// Home destination selected by the app and Android widget launch intents.
   int get homeTabIndex => ui.homeTabIndex;
@@ -437,7 +452,7 @@ class AppState extends ChangeNotifier {
   Enrollment? get enrollment => enrollments.isEmpty ? null : enrollments.first;
   int? get studentId => enrollment?.studentId;
 
-  static const _kToken = 'session_json';
+  static const _kToken = sessionRecordKey;
   static const _kClassicLinked = 'classic_linked';
   static const _kClassicPhoto = 'classic_photo';
 
@@ -454,6 +469,10 @@ class AppState extends ChangeNotifier {
 
   /// Explicit language choice; null follows the device's preferred locale.
   Locale? get localePreference => ui.localePreference;
+
+  /// Preference persistence errors, keyed by the operation that failed.
+  Map<UIPreferenceOperation, Object> get preferenceErrors =>
+      ui.preferenceErrors;
 
   set localePreference(Locale? locale) {
     ui.localePreference = locale;
@@ -527,14 +546,28 @@ class AppState extends ChangeNotifier {
   /// Remembers the credentials the user just typed, so the SIGAA login
   /// can reuse them later. Never throws: a storage failure only means the
   /// SIGAA link stays unavailable.
-  Future<void> _saveClassicCredentials(String username, String password) async {
+  Future<void> _saveClassicCredentials(
+    String username,
+    String password, {
+    required int epoch,
+    required ApiClient api,
+  }) async {
+    final previous = _classicCredentialsQueue;
+    final completed = Completer<void>();
+    _classicCredentialsQueue = completed.future;
     try {
-      await _classicCredentials.save(username, password);
-    } catch (e) {
-      appLog(
-        '_saveClassicCredentials: could not save credentials '
-        '(${e.runtimeType})',
-      );
+      await previous;
+      if (epoch != _sessionEpoch || !identical(_api, api)) return;
+      try {
+        await _classicCredentials.save(username, password);
+      } catch (error) {
+        appLog(
+          '_saveClassicCredentials: could not save credentials '
+          '(${error.runtimeType})',
+        );
+      }
+    } finally {
+      completed.complete();
     }
   }
 
@@ -577,26 +610,42 @@ class AppState extends ChangeNotifier {
 
   /// Restore a previously persisted session, if any.
   Future<void> restore() async {
+    while (true) {
+      final pendingLogout = _logoutInFlight;
+      if (pendingLogout == null) break;
+      try {
+        await pendingLogout;
+      } catch (error) {
+        _restoreFailed(error);
+        return;
+      }
+    }
+
+    final epoch = ++_sessionEpoch;
     status = AppStatus.restoring;
     failure = null;
     detail = '';
     notifyListeners();
 
-    late final SharedPreferences prefs;
+    late final String? raw;
     try {
-      prefs = await SharedPreferences.getInstance();
+      raw = await SessionRecordStore.exclusive(
+        (prefs) async => prefs.getString(_kToken),
+      );
     } catch (e) {
-      _restoreFailed(e);
+      if (epoch == _sessionEpoch) _restoreFailed(e);
       return;
     }
-    final raw = prefs.getString(_kToken);
+    if (epoch != _sessionEpoch) return;
     if (raw == null) {
       appLog('restore: no saved session; showing sign-in');
       _session = null;
       _api = null;
       status = AppStatus.loggedOut;
       notifyListeners();
-      unawaited(clearTodayWidget());
+      unawaited(
+        _clearWidgetAfterRestore(epoch: epoch, expectedSessionRecord: null),
+      );
       return;
     }
     appLog('restore: saved session found; validating');
@@ -612,34 +661,37 @@ class AppState extends ChangeNotifier {
       );
       _api = ApiClient(auth: _auth, session: _session!, client: _client);
     } catch (e) {
+      if (epoch != _sessionEpoch) return;
       appLog(
         'restore: malformed saved session; requesting sign-in '
         '(${e.runtimeType})',
       );
-      try {
-        await prefs.remove(_kToken);
-      } catch (storageError) {
-        appLog(
-          'restore: could not remove malformed session '
-          '(${storageError.runtimeType})',
-        );
-      }
       _session = null;
       _api = null;
       status = AppStatus.loggedOut;
       notifyListeners();
-      unawaited(clearTodayWidget());
+      unawaited(
+        _clearWidgetAfterRestore(epoch: epoch, expectedSessionRecord: raw),
+      );
       return;
     }
 
     try {
-      await _loadAll();
+      if (!await _loadAll(epoch: epoch)) return;
+      if (epoch != _sessionEpoch) return;
       appLog('restore: session revalidated');
     } on AuthException catch (e) {
+      if (epoch != _sessionEpoch) return;
       if (e.kind == AuthFailure.sessionExpired) {
         appLog('restore: saved session expired; requesting sign-in');
         try {
-          await logout();
+          final outcome = await _beginLogout(
+            expectedSessionRecord: raw,
+            checkExpectedSession: true,
+          );
+          if (outcome == _LogoutOutcome.sessionChanged) {
+            await restore();
+          }
         } catch (storageError) {
           _restoreFailed(storageError);
         }
@@ -649,6 +701,7 @@ class AppState extends ChangeNotifier {
         _restoreFailed(e);
       }
     } catch (e) {
+      if (epoch != _sessionEpoch) return;
       // Keep the token and offer retry instead of sending a returning user to
       // the sign-in form for transient API or storage failures.
       unawaited(markNextClassWidgetOffline());
@@ -677,66 +730,148 @@ class AppState extends ChangeNotifier {
         'signInInstead: could not clear the saved session '
         '(${error.runtimeType})',
       );
-      _session = null;
-      _api = null;
-      status = AppStatus.loggedOut;
-      failure = null;
-      detail = '';
-      notifyListeners();
+      _restoreFailed(error);
     }
   }
 
   Future<void> login(String username, String password) async {
+    while (true) {
+      final pendingLogout = _logoutInFlight;
+      if (pendingLogout == null) break;
+      try {
+        await pendingLogout;
+      } catch (error) {
+        _fail(AuthFailure.unknown, error.runtimeType.toString());
+        return;
+      }
+    }
+
+    final epoch = ++_sessionEpoch;
+    _api = null;
+    widgetCleanupStatus = WidgetCleanupStatus.idle;
+    widgetCleanupError = null;
+    _widgetCleanupNeedsSessionRemoval = false;
+    _widgetCleanupExpectedSessionRecord = null;
+    _widgetCleanupChecksExpectedSession = false;
     status = AppStatus.loading;
     detail = '';
     failure = null;
     notifyListeners();
     try {
-      _session = await _auth.login(username, password);
-      await _persist();
-      await _saveClassicCredentials(username, password);
-      _api = ApiClient(auth: _auth, session: _session!, client: _client);
-      await _loadAll();
+      final authenticatedSession = await _auth.login(username, password);
+      if (epoch != _sessionEpoch) return;
+      _session = authenticatedSession;
+      final api = ApiClient(auth: _auth, session: _session!, client: _client);
+      _api = api;
+      if (await _persistIfCurrent(
+            epoch: epoch,
+            api: api,
+            replaceExisting: true,
+          ) ==
+          null) {
+        return;
+      }
+      await _saveClassicCredentials(username, password, epoch: epoch, api: api);
+      if (!await _loadAll(epoch: epoch, apiOverride: api)) return;
+      if (epoch != _sessionEpoch) return;
       appLog('LOGIN OK — profile/enrollment/schedule data loaded');
     } on AuthException catch (e) {
+      if (epoch != _sessionEpoch) return;
       appLog('LOGIN FAILED [${e.kind.name}]');
       _fail(e.kind, e.message);
     } catch (e) {
+      if (epoch != _sessionEpoch) return;
       appLog('LOGIN FAILED [unexpected] ${e.runtimeType}');
       _fail(AuthFailure.unknown, e.runtimeType.toString());
     }
   }
 
   Future<void> refresh() async {
-    if (_api == null) return;
+    final api = _api;
+    if (api == null) return;
+    final epoch = _sessionEpoch;
     status = AppStatus.refreshing;
     notifyListeners();
     try {
-      await _loadAll();
+      if (!await _loadAll(epoch: epoch, apiOverride: api)) return;
+      if (epoch != _sessionEpoch || !identical(_api, api)) return;
       await refreshGrades();
       appLog('refresh: data updated');
     } on AuthException catch (e) {
+      if (epoch != _sessionEpoch || !identical(_api, api)) return;
       appLog('refresh FAILED [${e.kind.name}]');
       unawaited(markNextClassWidgetOffline());
       _fail(e.kind, e.message);
     } catch (e) {
+      if (epoch != _sessionEpoch || !identical(_api, api)) return;
       appLog('refresh FAILED [unexpected] ${e.runtimeType}');
       unawaited(markNextClassWidgetOffline());
       _fail(AuthFailure.unknown, e.runtimeType.toString());
     }
   }
 
-  Future<void> _loadAll() async {
-    final api = _api!;
-    userProfile = await api.getUserProfile();
-    enrollments = await api.getEnrollments();
-    final id = studentId;
-    if (id != null) {
-      // Same sequence the traced app used.
-      schedule = await api.getSchedule(id);
-      _session = api.session; // token may have been refreshed
-      await _persist();
+  Future<bool> _loadAll({int? epoch, ApiClient? apiOverride}) async {
+    final currentEpoch = epoch ?? _sessionEpoch;
+    final api = apiOverride ?? _api;
+    if (api == null) return false;
+    bool isCurrent() => currentEpoch == _sessionEpoch && identical(_api, api);
+    if (!isCurrent()) return false;
+    var expectedPersistedRecord = sessionRecordFor(api.session);
+
+    Future<void> persistRefreshedSessionIfNeeded() async {
+      if (!isCurrent()) return;
+      if (sessionRecordFor(api.session) == expectedPersistedRecord) return;
+      final persistedRecord = await _persistIfCurrent(
+        epoch: currentEpoch,
+        api: api,
+        expectedPersistedRecord: expectedPersistedRecord,
+      );
+      if (persistedRecord != null) expectedPersistedRecord = persistedRecord;
     }
+
+    Future<T> loadRequest<T>(Future<T> Function() request) async {
+      late final T result;
+      try {
+        result = await request();
+      } catch (requestError, requestStackTrace) {
+        try {
+          await persistRefreshedSessionIfNeeded();
+        } catch (persistenceError) {
+          appLog(
+            '_loadAll: request failed (${requestError.runtimeType}) and '
+            'refreshed-session persistence failed '
+            '(${persistenceError.runtimeType})',
+          );
+        }
+        Error.throwWithStackTrace(requestError, requestStackTrace);
+      }
+      await persistRefreshedSessionIfNeeded();
+      return result;
+    }
+
+    final loadedProfile = await loadRequest(api.getUserProfile);
+    if (!isCurrent()) return false;
+    final loadedEnrollments = await loadRequest(api.getEnrollments);
+    if (!isCurrent()) return false;
+    final loadedSchedule = loadedEnrollments.isEmpty
+        ? const <ScheduleDay>[]
+        : await loadRequest(
+            () => api.getSchedule(loadedEnrollments.first.studentId),
+          );
+    if (!isCurrent()) return false;
+
+    userProfile = loadedProfile;
+    enrollments = loadedEnrollments;
+    schedule = loadedSchedule;
+    _session = api.session;
+    final persistedRecord = await _persistIfCurrent(
+      epoch: currentEpoch,
+      api: api,
+      expectedPersistedRecord: expectedPersistedRecord,
+    );
+    if (persistedRecord == null) return false;
+    expectedPersistedRecord = persistedRecord;
+    if (!isCurrent()) return false;
     status = AppStatus.ready;
     notifyListeners();
     // Keep the launcher widget in sync; never blocks the UI.
@@ -745,9 +880,11 @@ class AppState extends ChangeNotifier {
         schedule: schedule,
         todayWeekday: DateTime.now().weekday % 7 + 1,
         userName: userProfile?.fullName ?? '',
+        sessionRecord: sessionRecordFor(api.session),
       ),
     );
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    return true;
   }
 
   /// Refreshes grades from the linked SIGAA WebView. Meu IFSC's
@@ -1255,14 +1392,183 @@ class AppState extends ChangeNotifier {
     return completer.future;
   }
 
-  Future<void> _persist() async {
-    final s = _session;
-    if (s == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kToken,
-      '${s.accessToken}|${s.refreshToken}|${s.expiresAt.millisecondsSinceEpoch}',
-    );
+  Future<String?> _persistIfCurrent({
+    required int epoch,
+    required ApiClient api,
+    String? expectedPersistedRecord,
+    bool replaceExisting = false,
+  }) async {
+    return SessionRecordStore.exclusive((prefs) async {
+      if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+      var raw = sessionRecordFor(api.session);
+      final previousRaw = prefs.getString(_kToken);
+      if (!replaceExisting && previousRaw != expectedPersistedRecord) {
+        final latestSession = parseSessionRecord(previousRaw);
+        if (latestSession == null || previousRaw == null) {
+          throw StateError('The saved session changed unexpectedly.');
+        }
+        await repairSessionOwnerTransfer(prefs, storedRecord: previousRaw);
+        if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+        api.session = latestSession;
+        _session = latestSession;
+        return previousRaw;
+      }
+      if (replaceExisting && previousRaw != raw) {
+        await prefs.remove(sessionOwnerKey);
+        await prefs.remove(sessionOwnerTransferKey);
+        await prefs.reload();
+        if (prefs.getString(sessionOwnerKey) != null ||
+            prefs.getString(sessionOwnerTransferKey) != null) {
+          throw StateError('Previous widget ownership could not be cleared.');
+        }
+      }
+
+      var persistedRaw = previousRaw;
+      while (true) {
+        if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+        if (!replaceExisting && persistedRaw != null && persistedRaw != raw) {
+          await repairSessionOwnerTransfer(prefs, storedRecord: persistedRaw);
+          if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+          await prepareSessionOwnerTransfer(
+            prefs,
+            previousRecord: persistedRaw,
+            nextRecord: raw,
+          );
+          if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+        }
+
+        final latestAfterWrite = sessionRecordFor(api.session);
+        if (latestAfterWrite != raw) {
+          raw = latestAfterWrite;
+          continue;
+        }
+
+        final wrote = await prefs.setString(_kToken, raw);
+        if (!wrote) {
+          await prefs.reload();
+          if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+          if (prefs.getString(_kToken) != raw) {
+            throw StateError('The session record could not be saved.');
+          }
+        }
+
+        persistedRaw = raw;
+        await repairSessionOwnerTransfer(prefs, storedRecord: raw);
+        if (epoch != _sessionEpoch || !identical(_api, api)) return null;
+        if (prefs.getString(_kToken) != raw) {
+          throw StateError('The session record changed while it was saved.');
+        }
+
+        final latestRaw = sessionRecordFor(api.session);
+        if (latestRaw != raw) {
+          raw = latestRaw;
+          continue;
+        }
+        _session = api.session;
+        return raw;
+      }
+    });
+  }
+
+  void _recordWidgetCleanup(TodayWidgetClearResult result) {
+    widgetCleanupError = result.widgetError;
+    widgetCleanupStatus = result.widgetError == null
+        ? WidgetCleanupStatus.idle
+        : WidgetCleanupStatus.failed;
+    _widgetCleanupNeedsSessionRemoval = false;
+    _widgetCleanupExpectedSessionRecord = null;
+    _widgetCleanupChecksExpectedSession = true;
+    if (result.widgetError != null) {
+      appLog('widget cleanup failed (${result.widgetError.runtimeType})');
+    }
+  }
+
+  Future<void> _clearWidgetAfterRestore({
+    required int epoch,
+    required String? expectedSessionRecord,
+  }) async {
+    try {
+      final result = await clearTodayWidget(
+        expectedSessionRecord: expectedSessionRecord,
+        checkExpectedSession: true,
+      );
+      if (epoch != _sessionEpoch || !result.sessionRemoved) return;
+      _recordWidgetCleanup(result);
+      notifyListeners();
+    } catch (error) {
+      if (epoch != _sessionEpoch) return;
+      widgetCleanupStatus = WidgetCleanupStatus.failed;
+      widgetCleanupError = error;
+      _widgetCleanupNeedsSessionRemoval = true;
+      _widgetCleanupExpectedSessionRecord = expectedSessionRecord;
+      _widgetCleanupChecksExpectedSession = true;
+      appLog('restore: widget clear failed (${error.runtimeType})');
+      notifyListeners();
+    }
+  }
+
+  Future<void> retryWidgetCleanup() async {
+    if ((status != AppStatus.loggedOut && status != AppStatus.error) ||
+        widgetCleanupStatus != WidgetCleanupStatus.failed ||
+        _logoutInFlight != null) {
+      return;
+    }
+    final epoch = _sessionEpoch;
+    final transition = Completer<_LogoutOutcome>();
+    late final Future<_LogoutOutcome> trackedTransition;
+    trackedTransition = transition.future.whenComplete(() {
+      if (identical(_logoutInFlight, trackedTransition)) {
+        _logoutInFlight = null;
+      }
+    });
+    _logoutInFlight = trackedTransition;
+    final needsSessionRemoval = _widgetCleanupNeedsSessionRemoval;
+    final expectedSessionRecord = _widgetCleanupExpectedSessionRecord;
+    final checkExpectedSession = _widgetCleanupChecksExpectedSession;
+    widgetCleanupStatus = WidgetCleanupStatus.pending;
+    widgetCleanupError = null;
+    notifyListeners();
+    var outcome = _LogoutOutcome.completed;
+
+    try {
+      final result = await clearTodayWidget(
+        expectedSessionRecord: expectedSessionRecord,
+        checkExpectedSession: checkExpectedSession,
+        removeSession: needsSessionRemoval,
+      );
+      if (epoch != _sessionEpoch) {
+        outcome = _LogoutOutcome.sessionChanged;
+        return;
+      }
+      if (result.sessionRemoved) {
+        _recordWidgetCleanup(result);
+        if (needsSessionRemoval) {
+          status = AppStatus.loggedOut;
+          detail = '';
+          failure = null;
+        }
+      } else {
+        widgetCleanupStatus = WidgetCleanupStatus.idle;
+        widgetCleanupError = null;
+        _widgetCleanupNeedsSessionRemoval = false;
+        _widgetCleanupExpectedSessionRecord = null;
+        _widgetCleanupChecksExpectedSession = true;
+        outcome = _LogoutOutcome.sessionChanged;
+        if (checkExpectedSession) unawaited(restore());
+      }
+    } catch (error) {
+      if (epoch != _sessionEpoch) {
+        outcome = _LogoutOutcome.sessionChanged;
+        return;
+      }
+      widgetCleanupStatus = WidgetCleanupStatus.failed;
+      widgetCleanupError = error;
+      outcome = _LogoutOutcome.sessionRemovalFailed;
+      appLog('widget cleanup retry failed (${error.runtimeType})');
+    } finally {
+      if (epoch == _sessionEpoch) notifyListeners();
+      transition.complete(outcome);
+    }
   }
 
   void _fail(AuthFailure kind, String technicalDetail) {
@@ -1273,42 +1579,118 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    final outcome = await _beginLogout();
+    if (outcome == _LogoutOutcome.sessionChanged) {
+      await _beginLogout();
+    }
+  }
+
+  Future<_LogoutOutcome> _beginLogout({
+    String? expectedSessionRecord,
+    bool checkExpectedSession = false,
+  }) {
+    final pendingLogout = _logoutInFlight;
+    if (pendingLogout != null) return pendingLogout;
+
+    final epoch = ++_sessionEpoch;
+    final logout = _performLogout(
+      epoch,
+      expectedSessionRecord: expectedSessionRecord,
+      checkExpectedSession: checkExpectedSession,
+    );
+    late final Future<_LogoutOutcome> trackedLogout;
+    trackedLogout = logout.whenComplete(() {
+      if (identical(_logoutInFlight, trackedLogout)) {
+        _logoutInFlight = null;
+      }
+    });
+    _logoutInFlight = trackedLogout;
+    return trackedLogout;
+  }
+
+  Future<_LogoutOutcome> _performLogout(
+    int epoch, {
+    String? expectedSessionRecord,
+    bool checkExpectedSession = false,
+  }) async {
     // Cancel any pending recovery so a late completion cannot publish ready
-    // or write grades.
-    _sessionEpoch++;
+    // or write grades. Invalidate grade callbacks before cleanup can await.
+    _api = null;
+    _session = null;
+    _invalidateGrades(clearGrades: true);
     _classicRecovery.cancel();
     _recoveryEpisodeBudget = 0;
     _failedSubjectSections.clear();
 
+    if (!checkExpectedSession) {
+      widgetCleanupStatus = WidgetCleanupStatus.pending;
+      widgetCleanupError = null;
+    }
+    Object? sessionClearError;
+    try {
+      final result = await clearTodayWidget(
+        expectedSessionRecord: expectedSessionRecord,
+        checkExpectedSession: checkExpectedSession,
+      );
+      if (!result.sessionRemoved) {
+        if (checkExpectedSession) return _LogoutOutcome.sessionChanged;
+        throw StateError('The saved session was not removed.');
+      }
+      widgetCleanupStatus = WidgetCleanupStatus.pending;
+      widgetCleanupError = null;
+      _recordWidgetCleanup(result);
+    } catch (error) {
+      sessionClearError = error;
+      widgetCleanupStatus = WidgetCleanupStatus.failed;
+      widgetCleanupError = error;
+      _widgetCleanupNeedsSessionRemoval = true;
+      _widgetCleanupExpectedSessionRecord = expectedSessionRecord;
+      _widgetCleanupChecksExpectedSession = checkExpectedSession;
+      appLog('logout: session revocation failed (${error.runtimeType})');
+    }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kToken);
     await prefs.remove(_kClassicLinked);
     await prefs.remove(_kClassicPhoto);
+    final previousCredentialOperation = _classicCredentialsQueue;
+    final credentialsCleared = Completer<void>();
+    _classicCredentialsQueue = credentialsCleared.future;
     try {
+      await previousCredentialOperation;
       await _classicCredentials.clear();
-    } catch (e) {
-      appLog('logout: could not clear portal credentials (${e.runtimeType})');
+    } catch (error) {
+      appLog(
+        'logout: could not clear portal credentials (${error.runtimeType})',
+      );
+    } finally {
+      credentialsCleared.complete();
     }
-    appLog('logout: session ended');
-    _session = null;
-    _api = null;
     userProfile = null;
     enrollments = const [];
     schedule = const [];
     grades = const [];
-    _invalidateGrades(clearGrades: true);
     classicContent.invalidateAll();
     _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;
     await classicData.clearSession();
+    if (epoch != _sessionEpoch) return _LogoutOutcome.sessionChanged;
     ui.resetNavigation();
-    status = AppStatus.loggedOut;
-    detail = '';
-    failure = null;
+    if (epoch != _sessionEpoch) return _LogoutOutcome.sessionChanged;
+    if (sessionClearError == null) {
+      appLog('logout: session ended');
+      status = AppStatus.loggedOut;
+      detail = '';
+      failure = null;
+    } else {
+      status = AppStatus.error;
+      detail = 'Could not clear the saved session.';
+      failure = AuthFailure.unknown;
+    }
     notifyListeners();
-    unawaited(clearTodayWidget());
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    return sessionClearError == null
+        ? _LogoutOutcome.completed
+        : _LogoutOutcome.sessionRemovalFailed;
   }
 
   @override

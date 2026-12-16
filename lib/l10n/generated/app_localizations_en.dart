@@ -61,6 +61,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginFailedTitle => 'Couldn\'t sign in';
 
   @override
+  String get widgetCleanupFailedTitle => 'Couldn\'t clear the widgets';
+
+  @override
+  String get widgetCleanupFailedMessage =>
+      'You are signed out, but widgets may still show old data. Try clearing them again.';
+
+  @override
   String loginSuccess(String name) {
     return 'Welcome, $name!';
   }

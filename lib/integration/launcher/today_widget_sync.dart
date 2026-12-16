@@ -10,11 +10,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show basicLocaleListResolution;
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/services.dart';
 import 'package:spigaa/data/tls_policy.dart';
 import 'package:spigaa/domain/next_class_widget_snapshot.dart';
@@ -22,7 +24,7 @@ import 'package:spigaa/domain/today_widget_snapshot.dart';
 import 'package:spigaa/models.dart';
 
 /// Android manifest `receiver` class (package-relative).
-const String todayWidgetAndroidName = 'TodayWidgetProvider';
+const String todayWidgetAndroidName = 'com.SPIGAA.SPIGAA.TodayWidgetProvider';
 
 /// iOS `StaticConfiguration(kind:)`.
 const String todayWidgetIOSName = 'TodayWidget';
@@ -33,17 +35,23 @@ const String _todayWidgetAppGroupChannel = 'spigaa/widget_app_group';
 
 /// Single key holding the whole snapshot, so both platforms read one string.
 const String todayWidgetDataKey = 'today_widget_json';
-const String nextClassWidgetAndroidName = 'NextClassWidgetProvider';
+const String nextClassWidgetAndroidName =
+    'com.SPIGAA.SPIGAA.NextClassWidgetProvider';
 const String nextClassWidgetIOSName = 'NextClassWidget';
 const String nextClassWidgetDataKey = 'next_class_widget_json';
 const String _nextClassWidgetCacheKey = 'next_class_widget_cache';
-const String _sessionKey = 'session_json';
+const String _sessionKey = sessionRecordKey;
+const String _nextClassWidgetOwnerKey = 'next_class_widget_owner';
 const String _taskName = 'refreshTodayWidget';
-const String _uniqueWorkName = 'studentPortalHourlyWidgetRefresh';
+const String _uniqueWorkName = 'spigaaHourlyWidgetRefresh';
 
-/// Loads the localizations for the current platform locale.
-Future<AppLocalizations> _l10n() =>
-    AppLocalizations.delegate.load(PlatformDispatcher.instance.locale);
+/// Loads localizations for the device locale, falling back to the app default.
+Future<AppLocalizations> _l10n() {
+  final locale = basicLocaleListResolution([
+    PlatformDispatcher.instance.locale,
+  ], AppLocalizations.supportedLocales);
+  return AppLocalizations.delegate.load(locale);
+}
 
 Future<String> _resolvedAppGroupId() async {
   if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -55,19 +63,69 @@ Future<String> _resolvedAppGroupId() async {
   return todayWidgetAppGroupId;
 }
 
-String _serializeSession(Session session) =>
-    '${session.accessToken}|${session.refreshToken}|'
-    '${session.expiresAt.millisecondsSinceEpoch}';
+String _serializeSession(Session session) => sessionRecordFor(session);
+
+int _foregroundPublicationEpoch = 0;
 
 Future<void> _pushTodayWidgetStrict({
   required List<ScheduleDay> schedule,
   required int todayWeekday,
   String userName = '',
   String message = '',
+  String? sessionRecord,
+  int? publicationEpoch,
 }) async {
+  Object? firstError;
+  StackTrace? firstStackTrace;
+  try {
+    await _pushTodaySnapshotStrict(
+      schedule: schedule,
+      todayWeekday: todayWeekday,
+      userName: userName,
+      message: message,
+      publicationEpoch: publicationEpoch,
+    );
+  } catch (error, stackTrace) {
+    firstError = error;
+    firstStackTrace = stackTrace;
+  }
+  try {
+    await _pushNextClassWidgetStrict(
+      schedule: schedule,
+      loggedIn: message.isEmpty,
+      ownerSessionRecord: sessionRecord,
+      publicationEpoch: publicationEpoch,
+    );
+  } catch (error, stackTrace) {
+    firstError ??= error;
+    firstStackTrace ??= stackTrace;
+  }
+  if (firstError != null) {
+    Error.throwWithStackTrace(firstError, firstStackTrace!);
+  }
+}
+
+Future<void> _pushTodaySnapshotStrict({
+  required List<ScheduleDay> schedule,
+  required int todayWeekday,
+  String userName = '',
+  String message = '',
+  int? publicationEpoch,
+}) async {
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
+
+  bool isCurrent() =>
+      publicationEpoch == null ||
+      publicationEpoch == _foregroundPublicationEpoch;
+
   final l10n = await _l10n();
+  if (!isCurrent()) return;
   await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-  await HomeWidget.saveWidgetData<String>(
+  if (!isCurrent()) return;
+  final saved = await HomeWidget.saveWidgetData<String>(
     todayWidgetDataKey,
     buildTodayWidgetJson(
       title: l10n.widgetTitle,
@@ -79,13 +137,13 @@ Future<void> _pushTodayWidgetStrict({
       updatedPrefix: l10n.widgetUpdatedPrefix,
     ),
   );
+  if (saved == false) {
+    throw StateError('The Today widget snapshot was not saved.');
+  }
+  if (!isCurrent()) return;
   await HomeWidget.updateWidget(
-    androidName: todayWidgetAndroidName,
+    qualifiedAndroidName: todayWidgetAndroidName,
     iOSName: todayWidgetIOSName,
-  );
-  await _pushNextClassWidgetStrict(
-    schedule: schedule,
-    loggedIn: message.isEmpty,
   );
 }
 
@@ -98,17 +156,28 @@ Future<void> pushTodayWidget({
   required int todayWeekday,
   String userName = '',
   String message = '',
+  String? sessionRecord,
 }) async {
+  final publicationEpoch = _foregroundPublicationEpoch;
   try {
-    await _pushTodayWidgetStrict(
-      schedule: schedule,
-      todayWeekday: todayWeekday,
-      userName: userName,
-      message: message,
-    );
+    await SessionRecordStore.exclusive((prefs) async {
+      if (publicationEpoch != _foregroundPublicationEpoch) return;
+      if (sessionRecord != null &&
+          prefs.getString(sessionRecordKey) != sessionRecord) {
+        return;
+      }
+      await _pushTodayWidgetStrict(
+        schedule: schedule,
+        todayWeekday: todayWeekday,
+        userName: userName,
+        message: message,
+        sessionRecord: sessionRecord,
+        publicationEpoch: publicationEpoch,
+      );
+    });
   } catch (e) {
     if (kDebugMode) {
-      debugPrint('[spigaas/widget] update failed: ${e.runtimeType}');
+      debugPrint('[spigaa/widget] update failed: ${e.runtimeType}');
     }
   }
 }
@@ -118,6 +187,8 @@ Future<void> _pushNextClassWidgetStrict({
   required bool loggedIn,
   bool offline = false,
   DateTime? updatedAt,
+  String? ownerSessionRecord,
+  int? publicationEpoch,
 }) async {
   if (defaultTargetPlatform != TargetPlatform.android &&
       defaultTargetPlatform != TargetPlatform.iOS) {
@@ -130,11 +201,43 @@ Future<void> _pushNextClassWidgetStrict({
     updatedAt: updatedAt,
   );
   final prefs = await SharedPreferences.getInstance();
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
   await prefs.setString(_nextClassWidgetCacheKey, encoded);
+  if (loggedIn && ownerSessionRecord != null) {
+    await prefs.setString(
+      _nextClassWidgetOwnerKey,
+      sessionOwnerFor(ownerSessionRecord)!,
+    );
+  } else {
+    await prefs.remove(_nextClassWidgetOwnerKey);
+  }
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
   await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-  await HomeWidget.saveWidgetData<String>(nextClassWidgetDataKey, encoded);
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
+  final saved = await HomeWidget.saveWidgetData<String>(
+    nextClassWidgetDataKey,
+    encoded,
+  );
+  if (saved == false) {
+    throw StateError('The Next Class widget snapshot was not saved.');
+  }
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
   if (defaultTargetPlatform == TargetPlatform.android) {
-    await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
+    await HomeWidget.updateWidget(
+      qualifiedAndroidName: nextClassWidgetAndroidName,
+    );
   } else {
     await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
   }
@@ -153,13 +256,20 @@ Future<void> pushNextClassWidget({
       defaultTargetPlatform != TargetPlatform.iOS) {
     return;
   }
+  final publicationEpoch = _foregroundPublicationEpoch;
   try {
-    await _pushNextClassWidgetStrict(
-      schedule: schedule,
-      loggedIn: loggedIn,
-      offline: offline,
-      updatedAt: updatedAt,
-    );
+    await SessionRecordStore.exclusive((prefs) async {
+      if (publicationEpoch != _foregroundPublicationEpoch) return;
+      final sessionRecord = prefs.getString(sessionRecordKey);
+      await _pushNextClassWidgetStrict(
+        schedule: schedule,
+        loggedIn: loggedIn,
+        offline: offline,
+        updatedAt: updatedAt,
+        ownerSessionRecord: sessionRecord,
+        publicationEpoch: publicationEpoch,
+      );
+    });
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
@@ -176,23 +286,21 @@ Future<void> markNextClassWidgetOffline() async {
       defaultTargetPlatform != TargetPlatform.iOS) {
     return;
   }
+  final publicationEpoch = _foregroundPublicationEpoch;
   try {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    final cached = prefs.getString(_nextClassWidgetCacheKey);
-    if (cached == null) return;
-    final snapshot = jsonDecode(cached) as Map<String, dynamic>;
-    if (snapshot['loggedIn'] != true) return;
-    snapshot['offline'] = true;
-    final encoded = jsonEncode(snapshot);
-    await prefs.setString(_nextClassWidgetCacheKey, encoded);
-    await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-    await HomeWidget.saveWidgetData<String>(nextClassWidgetDataKey, encoded);
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      await HomeWidget.updateWidget(androidName: nextClassWidgetAndroidName);
-    } else {
-      await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
-    }
+    await SessionRecordStore.exclusive((prefs) async {
+      if (publicationEpoch != _foregroundPublicationEpoch) return;
+      final sessionRecord = prefs.getString(sessionRecordKey);
+      if (sessionRecord == null ||
+          prefs.getString(_nextClassWidgetOwnerKey) !=
+              sessionOwnerFor(sessionRecord)) {
+        return;
+      }
+      await _markNextClassWidgetOfflineStrict(
+        prefs,
+        publicationEpoch: publicationEpoch,
+      );
+    });
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
@@ -203,24 +311,109 @@ Future<void> markNextClassWidgetOffline() async {
   }
 }
 
+Future<void> _markNextClassWidgetOfflineStrict(
+  SharedPreferences prefs, {
+  int? publicationEpoch,
+}) async {
+  final cached = prefs.getString(_nextClassWidgetCacheKey);
+  if (cached == null) return;
+  final snapshot = jsonDecode(cached) as Map<String, dynamic>;
+  if (snapshot['loggedIn'] != true) return;
+  snapshot['offline'] = true;
+  final encoded = jsonEncode(snapshot);
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
+  await prefs.setString(_nextClassWidgetCacheKey, encoded);
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
+  await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
+  final saved = await HomeWidget.saveWidgetData<String>(
+    nextClassWidgetDataKey,
+    encoded,
+  );
+  if (saved == false) {
+    throw StateError('The offline Next Class widget snapshot was not saved.');
+  }
+  if (publicationEpoch != null &&
+      publicationEpoch != _foregroundPublicationEpoch) {
+    return;
+  }
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    await HomeWidget.updateWidget(
+      qualifiedAndroidName: nextClassWidgetAndroidName,
+    );
+  } else {
+    await HomeWidget.updateWidget(iOSName: nextClassWidgetIOSName);
+  }
+}
+
+class TodayWidgetClearResult {
+  const TodayWidgetClearResult({
+    required this.sessionRemoved,
+    this.widgetError,
+  });
+
+  final bool sessionRemoved;
+  final Object? widgetError;
+}
+
 /// Called on logout so the widget stops showing another user's schedule.
-Future<void> clearTodayWidget() async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_sessionKey);
-  } catch (error) {
-    if (kDebugMode) {
+Future<TodayWidgetClearResult> clearTodayWidget({
+  String? expectedSessionRecord,
+  bool checkExpectedSession = false,
+  bool removeSession = true,
+}) {
+  return SessionRecordStore.exclusive((prefs) async {
+    if (checkExpectedSession &&
+        prefs.getString(sessionRecordKey) != expectedSessionRecord) {
+      return const TodayWidgetClearResult(sessionRemoved: false);
+    }
+    if (!removeSession && prefs.getString(_sessionKey) != null) {
+      return const TodayWidgetClearResult(sessionRemoved: false);
+    }
+    final publicationEpoch = ++_foregroundPublicationEpoch;
+    if (removeSession) await prefs.remove(_sessionKey);
+    await prefs.reload();
+    if (prefs.getString(_sessionKey) != null) {
+      throw StateError('The session record could not be cleared.');
+    }
+
+    Object? widgetError;
+    try {
+      await prefs.remove(_nextClassWidgetOwnerKey);
+      await prefs.remove(sessionOwnerTransferKey);
+    } catch (error) {
+      widgetError = error;
+    }
+    try {
+      final l10n = await _l10n();
+      await _pushTodayWidgetStrict(
+        schedule: const [],
+        todayWeekday: 0,
+        message: l10n.widgetLoginPrompt,
+        publicationEpoch: publicationEpoch,
+      );
+    } catch (error) {
+      widgetError ??= error;
+    }
+    if (widgetError != null && kDebugMode) {
       debugPrint(
-        '[spigaa/widget] session clear failed: ${error.runtimeType}',
+        '[spigaa/widget] snapshot clear failed: ${widgetError.runtimeType}',
       );
     }
-  }
-  final l10n = await _l10n();
-  await pushTodayWidget(
-    schedule: const [],
-    todayWeekday: 0,
-    message: l10n.widgetLoginPrompt,
-  );
+    return TodayWidgetClearResult(
+      sessionRemoved: true,
+      widgetError: widgetError,
+    );
+  });
 }
 
 /// Initialize the background dispatcher and ensure a 30-minute refresh is
@@ -287,85 +480,86 @@ Future<bool> runTodayWidgetBackgroundRefresh({
   ApiClient Function(Session session)? apiClientFactory,
   DateTime Function()? now,
 }) async {
-  SharedPreferences? prefs;
   String? expectedSessionRaw;
   ApiClient? api;
 
-  Future<bool> isSessionStillCurrent() async {
-    final p = prefs;
-    final expected = expectedSessionRaw;
-    if (p == null || expected == null) return false;
-    await p.reload();
-    return p.getString(_sessionKey) == expected;
-  }
-
   Future<bool> persistRefreshedSessionIfAuthorized() async {
-    final p = prefs;
     final client = api;
     final expected = expectedSessionRaw;
-    if (p == null || client == null || expected == null) return false;
+    if (client == null || expected == null) return false;
     final currentRaw = _serializeSession(client.session);
-    if (currentRaw == expected) return true;
-    await p.reload();
-    if (p.getString(_sessionKey) != expected) {
-      return false;
-    }
-    await p.setString(_sessionKey, currentRaw);
-    expectedSessionRaw = currentRaw;
-    return true;
+    return SessionRecordStore.exclusive((prefs) async {
+      if (prefs.getString(sessionRecordKey) != expected) return false;
+      if (currentRaw == expected) {
+        await repairSessionOwnerTransfer(prefs, storedRecord: expected);
+        return true;
+      }
+      await repairSessionOwnerTransfer(prefs, storedRecord: expected);
+      await prepareSessionOwnerTransfer(
+        prefs,
+        previousRecord: expected,
+        nextRecord: currentRaw,
+      );
+      final wrote = await prefs.setString(sessionRecordKey, currentRaw);
+      if (!wrote) {
+        await prefs.reload();
+        final stored = prefs.getString(sessionRecordKey);
+        if (stored != currentRaw) {
+          if (stored != expected) return false;
+          throw StateError('The refreshed session record could not be saved.');
+        }
+      }
+      expectedSessionRaw = currentRaw;
+      await repairSessionOwnerTransfer(prefs, storedRecord: currentRaw);
+      return true;
+    });
   }
 
-  try {
-    installPinnedRootTlsPolicy();
-    prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    final raw = prefs.getString(_sessionKey);
-    if (raw == null) {
-      await _pushNextClassWidgetStrict(schedule: const [], loggedIn: false);
+  Future<bool> publishIfCurrent({
+    required String? expected,
+    required List<ScheduleDay> schedule,
+    required int todayWeekday,
+    String userName = '',
+    String message = '',
+  }) async {
+    return SessionRecordStore.exclusive((prefs) async {
+      if (prefs.getString(sessionRecordKey) != expected) return false;
+      await _pushTodayWidgetStrict(
+        schedule: schedule,
+        todayWeekday: todayWeekday,
+        userName: userName,
+        message: message,
+        sessionRecord: expected,
+      );
       return true;
+    });
+  }
+
+  void logWidgetPublicationFailure(Object error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/widget] widget publication failed: ${error.runtimeType}',
+      );
     }
-    final parts = raw.split('|');
-    if (parts.length != 3) {
-      await _pushNextClassWidgetStrict(schedule: const [], loggedIn: false);
+  }
+
+  Future<bool> publishSignedOutSnapshot(String? expected) async {
+    try {
+      final l10n = await _l10n();
+      await publishIfCurrent(
+        expected: expected,
+        schedule: const [],
+        todayWeekday: 0,
+        message: l10n.widgetLoginPrompt,
+      );
       return true;
+    } catch (error) {
+      logWidgetPublicationFailure(error);
+      return false;
     }
+  }
 
-    final session = Session(
-      accessToken: parts[0],
-      refreshToken: parts[1],
-      expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
-    );
-    expectedSessionRaw = raw;
-    api = apiClientFactory != null
-        ? apiClientFactory(session)
-        : ApiClient(auth: AuthService(), session: session);
-
-    final user = await api.getUserProfile();
-    if (!await persistRefreshedSessionIfAuthorized()) return true;
-
-    final enrollments = await api.getEnrollments();
-    if (!await persistRefreshedSessionIfAuthorized()) return true;
-
-    if (enrollments.isEmpty) {
-      if (!await isSessionStillCurrent()) return true;
-      await _pushNextClassWidgetStrict(schedule: const [], loggedIn: true);
-      return true;
-    }
-
-    final schedule = await api.getSchedule(enrollments.first.studentId);
-    if (!await persistRefreshedSessionIfAuthorized()) return true;
-    if (!await isSessionStillCurrent()) return true;
-
-    // Publish only after all required API requests succeeded, so transient
-    // errors retain the last good widget contents.
-    final currentNow = (now ?? DateTime.now)();
-    await _pushTodayWidgetStrict(
-      schedule: schedule,
-      todayWeekday: currentNow.weekday % 7 + 1,
-      userName: user.fullName,
-    );
-    return true;
-  } catch (error) {
+  Future<bool> handleRefreshFailure(Object error) async {
     if (kDebugMode) {
       debugPrint(
         '[spigaa/widget] background refresh failed: ${error.runtimeType}',
@@ -373,17 +567,86 @@ Future<bool> runTodayWidgetBackgroundRefresh({
     }
     try {
       await persistRefreshedSessionIfAuthorized();
-      if (await isSessionStillCurrent()) {
-        await markNextClassWidgetOffline();
-      }
-    } catch (cleanupError) {
+    } catch (persistenceError) {
       if (kDebugMode) {
         debugPrint(
-          '[spigaa/widget] post-failure cleanup failed: '
-          '${cleanupError.runtimeType}',
+          '[spigaa/widget] session persistence failed: '
+          '${persistenceError.runtimeType}',
         );
       }
     }
+
+    final expected = expectedSessionRaw;
+    if (expected == null) return false;
+    try {
+      await SessionRecordStore.exclusive((prefs) async {
+        if (prefs.getString(sessionRecordKey) != expected ||
+            prefs.getString(_nextClassWidgetOwnerKey) !=
+                sessionOwnerFor(expected)) {
+          return;
+        }
+        await _markNextClassWidgetOfflineStrict(prefs);
+      });
+    } catch (offlineError) {
+      if (kDebugMode) {
+        debugPrint(
+          '[spigaa/widget] offline fallback failed: '
+          '${offlineError.runtimeType}',
+        );
+      }
+    }
+    return false;
+  }
+
+  String? raw;
+  try {
+    installPinnedRootTlsPolicy();
+    raw = await SessionRecordStore.exclusive(
+      (prefs) async => prefs.getString(sessionRecordKey),
+    );
+  } catch (error) {
+    return handleRefreshFailure(error);
+  }
+  if (raw == null) return publishSignedOutSnapshot(null);
+
+  final session = parseSessionRecord(raw);
+  if (session == null) return publishSignedOutSnapshot(raw);
+
+  expectedSessionRaw = raw;
+  final client = apiClientFactory != null
+      ? apiClientFactory(session)
+      : ApiClient(auth: AuthService(), session: session);
+  api = client;
+
+  var userName = '';
+  var schedule = const <ScheduleDay>[];
+  try {
+    final user = await client.getUserProfile();
+    userName = user.fullName;
+    if (!await persistRefreshedSessionIfAuthorized()) return true;
+
+    final enrollments = await client.getEnrollments();
+    if (!await persistRefreshedSessionIfAuthorized()) return true;
+
+    if (enrollments.isNotEmpty) {
+      schedule = await client.getSchedule(enrollments.first.studentId);
+      if (!await persistRefreshedSessionIfAuthorized()) return true;
+    }
+  } catch (error) {
+    return handleRefreshFailure(error);
+  }
+
+  try {
+    final currentNow = (now ?? DateTime.now)();
+    await publishIfCurrent(
+      expected: expectedSessionRaw,
+      schedule: schedule,
+      todayWeekday: currentNow.weekday % 7 + 1,
+      userName: userName,
+    );
+    return true;
+  } catch (error) {
+    logWidgetPublicationFailure(error);
     return false;
   }
 }

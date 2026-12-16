@@ -16,6 +16,7 @@ import 'package:webview_all/webview_all.dart';
 import 'package:spigaa/app/navigation.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/features/attendance/attendance_screen.dart';
 import 'package:spigaa/features/courses/courses_screen.dart';
 import 'package:spigaa/features/home/home_shell.dart';
@@ -180,6 +181,8 @@ Finder _inAttendance(String text) => find.descendant(
 );
 
 void main() {
+  SessionRecordStore.fileLockEnabled = false;
+
   group('responsive lifecycle', () {
     testWidgets('A: loaded data survives a full shell reconstruction', (
       tester,
@@ -507,7 +510,7 @@ void main() {
         await tester.pump();
         expect(content.coursesLoading, isTrue);
 
-        await state.logout();
+        await tester.runAsync(state.logout);
         await tester.pumpAndSettle();
 
         expect(content.courses, isNull);

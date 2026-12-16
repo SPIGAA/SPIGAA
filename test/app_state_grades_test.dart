@@ -32,76 +32,73 @@ class _StubCredentials extends ClassicCredentialsStore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'loads grades from SIGAA and never calls Meu IFSC /v1/notas',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final requestedPaths = <String>[];
-      final client = MockClient((request) async {
-        requestedPaths.add(request.url.path);
-        switch (request.url.path) {
-          case '/user':
-            return http.Response(
-              jsonEncode({
-                'usuario': 'student',
-                'nome': 'Test',
-                'sobrenome': 'Student',
-                'email': 'student@example.invalid',
-              }),
-              200,
-            );
-          case '/v1/matriculas':
-            return http.Response(
-              jsonEncode([
-                {
-                  'matricula': 1001,
-                  'idDiscente': _syntheticStudentId,
-                  'curso': 'Sample course',
-                  'ano': 2026,
-                  'periodo': 2,
-                },
-              ]),
-              200,
-            );
-          case '/v1/horarios/$_syntheticStudentId':
-            return http.Response('[]', 200);
-          default:
-            return http.Response('Unexpected Meu IFSC request', 500);
-        }
-      });
-      final source = FakeClassicSource()
-        ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
-        ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
-        ..onPost(
-          '/sigaa/portais/discente/turmas.jsf',
-          fixture('course_base.html').replaceFirst(
-            '/sigaa/ensino/turma/consultar_turma.jsf',
-            '/sigaa/ava/index.jsf',
-          ),
-        )
-        ..onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
-      final state = AppState(
-        auth: _StubAuth(),
-        client: client,
-        classicCredentials: _StubCredentials(),
-        classicSourceOverride: source,
-      )..classicLinked = true;
+  test('loads grades from SIGAA and never calls Meu IFSC /v1/notas', () async {
+    SharedPreferences.setMockInitialValues({});
+    final requestedPaths = <String>[];
+    final client = MockClient((request) async {
+      requestedPaths.add(request.url.path);
+      switch (request.url.path) {
+        case '/user':
+          return http.Response(
+            jsonEncode({
+              'usuario': 'student',
+              'nome': 'Test',
+              'sobrenome': 'Student',
+              'email': 'student@example.invalid',
+            }),
+            200,
+          );
+        case '/v1/matriculas':
+          return http.Response(
+            jsonEncode([
+              {
+                'matricula': 1001,
+                'idDiscente': _syntheticStudentId,
+                'curso': 'Sample course',
+                'ano': 2026,
+                'periodo': 2,
+              },
+            ]),
+            200,
+          );
+        case '/v1/horarios/$_syntheticStudentId':
+          return http.Response('[]', 200);
+        default:
+          return http.Response('Unexpected Meu IFSC request', 500);
+      }
+    });
+    final source = FakeClassicSource()
+      ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+      ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
+      ..onPost(
+        '/sigaa/portais/discente/turmas.jsf',
+        fixture('course_base.html').replaceFirst(
+          '/sigaa/ensino/turma/consultar_turma.jsf',
+          '/sigaa/ava/index.jsf',
+        ),
+      )
+      ..onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+    final state = AppState(
+      auth: _StubAuth(),
+      client: client,
+      classicCredentials: _StubCredentials(),
+      classicSourceOverride: source,
+    )..classicLinked = true;
 
-      await state.login('student', 'password');
-      await state.refreshGrades();
+    await state.login('student', 'password');
+    await state.refreshGrades();
 
-      expect(state.grades, isNotEmpty);
-      expect(
-        state.grades.every((grade) => grade.description.trim().isNotEmpty),
-        isTrue,
-      );
-      expect(
-        requestedPaths.where((path) => path.startsWith('/v1/notas/')),
-        isEmpty,
-      );
+    expect(state.grades, isNotEmpty);
+    expect(
+      state.grades.every((grade) => grade.description.trim().isNotEmpty),
+      isTrue,
+    );
+    expect(
+      requestedPaths.where((path) => path.startsWith('/v1/notas/')),
+      isEmpty,
+    );
 
-      await state.logout();
-      state.dispose();
-    },
-  );
+    await state.logout();
+    state.dispose();
+  });
 }

@@ -192,6 +192,18 @@ abstract class AppLocalizations {
   /// **'Não foi possível entrar'**
   String get loginFailedTitle;
 
+  /// No description provided for @widgetCleanupFailedTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível limpar os widgets'**
+  String get widgetCleanupFailedTitle;
+
+  /// No description provided for @widgetCleanupFailedMessage.
+  ///
+  /// In pt, this message translates to:
+  /// **'Você saiu da conta, mas os widgets ainda podem mostrar dados antigos. Tente limpar novamente.'**
+  String get widgetCleanupFailedMessage;
+
   /// No description provided for @loginSuccess.
   ///
   /// In pt, this message translates to:

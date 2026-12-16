@@ -776,6 +776,58 @@ void main() {
     );
 
     test(
+      'stale recovery does not suppress grades loading for a newer session',
+      () async {
+        final source = _GatedSource()
+          ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+          ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+          ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
+          ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
+          ..onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBaseA())
+          ..onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBaseA())
+          ..onPost(
+            '/sigaa/ava/index.jsf',
+            fixture('grades.html').replaceFirst('TEST101', 'TEST101'),
+          )
+          ..onPost(
+            '/sigaa/ava/index.jsf',
+            fixture('grades.html').replaceFirst('TEST101', 'TEST101'),
+          );
+        final recovery = _ControlledRecovery(
+          credentials: _StubCredentials(
+            credentials: const ClassicCredentials(
+              username: 'user',
+              password: 'pass',
+            ),
+          ),
+          relink: (_, _) async => ClassicRelinkOutcome.success,
+          validateSession: () async => true,
+        );
+        final state = await _stateWithRecovery(
+          source: source,
+          recovery: recovery,
+        );
+        final heldPortal = source.holdNextPortalRequest();
+
+        final recovering = state.requestSessionRecovery();
+        await source.entered(heldPortal);
+        await state.logout();
+        source.release(heldPortal);
+        await recovering;
+
+        await state.login('new-student', 'password');
+        await state.markClassicLinked(rewarm: false, reloadGrades: false);
+        await state.ensureGradesLoaded();
+
+        expect(
+          source.log.where((entry) => entry == 'GET ${ClassicApi.portalPath}'),
+          hasLength(4),
+        );
+        expect(state.grades, isNotEmpty);
+      },
+    );
+
+    test(
       'successful recovery reloads grades/datasets (post-recovery sequence)',
       () async {
         final source = _GatedSource()

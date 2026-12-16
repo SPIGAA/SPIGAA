@@ -16,6 +16,8 @@
   "restoreFailureMessage": "Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.",
   "restoreSignInButton": "Ir para o login",
   "loginFailedTitle": "Não foi possível entrar",
+  "widgetCleanupFailedTitle": "Não foi possível limpar os widgets",
+  "widgetCleanupFailedMessage": "Você saiu da conta, mas os widgets ainda podem mostrar dados antigos. Tente limpar novamente.",
   "loginSuccess": "Bem-vindo, {name}!",
   "@loginSuccess": {
     "placeholders": {

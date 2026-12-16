@@ -5,13 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:spigaa/app/app.dart';
+import 'package:spigaa/data/session_record_store.dart';
 
 void main() {
+  SessionRecordStore.fileLockEnabled = false;
+
   testWidgets('boots to the login screen', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     // Pin to Portuguese so the text assertion is stable regardless of the
     // host machine's locale (flutter_test defaults to en_US).
-    await tester.pumpWidget(const StudentPortalApp(locale: Locale('pt')));
+    await tester.pumpWidget(const SPIGAAApp(locale: Locale('pt')));
     await tester.pumpAndSettle();
 
     expect(find.text('A revolução começa aqui'), findsOneWidget);

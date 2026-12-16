@@ -596,7 +596,7 @@ struct NextClassWidget: Widget {
 }
 
 @main
-struct StudentPortalWidgetBundle: WidgetBundle {
+struct SPIGAAWidgetBundle: WidgetBundle {
     var body: some Widget {
         TodayWidget()
         NextClassWidget()

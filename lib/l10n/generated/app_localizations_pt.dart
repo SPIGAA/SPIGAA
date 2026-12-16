@@ -61,6 +61,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get loginFailedTitle => 'Não foi possível entrar';
 
   @override
+  String get widgetCleanupFailedTitle => 'Não foi possível limpar os widgets';
+
+  @override
+  String get widgetCleanupFailedMessage =>
+      'Você saiu da conta, mas os widgets ainda podem mostrar dados antigos. Tente limpar novamente.';
+
+  @override
   String loginSuccess(String name) {
     return 'Bem-vindo, $name!';
   }

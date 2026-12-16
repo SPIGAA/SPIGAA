@@ -15,8 +15,8 @@ import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/app/theme.dart';
 
 /// Root widget: wires theme + localization + the session-driven root screen.
-class StudentPortalApp extends StatefulWidget {
-  const StudentPortalApp({super.key, this.locale, this.state});
+class SPIGAAApp extends StatefulWidget {
+  const SPIGAAApp({super.key, this.locale, this.state});
 
   /// Overrides the device locale (used by tests to pin a language).
   final Locale? locale;
@@ -25,11 +25,10 @@ class StudentPortalApp extends StatefulWidget {
   final AppState? state;
 
   @override
-  State<StudentPortalApp> createState() => _StudentPortalAppState();
+  State<SPIGAAApp> createState() => _SPIGAAAppState();
 }
 
-class _StudentPortalAppState extends State<StudentPortalApp>
-    with WidgetsBindingObserver {
+class _SPIGAAAppState extends State<SPIGAAApp> with WidgetsBindingObserver {
   static const _widgetNavigationChannel = MethodChannel(
     'spigaa/widget_navigation',
   );

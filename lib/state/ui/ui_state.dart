@@ -13,6 +13,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/core/navigation.dart';
 import 'package:spigaa/app/theme.dart';
 
+enum UIPreferenceOperation {
+  loadThemeMode,
+  saveThemeMode,
+  loadThemeColor,
+  saveThemeColor,
+  loadLocalePreference,
+  saveLocalePreference,
+}
+
 /// Light/dark preference; [ThemeMode.system] (the default) follows the OS.
 class UIState extends ChangeNotifier {
   UIState();
@@ -20,6 +29,42 @@ class UIState extends ChangeNotifier {
   static const _kThemeMode = 'theme_mode';
   static const _kThemeColor = 'theme_color';
   static const _kLocale = 'locale';
+
+  final Map<UIPreferenceOperation, Object> _preferenceErrors = {};
+
+  Map<UIPreferenceOperation, Object> get preferenceErrors =>
+      Map.unmodifiable(_preferenceErrors);
+
+  void _recordPreferenceError(UIPreferenceOperation operation, Object error) {
+    _preferenceErrors[operation] = error;
+    if (kDebugMode) {
+      debugPrint(
+        '${operation.name}: preference operation failed (${error.runtimeType})',
+      );
+    }
+    notifyListeners();
+  }
+
+  bool _clearPreferenceError(UIPreferenceOperation operation) =>
+      _preferenceErrors.remove(operation) != null;
+
+  Future<void> _saveStringPreference(
+    UIPreferenceOperation operation,
+    String key,
+    String value,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = await prefs.setString(key, value);
+      if (!saved) {
+        throw StateError('${operation.name} was not saved.');
+      }
+    } catch (error) {
+      _recordPreferenceError(operation, error);
+      return;
+    }
+    if (_clearPreferenceError(operation)) notifyListeners();
+  }
 
   ThemeMode _themeMode = ThemeMode.system;
   ThemeMode get themeMode => _themeMode;
@@ -34,14 +79,13 @@ class UIState extends ChangeNotifier {
   set localePreference(Locale? locale) {
     _localePreference = locale;
     notifyListeners();
-    unawaited((() async {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_kLocale, locale?.languageCode ?? 'system');
-      } catch (e) {
-        if (kDebugMode) debugPrint('setLocalePreference: could not save preference (${e.runtimeType})');
-      }
-    })());
+    unawaited(
+      _saveStringPreference(
+        UIPreferenceOperation.saveLocalePreference,
+        _kLocale,
+        locale?.languageCode ?? 'system',
+      ),
+    );
   }
 
   /// Home destination selected by the app and Android widget launch intents.
@@ -50,71 +94,81 @@ class UIState extends ChangeNotifier {
 
   /// Reads the persisted appearance preference (safe to call at startup).
   Future<void> loadThemeMode() async {
+    ThemeMode mode;
     try {
       final prefs = await SharedPreferences.getInstance();
-      _themeMode = ThemeMode.values.firstWhere(
+      mode = ThemeMode.values.firstWhere(
         (m) => m.name == prefs.getString(_kThemeMode),
         orElse: () => ThemeMode.system,
       );
-      notifyListeners();
-    } catch (e) {
-      if (kDebugMode) debugPrint('loadThemeMode: could not read preference (${e.runtimeType})');
+    } catch (error) {
+      _recordPreferenceError(UIPreferenceOperation.loadThemeMode, error);
+      return;
     }
+    _themeMode = mode;
+    _preferenceErrors.remove(UIPreferenceOperation.loadThemeMode);
+    notifyListeners();
   }
 
   /// Switches between system/light/dark and persists the choice.
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
     notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kThemeMode, mode.name);
-    } catch (e) {
-      if (kDebugMode) debugPrint('setThemeMode: could not save preference (${e.runtimeType})');
-    }
+    await _saveStringPreference(
+      UIPreferenceOperation.saveThemeMode,
+      _kThemeMode,
+      mode.name,
+    );
   }
 
   /// Reads the persisted accent color preference (safe to call at startup).
   Future<void> loadThemeColor() async {
+    AppThemeColor color;
     try {
       final prefs = await SharedPreferences.getInstance();
-      _themeColor = AppThemeColor.values.firstWhere(
+      color = AppThemeColor.values.firstWhere(
         (color) => color.name == prefs.getString(_kThemeColor),
         orElse: () => AppThemeColor.green,
       );
-      notifyListeners();
-    } catch (e) {
-      if (kDebugMode) debugPrint('loadThemeColor: could not read preference (${e.runtimeType})');
+    } catch (error) {
+      _recordPreferenceError(UIPreferenceOperation.loadThemeColor, error);
+      return;
     }
+    _themeColor = color;
+    _preferenceErrors.remove(UIPreferenceOperation.loadThemeColor);
+    notifyListeners();
   }
 
   /// Selects and persists the accent color.
   Future<void> setThemeColor(AppThemeColor color) async {
     _themeColor = color;
     notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kThemeColor, color.name);
-    } catch (e) {
-      if (kDebugMode) debugPrint('setThemeColor: could not save preference (${e.runtimeType})');
-    }
+    await _saveStringPreference(
+      UIPreferenceOperation.saveThemeColor,
+      _kThemeColor,
+      color.name,
+    );
   }
 
   /// Reads the persisted language preference. Missing/unknown values keep the
   /// app on system locale selection.
   Future<void> loadLocalePreference() async {
+    Locale? locale;
     try {
       final prefs = await SharedPreferences.getInstance();
       final languageCode = prefs.getString(_kLocale);
-      _localePreference = switch (languageCode) {
+      locale = switch (languageCode) {
         'pt' => const Locale('pt'),
         'en' => const Locale('en'),
         _ => null,
       };
-      notifyListeners();
-    } catch (e) {
-      if (kDebugMode) debugPrint('loadLocalePreference: could not read preference (${e.runtimeType})');
+    } catch (error) {
+      _recordPreferenceError(UIPreferenceOperation.loadLocalePreference, error);
+      return;
     }
+    _localePreference = locale;
+    _preferenceErrors.remove(UIPreferenceOperation.loadLocalePreference);
+    notifyListeners();
   }
 
   /// Selects Portuguese, English, or null to follow the device locale.
@@ -126,12 +180,11 @@ class UIState extends ChangeNotifier {
     };
     _localePreference = supported;
     notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kLocale, supported?.languageCode ?? 'system');
-    } catch (e) {
-      if (kDebugMode) debugPrint('setLocalePreference: could not save preference (${e.runtimeType})');
-    }
+    await _saveStringPreference(
+      UIPreferenceOperation.saveLocalePreference,
+      _kLocale,
+      supported?.languageCode ?? 'system',
+    );
   }
 
   /// Selects the home shell tab, validating against the tab count.

@@ -239,6 +239,21 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ],
+                    if (widget.state.widgetCleanupStatus ==
+                        WidgetCleanupStatus.failed) ...[
+                      const SizedBox(height: 20),
+                      StatusBanner(
+                        icon: Icons.widgets_outlined,
+                        color: theme.colorScheme.error,
+                        title: l10n.widgetCleanupFailedTitle,
+                        body: l10n.widgetCleanupFailedMessage,
+                      ),
+                      TextButton.icon(
+                        onPressed: () => widget.state.retryWidgetCleanup(),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(l10n.retryButton),
+                      ),
+                    ],
                   ],
                 ),
               ),

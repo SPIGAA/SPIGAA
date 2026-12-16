@@ -13,5 +13,5 @@ void main() {
   // install the pinned-root policy before any request (docs/authentication-and-api.md).
   installPinnedRootTlsPolicy();
   unawaited(initializeTodayWidgetBackgroundRefresh());
-  runApp(const StudentPortalApp());
+  runApp(const SPIGAAApp());
 }
