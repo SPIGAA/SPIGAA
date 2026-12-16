@@ -96,7 +96,8 @@ Future<InstalledAppInfo> _installedInfo() async => const InstalledAppInfo(
   versionCode: 1,
 );
 
-UpdateManifest _manifest() => UpdateManifest(  schemaVersion: 1,
+UpdateManifest _manifest() => UpdateManifest(
+  schemaVersion: 1,
   applicationId: 'com.SPIGAA.SPIGAA',
   versionName: '1.0.1',
   versionCode: 2,

@@ -9,16 +9,15 @@ import 'classic_fixtures.dart';
 import 'localized_app.dart';
 
 void main() {
-  testWidgets(
-    'academic sections stay hidden until SIGAA is linked',
-    (tester) async {
-      final state = AppState(classicSourceOverride: FakeClassicSource());
-      await pumpLocalized(tester, OverviewScreen(state: state));
+  testWidgets('academic sections stay hidden until SIGAA is linked', (
+    tester,
+  ) async {
+    final state = AppState(classicSourceOverride: FakeClassicSource());
+    await pumpLocalized(tester, OverviewScreen(state: state));
 
-      expect(find.text('Integralizações'), findsNothing);
-      expect(find.text('Índices Acadêmicos'), findsNothing);
-    },
-  );
+    expect(find.text('Integralizações'), findsNothing);
+    expect(find.text('Índices Acadêmicos'), findsNothing);
+  });
 
   testWidgets('renders summary sections from returned portal data', (
     tester,

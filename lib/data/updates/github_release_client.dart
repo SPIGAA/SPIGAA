@@ -23,7 +23,7 @@ class UpdateCheckResult {
 
 class GithubReleaseClient {
   GithubReleaseClient({required this.manifestUrl, http.Client? client})
-      : _client = client ?? http.Client();
+    : _client = client ?? http.Client();
 
   final Uri manifestUrl;
   final http.Client _client;
@@ -52,7 +52,9 @@ class GithubReleaseClient {
           notModified: true,
         );
       }
-      appLog('GithubReleaseClient.fetchManifest: status=${response.statusCode}, contentLength=${response.contentLength}');
+      appLog(
+        'GithubReleaseClient.fetchManifest: status=${response.statusCode}, contentLength=${response.contentLength}',
+      );
       if (response.statusCode != 200) {
         throw UpdateCheckException(
           'Manifest request failed: ${response.statusCode}',
@@ -79,14 +81,18 @@ class GithubReleaseClient {
         }
       }
 
-      appLog('GithubReleaseClient.fetchManifest: body length=${response.body.length}');
+      appLog(
+        'GithubReleaseClient.fetchManifest: body length=${response.body.length}',
+      );
       final decoded = jsonDecode(response.body);
       if (decoded is! Map) {
         throw const FormatException('Update manifest must be a JSON object.');
       }
       appLog('GithubReleaseClient.fetchManifest: parsing manifest');
       final manifest = UpdateManifest.fromJson(decoded.cast<String, Object?>());
-      appLog('GithubReleaseClient.fetchManifest: parsed manifest versionCode=${manifest.versionCode}');
+      appLog(
+        'GithubReleaseClient.fetchManifest: parsed manifest versionCode=${manifest.versionCode}',
+      );
       appLog('GithubReleaseClient.fetchManifest: returning UpdateCheckResult');
       return UpdateCheckResult(
         manifest: manifest,
@@ -94,16 +100,24 @@ class GithubReleaseClient {
         notModified: false,
       );
     } on UpdateCheckException catch (e, st) {
-      appLog('GithubReleaseClient.fetchManifest: UpdateCheckException $e, stack=$st');
+      appLog(
+        'GithubReleaseClient.fetchManifest: UpdateCheckException $e, stack=$st',
+      );
       throw UpdateServiceException(UpdateServiceError.network, '$e');
     } on TimeoutException catch (e, st) {
-      appLog('GithubReleaseClient.fetchManifest: TimeoutException $e, stack=$st');
+      appLog(
+        'GithubReleaseClient.fetchManifest: TimeoutException $e, stack=$st',
+      );
       throw UpdateServiceException(UpdateServiceError.network, '$e');
     } on SocketException catch (e, st) {
-      appLog('GithubReleaseClient.fetchManifest: SocketException $e, stack=$st');
+      appLog(
+        'GithubReleaseClient.fetchManifest: SocketException $e, stack=$st',
+      );
       throw UpdateServiceException(UpdateServiceError.network, '$e');
     } on http.ClientException catch (e, st) {
-      appLog('GithubReleaseClient.fetchManifest: ClientException $e, stack=$st');
+      appLog(
+        'GithubReleaseClient.fetchManifest: ClientException $e, stack=$st',
+      );
       throw UpdateServiceException(UpdateServiceError.network, '$e');
     } on Exception catch (e, st) {
       appLog('GithubReleaseClient.fetchManifest: Exception $e, stack=$st');

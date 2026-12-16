@@ -21,7 +21,10 @@ void main() {
 
   tearDown(() => temp.deleteSync(recursive: true));
 
-  List<ManifestApkInput> inputs({int base = 7, Map<String, int>? overrides}) => [
+  List<ManifestApkInput> inputs({
+    int base = 7,
+    Map<String, int>? overrides,
+  }) => [
     for (final abi in ['armeabi-v7a', 'arm64-v8a', 'x86_64'])
       ManifestApkInput(
         abi: abi,
@@ -29,11 +32,7 @@ void main() {
         versionCode:
             overrides?[abi] ??
             base +
-                {
-                  'armeabi-v7a': 1000,
-                  'arm64-v8a': 2000,
-                  'x86_64': 4000,
-                }[abi]!,
+                {'armeabi-v7a': 1000, 'arm64-v8a': 2000, 'x86_64': 4000}[abi]!,
       ),
   ];
 
@@ -42,8 +41,7 @@ void main() {
     int base = 7,
     String baseAssetUrl =
         'https://github.com/SPIGAA/SPIGAA/releases/download/v1.2.3/',
-    String releaseUrl =
-        'https://github.com/SPIGAA/SPIGAA/releases/tag/v1.2.3',
+    String releaseUrl = 'https://github.com/SPIGAA/SPIGAA/releases/tag/v1.2.3',
     String? sourceCommit,
     Map<String, int>? overrides,
     List<ManifestApkInput>? apkInputs,
@@ -90,23 +88,26 @@ void main() {
     expect((decoded['apks'] as List), hasLength(3));
   });
 
-  test('experimental channel keeps its application id and fixed asset base', () {
-    final manifest = build(
-      applicationId: 'com.SPIGAA.SPIGAA.dev',
-      baseAssetUrl:
+  test(
+    'experimental channel keeps its application id and fixed asset base',
+    () {
+      final manifest = build(
+        applicationId: 'com.SPIGAA.SPIGAA.dev',
+        baseAssetUrl:
+            'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/',
+        releaseUrl:
+            'https://github.com/SPIGAA/SPIGAA/releases/tag/experimental',
+      );
+      expect(manifest['applicationId'], 'com.SPIGAA.SPIGAA.dev');
+      final apks = (manifest['apks'] as List).cast<Map<String, Object?>>();
+      expect(
+        apks.first['url'],
+        startsWith(
           'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/',
-      releaseUrl:
-          'https://github.com/SPIGAA/SPIGAA/releases/tag/experimental',
-    );
-    expect(manifest['applicationId'], 'com.SPIGAA.SPIGAA.dev');
-    final apks = (manifest['apks'] as List).cast<Map<String, Object?>>();
-    expect(
-      apks.first['url'],
-      startsWith(
-        'https://github.com/SPIGAA/SPIGAA/releases/download/experimental/',
-      ),
-    );
-  });
+        ),
+      );
+    },
+  );
 
   test('rejects a per-ABI versionCode that does not match the ABI offset', () {
     expect(
@@ -131,10 +132,7 @@ void main() {
       path: files['arm64-v8a']!,
       versionCode: 7,
     );
-    expect(
-      () => build(apkInputs: [...inputs(), apk]),
-      throwsArgumentError,
-    );
+    expect(() => build(apkInputs: [...inputs(), apk]), throwsArgumentError);
   });
 
   test('rejects non-HTTPS asset and release URLs', () {

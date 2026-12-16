@@ -145,7 +145,9 @@ class _GradesScreenState extends State<GradesScreen> {
             message: l10n.gradesUnlinked,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: state),
+              ),
             ),
           ),
         ],
@@ -295,7 +297,9 @@ class _GradesScreenState extends State<GradesScreen> {
               message: classicErrorText(error, l10n),
               onLinkPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+                MaterialPageRoute(
+                  builder: (_) => ClassicLinkScreen(state: state),
+                ),
               ),
             )
           else ...[
@@ -321,7 +325,9 @@ class _GradesScreenState extends State<GradesScreen> {
             message: l10n.classicRelinkNeeded,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: state),
+              ),
             ),
           ),
         ],

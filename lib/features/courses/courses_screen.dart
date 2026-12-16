@@ -94,7 +94,9 @@ class _CoursesScreenState extends State<CoursesScreen> {
             message: l10n.coursesUnlinked,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           ),
         ],
@@ -116,7 +118,9 @@ class _CoursesScreenState extends State<CoursesScreen> {
             message: l10n.classicRelinkNeeded,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           ),
         ],
@@ -133,7 +137,9 @@ class _CoursesScreenState extends State<CoursesScreen> {
               message: classicErrorText(error, l10n),
               onLinkPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+                MaterialPageRoute(
+                  builder: (_) => ClassicLinkScreen(state: widget.state),
+                ),
               ),
             )
           else ...[

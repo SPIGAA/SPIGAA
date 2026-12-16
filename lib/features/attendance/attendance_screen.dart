@@ -201,7 +201,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             message: l10n.attendanceUnlinked,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           ),
         ],
@@ -223,7 +225,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             message: l10n.classicRelinkNeeded,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           ),
         ],
@@ -301,7 +305,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             message: classicErrorText(error, l10n),
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           )
         else ...[
@@ -375,7 +381,9 @@ class _InlineError extends StatelessWidget {
               message: classicErrorText(error, l10n),
               onLinkPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
+                MaterialPageRoute(
+                  builder: (_) => ClassicLinkScreen(state: state),
+                ),
               ),
             )
           : Column(

@@ -73,8 +73,7 @@ class UpdateConfig {
     final uri = Uri.tryParse(override);
     final validScheme =
         uri != null &&
-        (uri.isScheme('https') ||
-            (uri.isScheme('http') && allowHttpUrls));
+        (uri.isScheme('https') || (uri.isScheme('http') && allowHttpUrls));
     if (!validScheme) {
       throw StateError(
         'UPDATE_MANIFEST_URL must use HTTPS'
@@ -95,14 +94,12 @@ class UpdateConfig {
   }
 
   /// Whether [uri] is an acceptable production manifest URL for [channel].
-  static bool isAllowedProductionManifest(
-    Uri uri, {
-    String channel = flavor,
-  }) {
+  static bool isAllowedProductionManifest(Uri uri, {String channel = flavor}) {
     if (!uri.isScheme('https')) return false;
     if (uri.host.toLowerCase() != 'github.com') return false;
     final path = uri.path;
-    final expectedStable = '/$owner/$repo/releases/latest/download/$manifestAsset';
+    final expectedStable =
+        '/$owner/$repo/releases/latest/download/$manifestAsset';
     final expectedExperimental =
         '/$owner/$repo/releases/download/experimental/$manifestAsset';
     if (channel == 'experimental') return path == expectedExperimental;
@@ -153,7 +150,6 @@ class UpdateConfig {
   }
 
   /// Fails fast if the effective URL is unsafe for this build.
-  static void assertProductionUrl() => validateManifestUri(
-    Uri.parse(effectiveManifestUrl),
-  );
+  static void assertProductionUrl() =>
+      validateManifestUri(Uri.parse(effectiveManifestUrl));
 }

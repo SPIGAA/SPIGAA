@@ -33,9 +33,7 @@ void main() {
     expect(find.text('student@example.invalid'), findsNothing);
   });
 
-  testWidgets('person icon when SIGAA is not linked', (
-    tester,
-  ) async {
+  testWidgets('person icon when SIGAA is not linked', (tester) async {
     final state = AppState();
 
     await pumpLocalized(tester, OverviewScreen(state: state));

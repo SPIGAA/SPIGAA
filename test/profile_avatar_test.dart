@@ -10,9 +10,7 @@ import 'package:spigaa/state/app_state.dart';
 import 'localized_app.dart';
 
 void main() {
-  testWidgets('letter avatar when SIGAA is not linked', (
-    tester,
-  ) async {
+  testWidgets('letter avatar when SIGAA is not linked', (tester) async {
     final state = AppState()..classicPhotoUrl = null;
 
     await pumpLocalized(tester, ProfileScreen(state: state));

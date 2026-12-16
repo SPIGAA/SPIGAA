@@ -162,7 +162,9 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             message: classicErrorText(error, l10n),
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           )
         else ...[

@@ -37,8 +37,7 @@ class _UpdateDialog extends StatelessWidget {
     final update = state.updateController;
     final l10n = context.l10n;
     final apk =
-        update.selectedApk ??
-        manifest.apkForAbi(UpdateService.defaultAbis);
+        update.selectedApk ?? manifest.apkForAbi(UpdateService.defaultAbis);
 
     return ListenableBuilder(
       listenable: update,

@@ -31,10 +31,7 @@ void main() {
     final state = AppState(classicSourceOverride: FakeClassicSource());
     await pumpLocalized(tester, CoursesScreen(state: state));
 
-    expect(
-      find.text('Vincule o SIGAA para ver suas turmas.'),
-      findsOneWidget,
-    );
+    expect(find.text('Vincule o SIGAA para ver suas turmas.'), findsOneWidget);
     expect(find.text('Vincular'), findsOneWidget);
   });
 
@@ -174,9 +171,7 @@ void main() {
     );
   });
 
-  testWidgets('class detail shows SIGAA attendance data', (
-    tester,
-  ) async {
+  testWidgets('class detail shows SIGAA attendance data', (tester) async {
     final fake = FakeClassicSource()
       ..onGet(ClassicApi.portalPath, fixture('portal.html'))
       ..onPost(
