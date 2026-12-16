@@ -1,0 +1,42 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+formatter:
+  page_width: 100
+  trailing_commas: preserve
+
+linter:
+  rules:
+    avoid_print: false
+
+    # Imports and organization
+    always_use_package_imports: true
+    directives_ordering: true
+    sort_pub_dependencies: true
+    prefer_single_quotes: true
+
+    # Type safety
+    always_declare_return_types: true
+    avoid_dynamic_calls: true
+
+    # Async safety
+    unawaited_futures: true
+    discarded_futures: true
+    avoid_void_async: true
+
+    # Resource management
+    cancel_subscriptions: true
+    close_sinks: true
+
+    # Error handling
+    empty_catches: true
+
+    # Code quality
+    avoid_unused_constructor_parameters: true
+    prefer_final_locals: true
+    

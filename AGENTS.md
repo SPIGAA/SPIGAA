@@ -20,14 +20,15 @@ flutter test test/grades_calc_test.dart --plain-name "test name"   # focused run
 Tooling:
 
 ```sh
-dart analyze tool
+(cd tool && dart analyze .)
 python3 tool/experimental_release_version_test.py
 python3 tool/experimental_release_assets_test.py
 ```
 
 - CI order: `pub get` -> `gen-l10n` -> `analyze` -> `test`. CI pins the Flutter version in `.github/workflows/build-app.yml` (`FLUTTER_VERSION`); use it to reproduce CI failures.
-- `analysis_options.yaml` excludes `tool/`, `android/`, `ios/`, `linux/`, `windows/`, `web/`. Dart changes under `tool/` need an explicit `dart analyze tool`.
-- Python release tooling uses `unittest` and is not part of the Flutter suite.
+- `analysis_options.yaml` excludes `tool/`, `android/`, `ios/`, `linux/`, `windows/`, and `web/`.
+- Dart scripts under `tool/` use the dedicated `tool/analysis_options.yaml`; run `(cd tool && dart analyze .)` to analyze them. The current analyzer run reports an undefined `ApiClient.getGrades` reference in `verify_login.dart` and an unused import in `verify_flow.dart`, so this check is not yet clean.
+- Python release tooling is covered separately by `python3 tool/experimental_release_version_test.py`, `python3 tool/experimental_release_assets_test.py`, `python3 tool/fetch_experimental_state_test.py`, and `python3 tool/generate_experimental_icons_test.py`; these are not part of the Flutter suite.
 - Do not claim a check passed unless you ran it. Report skipped or failed checks.
 
 ## Conventions
