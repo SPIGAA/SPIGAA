@@ -27,10 +27,16 @@ class _NewsScreenState extends State<NewsScreen> {
 
   List<PortalNews>? _items;
   Object? _error;
+  late bool _wasClassicLinked;
+  late bool _wasClassicReady;
+  bool _pendingLinkLoad = false;
 
   @override
   void initState() {
     super.initState();
+    _wasClassicLinked = widget.state.classicLinked;
+    _wasClassicReady =
+        widget.state.classicData.status == ClassicDataStatus.ready;
     widget.state.addListener(_onStateChanged);
     _load();
   }
@@ -42,10 +48,21 @@ class _NewsScreenState extends State<NewsScreen> {
   }
 
   void _onStateChanged() {
-    if (widget.state.classicLinked &&
-        widget.state.classicData.status == ClassicDataStatus.ready &&
-        _error != null &&
-        classicNeedsRelink(_error!)) {
+    final linked = widget.state.classicLinked;
+    final justLinked = linked && !_wasClassicLinked;
+    final sourceReady =
+        widget.state.classicData.status == ClassicDataStatus.ready;
+    final becameReady = sourceReady && !_wasClassicReady;
+    _wasClassicLinked = linked;
+    _wasClassicReady = sourceReady;
+    if (!linked) {
+      _pendingLinkLoad = false;
+      return;
+    }
+    if (justLinked && !sourceReady) _pendingLinkLoad = true;
+    if (sourceReady &&
+        (justLinked || _pendingLinkLoad || (becameReady && _error != null))) {
+      _pendingLinkLoad = false;
       _load();
     }
   }
@@ -58,6 +75,8 @@ class _NewsScreenState extends State<NewsScreen> {
       });
       return;
     }
+    final startedBeforeReady =
+        widget.state.classicData.status != ClassicDataStatus.ready;
     setState(() => _error = null);
     try {
       final items = await _api.portalNews();
@@ -65,6 +84,11 @@ class _NewsScreenState extends State<NewsScreen> {
       setState(() => _items = items);
     } catch (e) {
       if (!mounted) return;
+      if (startedBeforeReady &&
+          widget.state.classicData.status == ClassicDataStatus.ready) {
+        await _load();
+        return;
+      }
       setState(() => _error = e);
     }
   }
@@ -91,7 +115,9 @@ class _NewsScreenState extends State<NewsScreen> {
             message: l10n.newsUnlinked,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+              MaterialPageRoute(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
             ),
           ),
         ],
@@ -109,7 +135,9 @@ class _NewsScreenState extends State<NewsScreen> {
               message: classicErrorText(error, l10n),
               onLinkPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: widget.state)),
+                MaterialPageRoute(
+                  builder: (_) => ClassicLinkScreen(state: widget.state),
+                ),
               ),
             )
           else ...[
