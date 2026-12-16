@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build-ios-sideload.sh
-          cp build/ios/ipa/StudentPortal-sideload.ipa spigaa-dev-ios.ipa
+          cp build/ios/ipa/SPIGAA-sideload.ipa spigaa-dev-ios.ipa
 
       # Zipped (default) artifact: it is only a hand-off to the release job.
       - name: Upload iOS IPA for release job
