@@ -11,5 +11,6 @@
   Android App Functions and background widget refresh are not available on every Flutter target.
 - The Android application ID and release signing configuration are development placeholders. The
   current project is not ready to produce a store-signed release.
-- The privacy notice is a project draft and should be reviewed before public distribution.
+- The privacy notice describes the current app; platform limits still apply, notably iOS backups of
+  app preferences, App Group widget snapshots, and Keychain items, which the app cannot exclude.
 - Push notifications are not implemented.
