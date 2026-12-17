@@ -3,7 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:spigaa/app/navigation.dart';
+import 'package:spigaa/core/navigation.dart';
 import 'package:spigaa/features/grades/grades_screen.dart';
 import 'package:spigaa/features/home/home_shell.dart';
 import 'package:spigaa/features/schedule/schedule_screen.dart';
