@@ -199,6 +199,46 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  macos:
+    name: macOS (universal)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    needs: analyze-and-test
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build macOS release
+        run: flutter build macos --release
+
+      - name: Create DMG
+        run: ./tool/make_dmg.sh
+
+      - name: Stage macOS DMG
+        run: cp build/macos/dmg/SPIGAA.dmg "$GITHUB_WORKSPACE/spigaa-macos.dmg"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: spigaa-macos.dmg
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
   android:
     name: Android (${{ matrix.flavor }}, all ABIs)
     runs-on: ubuntu-24.04
