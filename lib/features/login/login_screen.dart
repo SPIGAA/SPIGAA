@@ -238,8 +238,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ],
-                    if (widget.state.widgetCleanupStatus ==
-                        WidgetCleanupStatus.failed) ...[
+                    if (widget.state.credentialCleanupStatus == CredentialCleanupStatus.failed) ...[
+                      const SizedBox(height: 20),
+                      StatusBanner(
+                        icon: Icons.lock_outline,
+                        color: theme.colorScheme.error,
+                        title: l10n.credentialCleanupFailedTitle,
+                        body: l10n.credentialCleanupFailedMessage,
+                      ),
+                      TextButton.icon(
+                        key: const Key('retryCredentialCleanup'),
+                        onPressed: () => widget.state.retryCredentialCleanup(),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(l10n.retryButton),
+                      ),
+                    ],
+                    if (widget.state.widgetCleanupStatus == WidgetCleanupStatus.failed) ...[
                       const SizedBox(height: 20),
                       StatusBanner(
                         icon: Icons.widgets_outlined,
@@ -248,6 +262,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         body: l10n.widgetCleanupFailedMessage,
                       ),
                       TextButton.icon(
+                        key: const Key('retryWidgetCleanup'),
                         onPressed: () => widget.state.retryWidgetCleanup(),
                         icon: const Icon(Icons.refresh),
                         label: Text(l10n.retryButton),

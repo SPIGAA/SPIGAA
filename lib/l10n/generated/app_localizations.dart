@@ -199,6 +199,18 @@ abstract class AppLocalizations {
   /// **'Você saiu da conta, mas os widgets ainda podem mostrar dados antigos. Tente limpar novamente.'**
   String get widgetCleanupFailedMessage;
 
+  /// No description provided for @credentialCleanupFailedTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível remover as credenciais do SIGAA'**
+  String get credentialCleanupFailedTitle;
+
+  /// No description provided for @credentialCleanupFailedMessage.
+  ///
+  /// In pt, this message translates to:
+  /// **'O app não conseguiu excluir o usuário e a senha do SIGAA do armazenamento seguro. Tente novamente antes de entrar em um dispositivo compartilhado.'**
+  String get credentialCleanupFailedMessage;
+
   /// No description provided for @loginSuccess.
   ///
   /// In pt, this message translates to:

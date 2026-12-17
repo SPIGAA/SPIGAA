@@ -111,11 +111,132 @@ void main() {
       isNull,
     );
   });
+
+  testWidgets(
+    'credential cleanup failure is visible, retryable, and not cleared by '
+    'widget retry',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'session_json': 'saved-session',
+        'classic_linked': true,
+        'classic_photo': 'https://example.invalid/photo',
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      var failTodaySave = true;
+      const homeWidgetChannel = MethodChannel('home_widget');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        homeWidgetChannel,
+        (call) async {
+          if (failTodaySave &&
+              call.method == 'saveWidgetData' &&
+              (call.arguments as Map)['id'] == 'today_widget_json') {
+            throw PlatformException(code: 'save_failed');
+          }
+          return true;
+        },
+      );
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          homeWidgetChannel,
+          null,
+        );
+      });
+      final credentials = _FailingClassicCredentialsStore();
+      final classicData = _NoopClassicDataController();
+      final state = AppState(
+        classicCredentials: credentials,
+        classicDataOverride: classicData,
+      )..status = AppStatus.ready;
+      addTearDown(state.dispose);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('pt'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: _LogoutTestRoot(state: state),
+        ),
+      );
+
+      await state.logout();
+      await tester.pumpAndSettle();
+
+      expect(state.status, AppStatus.logoutCleanupFailed);
+      expect(state.widgetCleanupStatus, WidgetCleanupStatus.failed);
+      expect(
+        state.credentialCleanupStatus,
+        CredentialCleanupStatus.failed,
+      );
+      expect(find.byType(LoginScreen), findsOneWidget);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(LoginScreen)),
+      );
+      expect(find.text(l10n.credentialCleanupFailedTitle), findsOneWidget);
+      expect(find.text(l10n.widgetCleanupFailedTitle), findsOneWidget);
+      expect(
+        (await SharedPreferences.getInstance()).getString('session_json'),
+        isNull,
+      );
+      expect(
+        (await SharedPreferences.getInstance()).getBool('classic_linked'),
+        isNull,
+      );
+      expect(
+        (await SharedPreferences.getInstance()).getString('classic_photo'),
+        isNull,
+      );
+
+      failTodaySave = false;
+      final retryWidget = find.byKey(const Key('retryWidgetCleanup'));
+      await tester.ensureVisible(retryWidget);
+      await tester.pumpAndSettle();
+      await tester.tap(retryWidget);
+      for (
+        var attempt = 0;
+        attempt < 500 && state.widgetCleanupStatus != WidgetCleanupStatus.idle;
+        attempt++
+      ) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(state.widgetCleanupStatus, WidgetCleanupStatus.idle);
+      expect(state.status, AppStatus.logoutCleanupFailed);
+      expect(
+        state.credentialCleanupStatus,
+        CredentialCleanupStatus.failed,
+      );
+
+      credentials.failClear = false;
+      final retryCredentials = find.byKey(const Key('retryCredentialCleanup'));
+      await tester.ensureVisible(retryCredentials);
+      await tester.pumpAndSettle();
+      await tester.tap(retryCredentials);
+      for (var attempt = 0; attempt < 500 && state.status != AppStatus.loggedOut; attempt++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(state.status, AppStatus.loggedOut);
+      expect(state.credentialCleanupStatus, CredentialCleanupStatus.idle);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.credentialCleanupFailedTitle), findsNothing);
+    },
+  );
 }
 
 class _NoopClassicCredentialsStore extends ClassicCredentialsStore {
   @override
   Future<void> clear() async {}
+}
+
+class _FailingClassicCredentialsStore extends ClassicCredentialsStore {
+  bool failClear = true;
+
+  @override
+  Future<void> clear() async {
+    if (failClear) throw StateError('secure storage unavailable');
+  }
 }
 
 class _NoopClassicDataController extends ClassicDataController {
@@ -131,7 +252,8 @@ class _LogoutTestRoot extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: state,
-    builder: (context, _) => state.status == AppStatus.loggedOut
+    builder: (context, _) =>
+        state.status == AppStatus.loggedOut || state.status == AppStatus.logoutCleanupFailed
         ? LoginScreen(state: state)
         : Scaffold(
             body: Center(

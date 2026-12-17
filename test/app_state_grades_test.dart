@@ -27,6 +27,9 @@ class _StubAuth extends AuthService {
 class _StubCredentials extends ClassicCredentialsStore {
   @override
   Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {}
 }
 
 void main() {

@@ -13,8 +13,19 @@ import 'package:spigaa/features/home/home_shell.dart';
 import 'package:spigaa/features/login/login_screen.dart';
 import 'package:spigaa/features/login/session_restore_screen.dart';
 import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 const _syntheticStudentId = 700001;
+
+/// Secure storage is not available in unit tests; the logout path must not
+/// fail because of the missing platform plugin.
+class _StubCredentials extends ClassicCredentialsStore {
+  @override
+  Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -235,7 +246,10 @@ void main() {
           return http.Response('Not found', 404);
       }
     });
-    final state = AppState(client: client);
+    final state = AppState(
+      client: client,
+      classicCredentials: _StubCredentials(),
+    );
     addTearDown(state.dispose);
 
     await state.restore();

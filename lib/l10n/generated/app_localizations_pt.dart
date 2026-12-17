@@ -68,6 +68,13 @@ class AppLocalizationsPt extends AppLocalizations {
       'Você saiu da conta, mas os widgets ainda podem mostrar dados antigos. Tente limpar novamente.';
 
   @override
+  String get credentialCleanupFailedTitle => 'Não foi possível remover as credenciais do SIGAA';
+
+  @override
+  String get credentialCleanupFailedMessage =>
+      'O app não conseguiu excluir o usuário e a senha do SIGAA do armazenamento seguro. Tente novamente antes de entrar em um dispositivo compartilhado.';
+
+  @override
   String loginSuccess(String name) {
     return 'Bem-vindo, $name!';
   }

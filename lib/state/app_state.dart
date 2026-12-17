@@ -29,11 +29,19 @@ enum AppStatus {
   refreshing,
   ready,
   error,
+  logoutCleanupFailed,
 }
 
 enum WidgetCleanupStatus { idle, pending, failed }
 
-enum _LogoutOutcome { completed, sessionChanged, sessionRemovalFailed }
+enum CredentialCleanupStatus { idle, pending, failed }
+
+enum _LogoutOutcome {
+  completed,
+  sessionChanged,
+  sessionRemovalFailed,
+  credentialRemovalFailed,
+}
 
 /// Single source of truth for the session and data loaded from both backends.
 class AppState extends ChangeNotifier {
@@ -135,6 +143,7 @@ class AppState extends ChangeNotifier {
   /// the session after the user signed out.
   int _sessionEpoch = 0;
   Future<_LogoutOutcome>? _logoutInFlight;
+
   /// Tail of the credentials save/clear chain. Null when no operation has run;
   /// created on demand so it is never bound to an earlier async zone.
   Future<void>? _classicCredentialsQueue;
@@ -383,6 +392,11 @@ class AppState extends ChangeNotifier {
   String? _widgetCleanupExpectedSessionRecord;
   bool _widgetCleanupChecksExpectedSession = false;
 
+  /// Whether deleting the local SIGAA link/photo preferences and secure-storage
+  /// credentials completed. Failures block a clean logout and are retryable.
+  CredentialCleanupStatus credentialCleanupStatus = CredentialCleanupStatus.idle;
+  Object? credentialCleanupError;
+
   /// Home destination selected by the app and Android widget launch intents.
   int get homeTabIndex => ui.homeTabIndex;
 
@@ -547,7 +561,9 @@ class AppState extends ChangeNotifier {
   /// Remembers the credentials the user just typed, so the SIGAA login
   /// can reuse them later. Never throws: a storage failure only means the
   /// SIGAA link stays unavailable.
-  Future<void> _saveClassicCredentials(
+  ///
+  /// Returns true when the credentials were actually written.
+  Future<bool> _saveClassicCredentials(
     String username,
     String password, {
     required int epoch,
@@ -556,11 +572,13 @@ class AppState extends ChangeNotifier {
     final previous = _classicCredentialsQueue;
     final completed = Completer<void>();
     _classicCredentialsQueue = completed.future;
+    var saved = false;
     try {
       if (previous != null) await previous;
-      if (epoch != _sessionEpoch || !identical(_api, api)) return;
+      if (epoch != _sessionEpoch || !identical(_api, api)) return false;
       try {
         await _classicCredentials.save(username, password);
+        saved = true;
       } catch (error) {
         appLog(
           '_saveClassicCredentials: could not save credentials '
@@ -570,6 +588,7 @@ class AppState extends ChangeNotifier {
     } finally {
       completed.complete();
     }
+    return saved;
   }
 
   /// Called by the SIGAA link screen once the portal was reached.
@@ -772,7 +791,18 @@ class AppState extends ChangeNotifier {
           null) {
         return;
       }
-      await _saveClassicCredentials(username, password, epoch: epoch, api: api);
+      final credentialsSaved = await _saveClassicCredentials(
+        username,
+        password,
+        epoch: epoch,
+        api: api,
+      );
+      if (credentialsSaved) {
+        // The account that just signed in replaced the credentials a failed
+        // logout could not delete, so that cleanup failure no longer applies.
+        credentialCleanupStatus = CredentialCleanupStatus.idle;
+        credentialCleanupError = null;
+      }
       if (!await _loadAll(epoch: epoch, apiOverride: api)) return;
       if (epoch != _sessionEpoch) return;
       appLog('LOGIN OK — profile/enrollment/schedule data loaded');
@@ -1509,7 +1539,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> retryWidgetCleanup() async {
-    if ((status != AppStatus.loggedOut && status != AppStatus.error) ||
+    if ((status != AppStatus.loggedOut &&
+            status != AppStatus.error &&
+            status != AppStatus.logoutCleanupFailed) ||
         widgetCleanupStatus != WidgetCleanupStatus.failed ||
         _logoutInFlight != null) {
       return;
@@ -1544,7 +1576,9 @@ class AppState extends ChangeNotifier {
       if (result.sessionRemoved) {
         _recordWidgetCleanup(result);
         if (needsSessionRemoval) {
-          status = AppStatus.loggedOut;
+          status = credentialCleanupStatus == CredentialCleanupStatus.failed
+              ? AppStatus.logoutCleanupFailed
+              : AppStatus.loggedOut;
           detail = '';
           failure = null;
         }
@@ -1566,6 +1600,100 @@ class AppState extends ChangeNotifier {
       widgetCleanupError = error;
       outcome = _LogoutOutcome.sessionRemovalFailed;
       appLog('widget cleanup retry failed (${error.runtimeType})');
+    } finally {
+      if (epoch == _sessionEpoch) notifyListeners();
+      transition.complete(outcome);
+    }
+  }
+
+  /// Deletes classic link/photo preferences and secure-storage credentials.
+  ///
+  /// Serialized with credential saves so a stale login cannot repopulate them
+  /// after cleanup. Returns the first failure without logging sensitive data.
+  Future<Object?> _clearClassicLocalData({required int epoch}) async {
+    final previousOperation = _classicCredentialsQueue;
+    final completed = Completer<void>();
+    _classicCredentialsQueue = completed.future;
+    Object? cleanupError;
+    try {
+      if (previousOperation != null) await previousOperation;
+      if (epoch != _sessionEpoch) return null;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final linkedRemoved = await prefs.remove(_kClassicLinked);
+        final photoRemoved = await prefs.remove(_kClassicPhoto);
+        if (!linkedRemoved || !photoRemoved) {
+          throw StateError('The classic link preferences were not removed.');
+        }
+      } catch (error) {
+        cleanupError = error;
+        appLog(
+          'logout: could not clear portal link prefs (${error.runtimeType})',
+        );
+      }
+      try {
+        await _classicCredentials.clear();
+      } catch (error) {
+        cleanupError ??= error;
+        appLog(
+          'logout: could not clear portal credentials (${error.runtimeType})',
+        );
+      }
+    } finally {
+      completed.complete();
+    }
+    return cleanupError;
+  }
+
+  Future<void> retryCredentialCleanup() async {
+    if (credentialCleanupStatus != CredentialCleanupStatus.failed ||
+        _logoutInFlight != null ||
+        (status != AppStatus.loggedOut &&
+            status != AppStatus.error &&
+            status != AppStatus.logoutCleanupFailed)) {
+      return;
+    }
+    final epoch = _sessionEpoch;
+    final transition = Completer<_LogoutOutcome>();
+    late final Future<_LogoutOutcome> trackedTransition;
+    trackedTransition = transition.future.whenComplete(() {
+      if (identical(_logoutInFlight, trackedTransition)) {
+        _logoutInFlight = null;
+      }
+    });
+    _logoutInFlight = trackedTransition;
+    credentialCleanupStatus = CredentialCleanupStatus.pending;
+    credentialCleanupError = null;
+    notifyListeners();
+    var outcome = _LogoutOutcome.completed;
+    try {
+      final error = await _clearClassicLocalData(epoch: epoch);
+      if (epoch != _sessionEpoch) {
+        // The session changed while the retry ran; the pending state belongs
+        // to a session that no longer exists.
+        credentialCleanupStatus = CredentialCleanupStatus.idle;
+        credentialCleanupError = null;
+        outcome = _LogoutOutcome.sessionChanged;
+        return;
+      }
+      if (error == null) {
+        credentialCleanupStatus = CredentialCleanupStatus.idle;
+        credentialCleanupError = null;
+        if (status == AppStatus.logoutCleanupFailed) {
+          status = AppStatus.loggedOut;
+          detail = '';
+          failure = null;
+        }
+      } else {
+        credentialCleanupStatus = CredentialCleanupStatus.failed;
+        credentialCleanupError = error;
+        outcome = _LogoutOutcome.credentialRemovalFailed;
+        if (status == AppStatus.loggedOut) {
+          status = AppStatus.logoutCleanupFailed;
+          detail = '';
+          failure = null;
+        }
+      }
     } finally {
       if (epoch == _sessionEpoch) notifyListeners();
       transition.complete(outcome);
@@ -1649,23 +1777,15 @@ class AppState extends ChangeNotifier {
       _widgetCleanupChecksExpectedSession = checkExpectedSession;
       appLog('logout: session revocation failed (${error.runtimeType})');
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kClassicLinked);
-    await prefs.remove(_kClassicPhoto);
-    final previousCredentialOperation = _classicCredentialsQueue;
-    final credentialsCleared = Completer<void>();
-    _classicCredentialsQueue = credentialsCleared.future;
-    try {
-      if (previousCredentialOperation != null) {
-        await previousCredentialOperation;
-      }
-      await _classicCredentials.clear();
-    } catch (error) {
-      appLog(
-        'logout: could not clear portal credentials (${error.runtimeType})',
-      );
-    } finally {
-      credentialsCleared.complete();
+    credentialCleanupStatus = CredentialCleanupStatus.pending;
+    credentialCleanupError = null;
+    final credentialClearError = await _clearClassicLocalData(epoch: epoch);
+    if (credentialClearError == null) {
+      credentialCleanupStatus = CredentialCleanupStatus.idle;
+      credentialCleanupError = null;
+    } else {
+      credentialCleanupStatus = CredentialCleanupStatus.failed;
+      credentialCleanupError = credentialClearError;
     }
     userProfile = null;
     enrollments = const [];
@@ -1679,9 +1799,14 @@ class AppState extends ChangeNotifier {
     if (epoch != _sessionEpoch) return _LogoutOutcome.sessionChanged;
     ui.resetNavigation();
     if (epoch != _sessionEpoch) return _LogoutOutcome.sessionChanged;
-    if (sessionClearError == null) {
+    if (sessionClearError == null && credentialClearError == null) {
       appLog('logout: session ended');
       status = AppStatus.loggedOut;
+      detail = '';
+      failure = null;
+    } else if (sessionClearError == null) {
+      appLog('logout: credential cleanup failed');
+      status = AppStatus.logoutCleanupFailed;
       detail = '';
       failure = null;
     } else {
@@ -1691,9 +1816,13 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
-    return sessionClearError == null
-        ? _LogoutOutcome.completed
-        : _LogoutOutcome.sessionRemovalFailed;
+    if (sessionClearError != null) {
+      return _LogoutOutcome.sessionRemovalFailed;
+    }
+    if (credentialClearError != null) {
+      return _LogoutOutcome.credentialRemovalFailed;
+    }
+    return _LogoutOutcome.completed;
   }
 
   @override

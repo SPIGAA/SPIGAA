@@ -68,6 +68,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'You are signed out, but widgets may still show old data. Try clearing them again.';
 
   @override
+  String get credentialCleanupFailedTitle => 'Couldn\'t remove saved SIGAA credentials';
+
+  @override
+  String get credentialCleanupFailedMessage =>
+      'The app couldn\'t delete the SIGAA username and password from secure storage. Try again before signing in on a shared device.';
+
+  @override
   String loginSuccess(String name) {
     return 'Welcome, $name!';
   }

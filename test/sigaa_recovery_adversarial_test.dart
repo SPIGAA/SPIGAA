@@ -83,6 +83,9 @@ class _StubCredentials extends ClassicCredentialsStore {
 
   @override
   Future<ClassicCredentials?> read() async => credentials;
+
+  @override
+  Future<void> clear() async {}
 }
 
 /// Creates a logged-in state with courses pre-loaded.
