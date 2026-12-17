@@ -9,6 +9,7 @@ analyzer:
     - tool/**   # diagnostic scripts whose whole purpose is printing
     - ios/**
     - windows/**
+    - macos/**
 
   language:
     strict-casts: true

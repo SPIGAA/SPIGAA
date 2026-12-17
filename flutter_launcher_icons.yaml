@@ -1,23 +1,26 @@
-# Generates the Android and iOS launcher icons from file.png.
-# Run with: flutter pub run flutter_launcher_icons
+# Generates the Android, iOS, and macOS launcher icons.
+# Run with: dart run flutter_launcher_icons
 #
 # After regenerating, check two things flutter_launcher_icons 0.14.4 does not handle:
 #   1. It may rewrite ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS
 #      to "AppIcon" in ios/Runner.xcodeproj/project.pbxproj; it must stay "YES".
 #   2. It does not regenerate ic_launcher_round.png or ic_launcher_round.xml.
 #
-# This config only covers the Stable flavor and iOS. The Experimental ("SPIGAA
+# This config covers the Stable flavor, iOS, and macOS. The Experimental ("SPIGAA
 # Dev") Android icons are generated separately from the Stable branding assets
 # by tool/generate_experimental_icons.py; flutter_launcher_icons does not touch
 # android/app/src/experimental/res.
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "file.png"
+  image_path: "assets/branding/app_icon.png"
   min_sdk_android: 21
   remove_alpha_ios: true
   background_color_ios: "#063E16"
   adaptive_icon_background: "#063E16"
-  # Background-keyed variant of file.png so the adaptive foreground is transparent.
+  # Background-keyed variant of the icon so the adaptive foreground is transparent.
   adaptive_icon_foreground: "assets/branding/icon_foreground.png"
   adaptive_icon_monochrome: "assets/branding/icon_monochrome.png"
+  macos:
+    generate: true
+    image_path: "assets/branding/app_icon.png"

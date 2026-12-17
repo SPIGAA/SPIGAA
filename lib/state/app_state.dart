@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -580,9 +581,11 @@ class AppState extends ChangeNotifier {
         await _classicCredentials.save(username, password);
         saved = true;
       } catch (error) {
+        final detail = error is PlatformException
+            ? '${error.code}${error.message == null ? '' : ': ${error.message}'}'
+            : error.runtimeType.toString();
         appLog(
-          '_saveClassicCredentials: could not save credentials '
-          '(${error.runtimeType})',
+          '_saveClassicCredentials: could not save credentials ($detail)',
         );
       }
     } finally {
@@ -1775,7 +1778,10 @@ class AppState extends ChangeNotifier {
       _widgetCleanupNeedsSessionRemoval = true;
       _widgetCleanupExpectedSessionRecord = expectedSessionRecord;
       _widgetCleanupChecksExpectedSession = checkExpectedSession;
-      appLog('logout: session revocation failed (${error.runtimeType})');
+      final detail = error is PlatformException
+          ? '${error.code}${error.message == null ? '' : ': ${error.message}'}'
+          : error.runtimeType.toString();
+      appLog('logout: session revocation failed ($detail)');
     }
     credentialCleanupStatus = CredentialCleanupStatus.pending;
     credentialCleanupError = null;
