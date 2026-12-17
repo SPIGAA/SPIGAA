@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-import 'update_manifest.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
 
 /// One APK to reference from a generated update manifest.
 class ManifestApkInput {
@@ -34,7 +34,11 @@ Map<String, Object?> buildUpdateManifest({
   String? sourceCommit,
 }) {
   if (applicationId.trim().isEmpty) {
-    throw ArgumentError.value(applicationId, 'applicationId', 'must not be empty');
+    throw ArgumentError.value(
+      applicationId,
+      'applicationId',
+      'must not be empty',
+    );
   }
   if (versionName.trim().isEmpty) {
     throw ArgumentError.value(versionName, 'versionName', 'must not be empty');
@@ -66,11 +70,7 @@ Map<String, Object?> buildUpdateManifest({
     throw ArgumentError.value(baseAssetUrl, 'baseAssetUrl', 'must be HTTPS');
   }
   if (!baseAssetUrl.endsWith('/')) {
-    throw ArgumentError.value(
-      baseAssetUrl,
-      'baseAssetUrl',
-      'must end with /',
-    );
+    throw ArgumentError.value(baseAssetUrl, 'baseAssetUrl', 'must end with /');
   }
 
   final expectedAbis = UpdateManifest.abiVersionOffsets.keys.toSet();

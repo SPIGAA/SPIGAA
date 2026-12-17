@@ -1,10 +1,9 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-
-import '../../app/failure_message.dart';
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
-import '../../widgets/status_banner.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/failure_message.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/status_banner.dart';
 
 /// Reproduces the traced /login form and reports the outcome: a success
 /// SnackBar, or an inline banner stating exactly why the login failed (with an
@@ -237,6 +236,36 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
+                      ),
+                    ],
+                    if (widget.state.credentialCleanupStatus == CredentialCleanupStatus.failed) ...[
+                      const SizedBox(height: 20),
+                      StatusBanner(
+                        icon: Icons.lock_outline,
+                        color: theme.colorScheme.error,
+                        title: l10n.credentialCleanupFailedTitle,
+                        body: l10n.credentialCleanupFailedMessage,
+                      ),
+                      TextButton.icon(
+                        key: const Key('retryCredentialCleanup'),
+                        onPressed: () => widget.state.retryCredentialCleanup(),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(l10n.retryButton),
+                      ),
+                    ],
+                    if (widget.state.widgetCleanupStatus == WidgetCleanupStatus.failed) ...[
+                      const SizedBox(height: 20),
+                      StatusBanner(
+                        icon: Icons.widgets_outlined,
+                        color: theme.colorScheme.error,
+                        title: l10n.widgetCleanupFailedTitle,
+                        body: l10n.widgetCleanupFailedMessage,
+                      ),
+                      TextButton.icon(
+                        key: const Key('retryWidgetCleanup'),
+                        onPressed: () => widget.state.retryWidgetCleanup(),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(l10n.retryButton),
                       ),
                     ],
                   ],

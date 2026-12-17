@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/domain/grades_calc.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/domain/grades_calc.dart';
+import 'package:spigaa/models.dart';
 
 Assessment _av(String abbreviation, num? grade, num? weight) => Assessment(
   abbreviation: abbreviation,
@@ -253,17 +253,14 @@ void main() {
   });
 
   group('periodAverage', () {
-    GradeComponent comp(String name, num? officialAverage, List<num?> units) =>
-        GradeComponent(
-          description: name,
-          officialAverage: officialAverage,
-          finalResult: null,
-          year: 2026,
-          term: 2,
-          units: units
-              .map((u) => GradeUnit(grade: u, assessments: const []))
-              .toList(),
-        );
+    GradeComponent comp(String name, num? officialAverage, List<num?> units) => GradeComponent(
+      description: name,
+      officialAverage: officialAverage,
+      finalResult: null,
+      year: 2026,
+      term: 2,
+      units: units.map((u) => GradeUnit(grade: u, assessments: const [])).toList(),
+    );
 
     test('excludes subjects with no grades (agreed scope)', () {
       final pa = periodAverage([

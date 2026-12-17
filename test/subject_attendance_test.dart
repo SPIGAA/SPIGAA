@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/core/models/classic.dart';
+import 'package:spigaa/core/models/classic.dart';
 
 SubjectAttendance _subject(int absences, {int max = 12}) {
   return SubjectAttendance(

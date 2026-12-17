@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../models.dart';
-import 'status_chip.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/features/courses/status_chip.dart';
+import 'package:spigaa/models.dart';
 
 /// One task row: title, deadline and a description preview on the
 /// left; status pill on the right (plan M6 — view-only, so no tap action;

@@ -6,7 +6,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/features/classic/classic_login_js.dart';
+import 'package:spigaa/integration/classic/classic_login_js.dart';
 
 void main() {
   test('fillCredentialsJs embeds hostile credentials without breaking out', () {

@@ -10,12 +10,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/data/auth_service.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/data/session.dart';
-import 'package:student_portal/features/classic/classic_session_recovery.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/state/classic_credentials.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/auth_service.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session.dart';
+import 'package:spigaa/integration/classic/classic_session_recovery.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
 
@@ -81,6 +83,9 @@ class _StubCredentials extends ClassicCredentialsStore {
 
   @override
   Future<ClassicCredentials?> read() async => credentials;
+
+  @override
+  Future<void> clear() async {}
 }
 
 /// Creates a logged-in state with courses pre-loaded.
@@ -770,6 +775,58 @@ void main() {
         expect(state.recoveryState, equals(ClassicRecoveryState.idle));
         expect(state.classicLinked, isFalse);
         expect(state.grades, isEmpty);
+      },
+    );
+
+    test(
+      'stale recovery does not suppress grades loading for a newer session',
+      () async {
+        final source = _GatedSource()
+          ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+          ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+          ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
+          ..onGet(ClassicApi.coursesPath, fixture('turmas.html'))
+          ..onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBaseA())
+          ..onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBaseA())
+          ..onPost(
+            '/sigaa/ava/index.jsf',
+            fixture('grades.html').replaceFirst('TEST101', 'TEST101'),
+          )
+          ..onPost(
+            '/sigaa/ava/index.jsf',
+            fixture('grades.html').replaceFirst('TEST101', 'TEST101'),
+          );
+        final recovery = _ControlledRecovery(
+          credentials: _StubCredentials(
+            credentials: const ClassicCredentials(
+              username: 'user',
+              password: 'pass',
+            ),
+          ),
+          relink: (_, _) async => ClassicRelinkOutcome.success,
+          validateSession: () async => true,
+        );
+        final state = await _stateWithRecovery(
+          source: source,
+          recovery: recovery,
+        );
+        final heldPortal = source.holdNextPortalRequest();
+
+        final recovering = state.requestSessionRecovery();
+        await source.entered(heldPortal);
+        await state.logout();
+        source.release(heldPortal);
+        await recovering;
+
+        await state.login('new-student', 'password');
+        await state.markClassicLinked(rewarm: false, reloadGrades: false);
+        await state.ensureGradesLoaded();
+
+        expect(
+          source.log.where((entry) => entry == 'GET ${ClassicApi.portalPath}'),
+          hasLength(4),
+        );
+        expect(state.grades, isNotEmpty);
       },
     );
 

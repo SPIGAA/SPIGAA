@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:student_portal/core/config.dart';
-import 'package:student_portal/data/services.dart';
+import 'package:spigaa/core/config.dart';
+import 'package:spigaa/data/services.dart';
 
 void main() {
   group('redactLogPath', () {
@@ -180,8 +180,7 @@ void main() {
     test('missing CSRF -> session message naming the step', () async {
       final e = await runLogin(
         MockClient((request) async {
-          if (request.method == 'GET' &&
-              request.url.path == '/oauth/authorize') {
+          if (request.method == 'GET' && request.url.path == '/oauth/authorize') {
             return http.Response(
               '',
               302,
@@ -225,8 +224,7 @@ void main() {
               '',
               302,
               headers: {
-                'location':
-                    'meuIFSC://br.edu.ifsc.dtic.x?code=abc&state=${AppConfig.oAuthState}',
+                'location': 'meuIFSC://br.edu.ifsc.dtic.x?code=abc&state=${AppConfig.oAuthState}',
               },
             );
           }

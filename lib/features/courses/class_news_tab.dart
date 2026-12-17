@@ -1,13 +1,14 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
+import 'dart:async';
 
-import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
-import '../../state/app_state.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
-import 'class_news_detail_screen.dart';
+import 'package:html/dom.dart' hide Text;
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/courses/class_news_detail_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Class-news tab (source label: "Notícias"); each row opens a fetched detail page
 /// through its own JSF command link.
@@ -38,7 +39,7 @@ class _ClassNewsTabState extends State<ClassNewsTab>
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -90,7 +91,7 @@ class _ClassNewsTabState extends State<ClassNewsTab>
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
+            MaterialPageRoute<void>(
               builder: (_) =>
                   ClassNewsDetailScreen(api: widget.api, newsItem: newsItem),
             ),

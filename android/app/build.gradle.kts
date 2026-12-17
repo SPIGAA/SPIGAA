@@ -111,7 +111,7 @@ kotlin {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
         // AppFunctions' KSP compiler uses Resolver.getModuleName() as part of
         // generated Kotlin identifiers; AGP 9's default variant name contains ':'.
-        moduleName = "student_portal"
+        moduleName = "spigaa"
     }
 }
 

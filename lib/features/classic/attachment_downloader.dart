@@ -16,9 +16,9 @@ import 'package:file_saver/file_saver.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../data/classic/classic.dart';
-import '../../data/logging.dart';
-import '../../models.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/models.dart';
 
 /// What the system viewer answered with.
 enum AttachmentOpenResult {
@@ -93,7 +93,7 @@ class AttachmentDownloader {
   /// Downloads [attachment] (or reuses the saved copy) without opening it.
   Future<DownloadedAttachment> download(Attachment attachment) async {
     final path = await prepare(sanitizeAttachmentName(attachment.name));
-    var saved = await read(path);
+    final saved = await read(path);
     if (saved == null) {
       final bytes = await api.downloadAttachment(attachment);
       return _storeBytes(path, bytes);

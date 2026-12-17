@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../state/app_state.dart';
-import '../../widgets/classic_link_prompt.dart';
-import '../../widgets/empty_state_card.dart';
-import '../../widgets/responsive_content.dart';
-import '../classic/classic_error_text.dart';
-import '../classic/classic_data_controller.dart';
-import '../home/home_shell.dart';
-import 'class_detail_screen.dart';
-import 'course_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/courses/class_detail_screen.dart';
+import 'package:spigaa/features/courses/course_card.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
+import 'package:spigaa/widgets/classic_link_prompt.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
 
 /// Courses: classes enrolled in the current period, straight from the
 /// portal's "Componente Curricular" table (one portal fetch — the same page
@@ -33,10 +33,10 @@ class _CoursesScreenState extends State<CoursesScreen> {
     widget.state.classicContent.addListener(_onContentChanged);
     // Deferred: starting a fetch notifies the shared controller, which can
     // rebuild other listeners that are still being mounted this frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (widget.state.classicLinked) {
-        widget.state.classicContent.ensureCourses();
+        await widget.state.classicContent.ensureCourses();
       }
     });
   }
@@ -51,7 +51,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
   /// On every AppState move (link, warm-up, relink, logout) the controller is
   /// asked for its data again; `ensure` is idempotent and joins in-flight
   /// work, so this reloads only when an invalidation cleared the cache.
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     if (!mounted) return;
     final linked = widget.state.classicLinked;
     final linkedChanged = linked != _lastLinked;
@@ -59,7 +59,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
     // Rebuild for status changes too: the body renders a re-link prompt from
     // `classicData.status` even when cached courses are still present.
     if (linkedChanged || linked) setState(() {});
-    if (linked) widget.state.classicContent.ensureCourses();
+    if (linked) await widget.state.classicContent.ensureCourses();
   }
 
   void _onContentChanged() {
@@ -88,7 +88,16 @@ class _CoursesScreenState extends State<CoursesScreen> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClassicLinkPrompt(state: widget.state, message: l10n.coursesUnlinked),
+          ClassicLinkPrompt(
+            state: widget.state,
+            message: l10n.coursesUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
+            ),
+          ),
         ],
       );
     }
@@ -106,6 +115,12 @@ class _CoursesScreenState extends State<CoursesScreen> {
           ClassicLinkPrompt(
             state: widget.state,
             message: l10n.classicRelinkNeeded,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
+            ),
           ),
         ],
       );
@@ -119,6 +134,12 @@ class _CoursesScreenState extends State<CoursesScreen> {
             ClassicLinkPrompt(
               state: widget.state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ClassicLinkScreen(state: widget.state),
+                ),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),
@@ -164,7 +185,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
           courseSection: courseSection,
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
+            MaterialPageRoute<void>(
               builder: (_) => ClassDetailScreen(
                 state: widget.state,
                 courseSection: courseSection,

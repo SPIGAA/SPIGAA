@@ -1,12 +1,13 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
+import 'dart:async';
 
-import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
-import 'attachment_chip.dart';
+import 'package:html/dom.dart' hide Text;
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/courses/attachment_chip.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// "Principal" tab: the class's lesson plan (`.topico-aula` entries) with
 /// date ranges, body text and attachments (files download and open; links
@@ -32,7 +33,7 @@ class _PrincipalTabState extends State<PrincipalTab>
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {

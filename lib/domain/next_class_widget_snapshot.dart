@@ -7,7 +7,7 @@ library;
 
 import 'dart:convert';
 
-import '../models.dart';
+import 'package:spigaa/models.dart';
 
 String buildNextClassWidgetJson({
   required List<ScheduleDay> schedule,

@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../core/models/classic.dart';
-import 'attendance_meter.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/features/attendance/attendance_meter.dart';
 
 /// One subject row on the app-wide Attendance summary.
 class SubjectAttendanceCard extends StatelessWidget {

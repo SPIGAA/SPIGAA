@@ -5,12 +5,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:html/dom.dart';
 
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/models.dart';
 
-String fixture(String name) =>
-    File('test/fixtures/classic/$name').readAsStringSync();
+String fixture(String name) => File('test/fixtures/classic/$name').readAsStringSync();
 
 final origin = Uri.parse('https://sigaa.ifsc.edu.br');
 
@@ -67,7 +67,7 @@ void main() {
   });
 
   group('portal (synthetic fixture)', () {
-    late dynamic doc;
+    late Document doc;
 
     setUp(() => doc = parseDocument(fixture('portal.html')));
 
@@ -79,10 +79,8 @@ void main() {
           (section) =>
               section.courseSectionId.trim().isNotEmpty &&
               section.name.trim().isNotEmpty &&
-              (section.location == null ||
-                  section.location!.trim().isNotEmpty) &&
-              (section.scheduleText == null ||
-                  section.scheduleText!.trim().isNotEmpty),
+              (section.location == null || section.location!.trim().isNotEmpty) &&
+              (section.scheduleText == null || section.scheduleText!.trim().isNotEmpty),
         ),
         isTrue,
       );
@@ -204,8 +202,7 @@ void main() {
 
     test('news detail without the news box is rejected', () {
       expect(
-        () =>
-            parsePortalNewsDetail(parseDocument('<html><body></body></html>')),
+        () => parsePortalNewsDetail(parseDocument('<html><body></body></html>')),
         throwsA(isA<ClassicFormatException>()),
       );
     });
@@ -400,17 +397,14 @@ void main() {
         isTrue,
       );
       expect(
-        lessons
-            .expand((lesson) => lesson.attachments)
-            .any((attachment) => attachment.link != null),
+        lessons.expand((lesson) => lesson.attachments).any((attachment) => attachment.link != null),
         isTrue,
       );
       // RichFaces scripts/styles embedded in the body never leak into text.
       expect(
         lessons.every(
           (lesson) =>
-              !lesson.content.contains('dragIndicator') &&
-              !lesson.content.contains('dndPanel'),
+              !lesson.content.contains('dragIndicator') && !lesson.content.contains('dndPanel'),
         ),
         isTrue,
       );
@@ -494,8 +488,7 @@ void main() {
       expect(tasks, isNotEmpty);
       expect(
         tasks.every(
-          (task) =>
-              task.title.trim().isNotEmpty && task.dateText.trim().isNotEmpty,
+          (task) => task.title.trim().isNotEmpty && task.dateText.trim().isNotEmpty,
         ),
         isTrue,
       );

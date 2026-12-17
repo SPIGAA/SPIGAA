@@ -1,14 +1,14 @@
 // Appearance preferences live in AppState so they can be persisted and read
 // before the first frame.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:student_portal/app/theme.dart';
-import 'package:student_portal/features/profile/appearance_card.dart';
-import 'package:student_portal/features/profile/profile_screen.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/app/theme.dart';
+import 'package:spigaa/features/profile/appearance_card.dart';
+import 'package:spigaa/features/profile/profile_screen.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/ui/ui_state.dart';
 
 import 'localized_app.dart';
 
@@ -40,6 +40,30 @@ void main() {
       await state.loadThemeMode();
       expect(state.themeMode, ThemeMode.system);
     });
+
+    test(
+      'load failure is exposed and cleared by a later successful load',
+      () async {
+        SharedPreferences.setMockInitialValues({'theme_mode': 42});
+
+        final state = AppState();
+        await state.loadThemeMode();
+        expect(
+          state.preferenceErrors[UIPreferenceOperation.loadThemeMode],
+          isA<TypeError>(),
+        );
+
+        SharedPreferences.setMockInitialValues({'theme_mode': 'dark'});
+        await state.loadThemeMode();
+        expect(state.themeMode, ThemeMode.dark);
+        expect(
+          state.preferenceErrors.containsKey(
+            UIPreferenceOperation.loadThemeMode,
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('AppState.themeColor', () {

@@ -1,18 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:student_portal/data/auth_service.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/data/session.dart';
-import 'package:student_portal/features/classic/classic_session_recovery.dart';
-import 'package:student_portal/features/classic/classic_data_controller.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/state/classic_credentials.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/auth_service.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session.dart';
+import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
 
@@ -27,9 +29,104 @@ class _StubAuth extends AuthService {
   );
 }
 
+class _DelayedAuth extends AuthService {
+  final started = Completer<void>();
+  final result = Completer<Session>();
+
+  @override
+  Future<Session> login(String username, String password) {
+    started.complete();
+    return result.future;
+  }
+}
+
+class _TrackingAuth extends AuthService {
+  final loginStarted = Completer<void>();
+  int loginCalls = 0;
+
+  @override
+  Future<Session> login(String username, String password) async {
+    loginCalls++;
+    if (!loginStarted.isCompleted) loginStarted.complete();
+    return Session(
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+      expiresAt: DateTime.now().add(const Duration(hours: 1)),
+    );
+  }
+}
+
 class _StubCredentials extends ClassicCredentialsStore {
   @override
   Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {}
+}
+
+class _GatedCredentials extends ClassicCredentialsStore {
+  final clearStarted = Completer<void>();
+  final finishClear = Completer<void>();
+
+  @override
+  Future<void> clear() async {
+    clearStarted.complete();
+    await finishClear.future;
+  }
+
+  @override
+  Future<void> save(String username, String password) async {}
+}
+
+class _SaveGatedCredentials extends ClassicCredentialsStore {
+  final saveStarted = Completer<void>();
+  final finishSave = Completer<void>();
+  final clearStarted = Completer<void>();
+
+  @override
+  Future<void> save(String username, String password) async {
+    saveStarted.complete();
+    await finishSave.future;
+  }
+
+  @override
+  Future<void> clear() async {
+    clearStarted.complete();
+  }
+}
+
+class _FailingCredentials extends ClassicCredentialsStore {
+  bool failClear = true;
+  int clearCalls = 0;
+
+  @override
+  Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {
+    clearCalls++;
+    if (failClear) throw StateError('secure storage unavailable');
+  }
+}
+
+class _RetryGatedCredentials extends ClassicCredentialsStore {
+  bool failClear = false;
+  bool _gated = false;
+  final retryClearStarted = Completer<void>();
+  final finishRetryClear = Completer<void>();
+
+  @override
+  Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {
+    if (failClear) throw StateError('secure storage unavailable');
+    if (!_gated) {
+      _gated = true;
+      retryClearStarted.complete();
+      await finishRetryClear.future;
+    }
+  }
 }
 
 /// The fixture source, plus per-call gates on the portal GET so a test can
@@ -128,8 +225,7 @@ class _FailingGradeSource extends FakeClassicSource {
       final attempts = (_subjectAttempts[idTurma] ?? 0) + 1;
       _subjectAttempts[idTurma] = attempts;
 
-      final failure =
-          _subjectFailures[idTurma] ?? const ClassicNeedsRelinkException();
+      final failure = _subjectFailures[idTurma] ?? const ClassicNeedsRelinkException();
       throw failure;
     }
     if (action.path == '/sigaa/ava/index.jsf') {
@@ -216,6 +312,275 @@ Future<AppState> _loggedInStateWithFailingGrades(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'a login response arriving after logout cannot restore the session',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final auth = _DelayedAuth();
+      final state = AppState(
+        auth: auth,
+        client: _mockClient(),
+        classicCredentials: _StubCredentials(),
+        classicSourceOverride: FakeClassicSource(),
+      );
+      addTearDown(state.dispose);
+
+      final login = state.login('student', 'password');
+      await auth.started.future;
+      await state.logout();
+      auth.result.complete(
+        Session(
+          accessToken: 'stale-access',
+          refreshToken: 'stale-refresh',
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        ),
+      );
+      await login;
+
+      expect(state.hasSession, isFalse);
+      expect(state.status, AppStatus.loggedOut);
+      expect(
+        (await SharedPreferences.getInstance()).getString(sessionRecordKey),
+        isNull,
+      );
+    },
+  );
+
+  test('login waits until logout teardown has completed', () async {
+    SharedPreferences.setMockInitialValues({});
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final auth = _TrackingAuth();
+    final credentials = _GatedCredentials();
+    final state = AppState(
+      auth: auth,
+      client: _mockClient(),
+      classicCredentials: credentials,
+      classicSourceOverride: FakeClassicSource(),
+    );
+    addTearDown(state.dispose);
+
+    final logout = state.logout();
+    await credentials.clearStarted.future.timeout(const Duration(seconds: 5));
+    final login = state.login('student', 'password');
+
+    expect(auth.loginStarted.isCompleted, isFalse);
+    credentials.finishClear.complete();
+    await logout;
+    await login.timeout(const Duration(seconds: 5));
+
+    expect(auth.loginStarted.isCompleted, isTrue);
+    expect(state.status, AppStatus.ready);
+    expect(state.hasSession, isTrue);
+  });
+
+  test('logout clears credentials after an in-flight login save', () async {
+    SharedPreferences.setMockInitialValues({});
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final credentials = _SaveGatedCredentials();
+    final state = AppState(
+      auth: _StubAuth(),
+      client: _mockClient(),
+      classicCredentials: credentials,
+      classicSourceOverride: FakeClassicSource(),
+    );
+    addTearDown(state.dispose);
+
+    final login = state.login('student', 'password');
+    await credentials.saveStarted.future.timeout(const Duration(seconds: 5));
+    final logout = state.logout();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(credentials.clearStarted.isCompleted, isFalse);
+    credentials.finishSave.complete();
+    await logout.timeout(const Duration(seconds: 5));
+    await login.timeout(const Duration(seconds: 5));
+
+    expect(credentials.clearStarted.isCompleted, isTrue);
+    expect(state.hasSession, isFalse);
+    expect(
+      (await SharedPreferences.getInstance()).getString(sessionRecordKey),
+      isNull,
+    );
+  });
+
+  test(
+    'logout blocks success when credential cleanup fails and retry completes it',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final credentials = _FailingCredentials();
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _mockClient(),
+        classicCredentials: credentials,
+        classicSourceOverride: FakeClassicSource(),
+      );
+      addTearDown(state.dispose);
+      await state.login('student', 'password');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('classic_linked', true);
+      await prefs.setString('classic_photo', 'https://example.invalid/photo');
+
+      await state.logout();
+
+      expect(state.status, AppStatus.logoutCleanupFailed);
+      expect(
+        state.credentialCleanupStatus,
+        CredentialCleanupStatus.failed,
+      );
+      expect(state.credentialCleanupError, isA<StateError>());
+      expect(credentials.clearCalls, 1);
+      expect(state.hasSession, isFalse);
+      expect(prefs.getString(sessionRecordKey), isNull);
+      expect(prefs.getBool('classic_linked'), isNull);
+      expect(prefs.getString('classic_photo'), isNull);
+
+      credentials.failClear = false;
+      await state.retryCredentialCleanup();
+
+      expect(state.status, AppStatus.loggedOut);
+      expect(state.credentialCleanupStatus, CredentialCleanupStatus.idle);
+      expect(state.credentialCleanupError, isNull);
+      expect(credentials.clearCalls, 2);
+    },
+  );
+
+  test(
+    'a successful sign-in replaces the credentials a failed cleanup left behind',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final credentials = _FailingCredentials();
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _mockClient(),
+        classicCredentials: credentials,
+        classicSourceOverride: FakeClassicSource(),
+      );
+      addTearDown(state.dispose);
+      await state.login('student', 'password');
+      await state.logout();
+
+      expect(state.status, AppStatus.logoutCleanupFailed);
+      expect(
+        state.credentialCleanupStatus,
+        CredentialCleanupStatus.failed,
+      );
+
+      credentials.failClear = false;
+      await state.login('student', 'password');
+
+      expect(state.status, AppStatus.ready);
+      expect(state.credentialCleanupStatus, CredentialCleanupStatus.idle);
+      expect(state.credentialCleanupError, isNull);
+    },
+  );
+
+  test(
+    'retryCredentialCleanup is serialized with login and blocks until done',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final credentials = _RetryGatedCredentials();
+      final auth = _TrackingAuth();
+      final state = AppState(
+        auth: auth,
+        client: _mockClient(),
+        classicCredentials: credentials,
+        classicSourceOverride: FakeClassicSource(),
+      );
+      addTearDown(state.dispose);
+      await state.login('student', 'password');
+      credentials.failClear = true;
+      await state.logout();
+      expect(state.status, AppStatus.logoutCleanupFailed);
+
+      credentials.failClear = false;
+      final retry = state.retryCredentialCleanup();
+      await credentials.retryClearStarted.future.timeout(
+        const Duration(seconds: 5),
+      );
+      final login = state.login('student', 'password');
+      await Future<void>.delayed(Duration.zero);
+      expect(auth.loginCalls, 1);
+
+      credentials.finishRetryClear.complete();
+      await retry.timeout(const Duration(seconds: 5));
+      await login.timeout(const Duration(seconds: 5));
+
+      expect(state.status, AppStatus.ready);
+      expect(auth.loginCalls, 2);
+    },
+  );
+
+  test('foreground load adopts a concurrent background token rotation', () async {
+    SharedPreferences.setMockInitialValues({});
+    final rotatedRecord =
+        'rotated-access|rotated-refresh|'
+        '${DateTime.now().add(const Duration(hours: 2)).millisecondsSinceEpoch}';
+    var changedPersistedRecord = false;
+    final authorizationHeaders = <String?>[];
+    final client = MockClient((request) async {
+      if (request.url.path == '/user') {
+        authorizationHeaders.add(request.headers['Authorization']);
+        if (!changedPersistedRecord) {
+          changedPersistedRecord = true;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(sessionRecordKey, rotatedRecord);
+        }
+        return http.Response(
+          jsonEncode({
+            'usuario': 'student',
+            'nome': 'Test',
+            'sobrenome': 'Student',
+            'email': 'student@example.invalid',
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/v1/matriculas') {
+        return http.Response(
+          jsonEncode([
+            {
+              'matricula': 1001,
+              'idDiscente': _syntheticStudentId,
+              'curso': 'Sample course',
+              'ano': 2026,
+              'periodo': 2,
+            },
+          ]),
+          200,
+        );
+      }
+      if (request.url.path == '/v1/horarios/$_syntheticStudentId') {
+        return http.Response('[]', 200);
+      }
+      return http.Response('Unexpected Meu IFSC request', 500);
+    });
+    final state = AppState(
+      auth: _StubAuth(),
+      client: client,
+      classicCredentials: _StubCredentials(),
+      classicSourceOverride: FakeClassicSource(),
+    );
+    addTearDown(state.dispose);
+
+    await state.login('student', 'password');
+    expect(
+      (await SharedPreferences.getInstance()).getString(sessionRecordKey),
+      rotatedRecord,
+    );
+
+    await state.refresh();
+
+    expect(authorizationHeaders.last, 'Bearer rotated-access');
+  });
 
   test(
     'two concurrent ensureGradesLoaded calls share one grades flow',

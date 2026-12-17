@@ -1,10 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../app/l10n.dart';
-import '../features/classic/classic_link_screen.dart';
-import '../features/classic/classic_session_recovery.dart';
-import '../state/app_state.dart';
-import 'empty_state_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// "Link SIGAA" prompt: message + CTA that opens the link flow.
 ///
@@ -17,10 +16,12 @@ class ClassicLinkPrompt extends StatelessWidget {
     super.key,
     required this.state,
     required this.message,
+    required this.onLinkPressed,
   });
 
   final AppState state;
   final String message;
+  final VoidCallback onLinkPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -61,10 +62,7 @@ class ClassicLinkPrompt extends StatelessWidget {
         EmptyStateCard(message),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
-          ),
+          onPressed: onLinkPressed,
           icon: const Icon(Icons.link),
           label: Text(l10n.classicLinkButton),
         ),
@@ -96,10 +94,7 @@ class ClassicLinkPrompt extends StatelessWidget {
         EmptyStateCard(l10n.classicRelinkNeeded),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => ClassicLinkScreen(state: state)),
-          ),
+          onPressed: onLinkPressed,
           icon: const Icon(Icons.link),
           label: Text(l10n.classicLinkButton),
         ),

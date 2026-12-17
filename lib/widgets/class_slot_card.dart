@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../domain/schedule_merge.dart';
+import 'package:spigaa/domain/schedule_merge.dart';
 
 /// One class block: a colored time panel on the left, subject + room on the
 /// right.

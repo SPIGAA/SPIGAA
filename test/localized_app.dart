@@ -1,10 +1,9 @@
 // Shared pump helper: wraps a widget in a MaterialApp with the app's
 // localization wired up, pinned to Portuguese so text assertions are stable.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/app/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
 
 /// Pumps [child] inside a localized MaterialApp (pt locale by default).
 Future<void> pumpLocalized(

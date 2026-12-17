@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-private let appGroupID = "group.app.studentportal"
+private let appGroupID = "group.spigaa.spigaa"
 private let snapshotKey = "today_widget_json"
 private let nextClassSnapshotKey = "next_class_widget_json"
 private let nextClassGreen = Color(red: 60.0 / 255.0, green: 181.0 / 255.0, blue: 86.0 / 255.0)
@@ -596,7 +596,7 @@ struct NextClassWidget: Widget {
 }
 
 @main
-struct StudentPortalWidgetBundle: WidgetBundle {
+struct SPIGAAWidgetBundle: WidgetBundle {
     var body: some Widget {
         TodayWidget()
         NextClassWidget()

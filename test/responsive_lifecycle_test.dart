@@ -11,16 +11,16 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/features/attendance/attendance_screen.dart';
+import 'package:spigaa/features/courses/courses_screen.dart';
+import 'package:spigaa/features/home/home_shell.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 import 'package:webview_all/webview_all.dart';
-
-import 'package:student_portal/app/navigation.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/attendance/attendance_screen.dart';
-import 'package:student_portal/features/classic/classic_data_controller.dart';
-import 'package:student_portal/features/courses/courses_screen.dart';
-import 'package:student_portal/features/home/home_shell.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
@@ -180,6 +180,8 @@ Finder _inAttendance(String text) => find.descendant(
 );
 
 void main() {
+  SessionRecordStore.fileLockEnabled = false;
+
   group('responsive lifecycle', () {
     testWidgets('A: loaded data survives a full shell reconstruction', (
       tester,
@@ -507,7 +509,7 @@ void main() {
         await tester.pump();
         expect(content.coursesLoading, isTrue);
 
-        await state.logout();
+        await tester.runAsync(state.logout);
         await tester.pumpAndSettle();
 
         expect(content.courses, isNull);

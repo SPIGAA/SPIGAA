@@ -28,7 +28,7 @@ flutter build ipa --release --no-codesign ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 ARCHIVE="$ROOT/build/ios/archive/Runner.xcarchive"
 APP="$ARCHIVE/Products/Applications/Runner.app"
 OUTPUT_DIR="$ROOT/build/ios/ipa"
-OUTPUT="$OUTPUT_DIR/StudentPortal-sideload.ipa"
+OUTPUT="$OUTPUT_DIR/SPIGAA-sideload.ipa"
 
 if [[ ! -d "$APP" ]]; then
   echo "Error: Expected app was not found in the Xcode archive: $APP" >&2

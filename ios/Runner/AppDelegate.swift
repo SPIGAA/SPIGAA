@@ -4,7 +4,7 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  private let widgetAppGroupPrefix = "group.app.studentportal"
+  private let widgetAppGroupPrefix = "group.spigaa.spigaa"
 
   override func application(
     _ application: UIApplication,
@@ -20,7 +20,7 @@ import UIKit
       return
     }
     let channel = FlutterMethodChannel(
-      name: "student_portal/widget_app_group",
+      name: "spigaa/widget_app_group",
       binaryMessenger: registrar.messenger()
     )
     channel.setMethodCallHandler { [weak self] call, result in
@@ -40,7 +40,7 @@ import UIKit
     }
 
     let mediaChannel = FlutterMethodChannel(
-      name: "student_portal/task_media",
+      name: "spigaa/task_media",
       binaryMessenger: registrar.messenger()
     )
     mediaChannel.setMethodCallHandler { [weak self] call, flutterResult in

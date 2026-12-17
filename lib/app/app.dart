@@ -1,22 +1,21 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-
-import '../features/home/home_shell.dart';
-import '../features/login/login_screen.dart';
-import '../features/login/session_restore_screen.dart';
-import '../features/profile/update_dialog.dart';
-import '../state/app_state.dart';
-import '../state/update_controller.dart';
-import '../data/logging.dart';
-import 'l10n.dart';
-import 'theme.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/app/theme.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/features/home/home_shell.dart';
+import 'package:spigaa/features/login/login_screen.dart';
+import 'package:spigaa/features/login/session_restore_screen.dart';
+import 'package:spigaa/features/profile/update_dialog.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/update_controller.dart';
 
 /// Root widget: wires theme + localization + the session-driven root screen.
-class StudentPortalApp extends StatefulWidget {
-  const StudentPortalApp({super.key, this.locale, this.state});
+class SPIGAAApp extends StatefulWidget {
+  const SPIGAAApp({super.key, this.locale, this.state});
 
   /// Overrides the device locale (used by tests to pin a language).
   final Locale? locale;
@@ -25,13 +24,12 @@ class StudentPortalApp extends StatefulWidget {
   final AppState? state;
 
   @override
-  State<StudentPortalApp> createState() => _StudentPortalAppState();
+  State<SPIGAAApp> createState() => _SPIGAAAppState();
 }
 
-class _StudentPortalAppState extends State<StudentPortalApp>
-    with WidgetsBindingObserver {
+class _SPIGAAAppState extends State<SPIGAAApp> with WidgetsBindingObserver {
   static const _widgetNavigationChannel = MethodChannel(
-    'student_portal/widget_navigation',
+    'spigaa/widget_navigation',
   );
 
   late final AppState _state;
@@ -42,13 +40,14 @@ class _StudentPortalAppState extends State<StudentPortalApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _state = widget.state ?? AppState();
-    _state.restore();
-    _state.loadThemeMode();
-    _state.loadThemeColor();
-    _state.loadLocalePreference();
-    _state.loadClassicStatus();
+    unawaited(_state.restore());
+    unawaited(_state.loadThemeMode());
+    unawaited(_state.loadThemeColor());
+    unawaited(_state.loadLocalePreference());
+    unawaited(_state.loadClassicStatus());
     if (_state.updateController.supported) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
         await _state.updateController.loadInstalledInfo();
         await _state.updateController.cleanupOldApks();
         unawaited(_state.updateController.check(force: true));
@@ -194,15 +193,19 @@ class _UpdateDialogListenerState extends State<_UpdateDialogListener> {
         update.manifest != null &&
         !_dialogVisible) {
       // Show dialog after a short delay to ensure context is ready
-      Future.delayed(const Duration(milliseconds: 100), () {
+      Future.delayed(const Duration(milliseconds: 100), () async {
         if (!mounted || _dialogVisible) return;
         final navigatorState = widget.navigatorKey.currentState;
         if (navigatorState != null) {
           _dialogVisible = true;
-          showUpdateDialog(
-            navigatorState.context,
-            widget.state,
-          ).whenComplete(() => _dialogVisible = false);
+          try {
+            await showUpdateDialog(
+              navigatorState.context,
+              widget.state,
+            );
+          } finally {
+            _dialogVisible = false;
+          }
         } else {
           appLog('_UpdateDialogListener: navigator not ready');
         }

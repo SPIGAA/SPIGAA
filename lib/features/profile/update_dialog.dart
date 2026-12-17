@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../data/logging.dart';
-import '../../data/updates/update_manifest.dart';
-import '../../data/updates/update_service.dart';
-import '../../state/app_state.dart';
-import '../../state/update_controller.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/data/updates/update_manifest.dart';
+import 'package:spigaa/data/updates/update_service.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/update_controller.dart';
 
 Future<void> showUpdateDialog(BuildContext context, AppState state) async {
   final update = state.updateController;
@@ -37,8 +37,7 @@ class _UpdateDialog extends StatelessWidget {
     final update = state.updateController;
     final l10n = context.l10n;
     final apk =
-        update.selectedApk ??
-        manifest.apkForAbi(UpdateService.defaultAbis);
+        update.selectedApk ?? manifest.apkForAbi(UpdateService.defaultAbis);
 
     return ListenableBuilder(
       listenable: update,
@@ -194,9 +193,9 @@ class _UpdateDialog extends StatelessWidget {
           child: Text(l10n.updateLater),
         ),
         FilledButton.icon(
-          onPressed: () {
+          onPressed: () async {
             appLog('update_dialog: retry install pressed');
-            update.requestInstall();
+            await update.requestInstall();
           },
           icon: const Icon(Icons.refresh),
           label: Text(l10n.updateInstallNowButton),
@@ -209,12 +208,12 @@ class _UpdateDialog extends StatelessWidget {
         child: Text(l10n.updateLater),
       ),
       FilledButton(
-        onPressed: () {
+        onPressed: () async {
           appLog('update_dialog: Install now pressed');
           // Keep the dialog open: requestInstall may open Android settings,
           // and the dialog reflects download progress and the install hand-off
           // when the user returns.
-          update.requestInstall();
+          await update.requestInstall();
         },
         child: Text(l10n.updateInstallNowButton),
       ),

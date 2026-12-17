@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/courses/attendance_tab.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/courses/attendance_tab.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';

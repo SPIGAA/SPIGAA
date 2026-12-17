@@ -61,6 +61,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginFailedTitle => 'Couldn\'t sign in';
 
   @override
+  String get widgetCleanupFailedTitle => 'Couldn\'t clear the widgets';
+
+  @override
+  String get widgetCleanupFailedMessage =>
+      'You are signed out, but widgets may still show old data. Try clearing them again.';
+
+  @override
+  String get credentialCleanupFailedTitle => 'Couldn\'t remove saved SIGAA credentials';
+
+  @override
+  String get credentialCleanupFailedMessage =>
+      'The app couldn\'t delete the SIGAA username and password from secure storage. Try again before signing in on a shared device.';
+
+  @override
   String loginSuccess(String name) {
     return 'Welcome, $name!';
   }
@@ -72,27 +86,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get detailsHide => 'Hide details';
 
   @override
-  String get detailsLogcat =>
-      'If you need to report a problem, send this message.';
+  String get detailsLogcat => 'If you need to report a problem, send this message.';
 
   @override
-  String get authNetwork =>
-      'No internet connection. Check your network and try again.';
+  String get authNetwork => 'No internet connection. Check your network and try again.';
 
   @override
   String get authUnreachable =>
       'Couldn\'t connect to the server. Check your network and try again.';
 
   @override
-  String get authTimeout =>
-      'The server took too long to respond. Try again in a moment.';
+  String get authTimeout => 'The server took too long to respond. Try again in a moment.';
 
   @override
   String get authTls => 'Couldn\'t open a secure connection. Try again.';
 
   @override
-  String get authBadCredentials =>
-      'Wrong username or password. Check and try again.';
+  String get authBadCredentials => 'Wrong username or password. Check and try again.';
 
   @override
   String get authSession => 'We couldn\'t start your session. Try again.';
@@ -497,8 +507,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get attendanceUnavailable =>
-      'Attendance is not available for this class.';
+  String get attendanceUnavailable => 'Attendance is not available for this class.';
 
   @override
   String get attendanceEmpty => 'No absences recorded.';
@@ -523,8 +532,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get attendanceSubjectLoadFailed =>
-      'Couldn\'t load attendance for this class.';
+  String get attendanceSubjectLoadFailed => 'Couldn\'t load attendance for this class.';
 
   @override
   String get activitiesCardTitle => 'My activities';
@@ -542,8 +550,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskYourSubmission => 'Your submission';
 
   @override
-  String get taskNoSubmissionContent =>
-      'No submission details were provided by SIGAA.';
+  String get taskNoSubmissionContent => 'No submission details were provided by SIGAA.';
 
   @override
   String get taskSubmissionComments => 'Your comments';
@@ -578,8 +585,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskReplaceAttachment => 'Change attachment';
 
   @override
-  String get taskCommentsVisibleToTeacher =>
-      'Comments visible to the instructor:';
+  String get taskCommentsVisibleToTeacher => 'Comments visible to the instructor:';
 
   @override
   String get taskLocalOnlyNotice => 'Choose a photo or file up to 10 MB.';
@@ -620,12 +626,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not confirm task submission. Check SIGAA before trying again.';
 
   @override
-  String get taskFilePickerError =>
-      'The file picker could not be opened. Try again.';
+  String get taskFilePickerError => 'The file picker could not be opened. Try again.';
 
   @override
-  String get taskFileTooLarge =>
-      'This file is larger than the 10 MB limit. Choose a smaller file.';
+  String get taskFileTooLarge => 'This file is larger than the 10 MB limit. Choose a smaller file.';
 
   @override
   String get quizzesEmpty => 'No quizzes in this class.';
@@ -665,8 +669,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get quizUnsupportedQuestion =>
-      'This question type cannot be answered in the app.';
+  String get quizUnsupportedQuestion => 'This question type cannot be answered in the app.';
 
   @override
   String get quizAnswerTextHint => 'Type your answer';
@@ -724,8 +727,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quizLoadAttempt => 'Opening attempt…';
 
   @override
-  String get quizAttemptTimerMissing =>
-      'SIGAA did not report the remaining time.';
+  String get quizAttemptTimerMissing => 'SIGAA did not report the remaining time.';
 
   @override
   String get statusDelivered => 'Submitted';
@@ -852,8 +854,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateOpenSettings => 'Open settings';
 
   @override
-  String get updatePermissionRequired =>
-      'Allow installing apps from this source to continue.';
+  String get updatePermissionRequired => 'Allow installing apps from this source to continue.';
 
   @override
   String get updatePermissionDenied =>
@@ -864,15 +865,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not open Android settings. Allow installs for this app in system settings, then try again.';
 
   @override
-  String get updateErrorNetwork =>
-      'Could not check for updates. Check your connection.';
+  String get updateErrorNetwork => 'Could not check for updates. Check your connection.';
 
   @override
   String get updateErrorInvalid => 'The update manifest is invalid.';
 
   @override
-  String get updateErrorChecksum =>
-      'The download failed integrity verification.';
+  String get updateErrorChecksum => 'The download failed integrity verification.';
 
   @override
   String get updateErrorStorage => 'Could not save the update.';

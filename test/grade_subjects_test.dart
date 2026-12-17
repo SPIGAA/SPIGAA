@@ -4,8 +4,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/core/models/grade_subjects.dart';
-import 'package:student_portal/core/models/grades.dart';
+import 'package:spigaa/core/models/grade_subjects.dart';
+import 'package:spigaa/core/models/grades.dart';
 
 GradeComponent _comp(String name, num average) => GradeComponent(
   description: name,

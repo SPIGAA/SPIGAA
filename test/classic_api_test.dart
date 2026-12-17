@@ -6,9 +6,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/data/classic/classic_grade_recovery.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/classic/classic_grade_recovery.dart';
+import 'package:spigaa/models.dart';
 
 import 'classic_fixtures.dart';
 
@@ -18,9 +18,7 @@ String gradeCourseBase() => fixture('course_base.html').replaceFirst(
 );
 
 String fixtureCourseSectionId() =>
-    parseCourseSections(parseDocument(fixture('portal.html')))
-        .first
-        .courseSectionId;
+    parseCourseSections(parseDocument(fixture('portal.html'))).first.courseSectionId;
 
 void main() {
   late FakeClassicSource fake;
@@ -61,8 +59,7 @@ void main() {
 
     test('portalNewsDetail() fetches the full story for one preview', () async {
       final item = parsePortalNews(fixture('portal.html')).first;
-      final path =
-          '${ClassicApi.portalNewsDetailPath}?id=${item.id}&ajaxRequest=true';
+      final path = '${ClassicApi.portalNewsDetailPath}?id=${item.id}&ajaxRequest=true';
       fake.onGet(path, fixture('portal_news_detail.html'));
 
       final detail = await api.portalNewsDetail(item);
@@ -220,9 +217,7 @@ void main() {
 
         expect(grades, isNotEmpty);
         expect(
-          fake.log
-              .where((entry) => entry == 'POST /sigaa/ava/index.jsf')
-              .length,
+          fake.log.where((entry) => entry == 'POST /sigaa/ava/index.jsf').length,
           2,
         );
       },
@@ -230,25 +225,27 @@ void main() {
 
     // === New C2 regression tests (coordinated contracts) ===
 
-    test('submenu response with mismatched courseCode is rejected (absences returns other course)', () async {
-      // Open course A's base page, then request absences which returns course B's page.
-      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
-      fake.onPost(
-        '/sigaa/portais/discente/discente.jsf',
-        fixture('course_base_a.html'), // Course A: TEST101
-      );
-      fake.onPost(
-        '/sigaa/ensino/turma/consultar_turma.jsf',
-        fixture('attendance.html')
-            .replaceFirst('TEST101', 'TEST102'), // Course B: TEST102
-      );
+    test(
+      'submenu response with mismatched courseCode is rejected (absences returns other course)',
+      () async {
+        // Open course A's base page, then request absences which returns course B's page.
+        fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+        fake.onPost(
+          '/sigaa/portais/discente/discente.jsf',
+          fixture('course_base_a.html'), // Course A: TEST101
+        );
+        fake.onPost(
+          '/sigaa/ensino/turma/consultar_turma.jsf',
+          fixture('attendance.html').replaceFirst('TEST101', 'TEST102'), // Course B: TEST102
+        );
 
-      final doc = await api.openCourseSection(fixtureCourseSectionId());
-      await expectLater(
-        api.absences(doc),
-        throwsA(isA<ClassicWrongCourseException>()),
-      );
-    });
+        final doc = await api.openCourseSection(fixtureCourseSectionId());
+        await expectLater(
+          api.absences(doc),
+          throwsA(isA<ClassicWrongCourseException>()),
+        );
+      },
+    );
 
     test('expected courseCode is passed through submenu operations (participants/absences/courseNews/tasks/quizzes)', () async {
       // We verify the guard is active by having each submenu return a mismatched courseCode
@@ -412,36 +409,39 @@ void main() {
       expect(postTurmasCount, 2);
     });
 
-    test('original courseSectionId reconstructed correctly (retried POST carries original idTurma)', () async {
-      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
-      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
-      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
-      fake.onPost(
-        '/sigaa/ava/index.jsf',
-        fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
-      );
-      fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
-      fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
-      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+    test(
+      'original courseSectionId reconstructed correctly (retried POST carries original idTurma)',
+      () async {
+        fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+        fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+        fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+        fake.onPost(
+          '/sigaa/ava/index.jsf',
+          fixture('grades.html').replaceFirst('TEST101', 'OTHER999'),
+        );
+        fake.onGet(ClassicApi.coursesPath, fixture('turmas_two_current.html'));
+        fake.onPost('/sigaa/portais/discente/turmas.jsf', gradeCourseBase());
+        fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
 
-      final failures = <ClassicGradeFailure>[];
-      await api.gradeComponents(onSubjectFailed: failures.add);
+        final failures = <ClassicGradeFailure>[];
+        await api.gradeComponents(onSubjectFailed: failures.add);
 
-      // Both turmas POSTs should have the same idTurma (fixture-section-a)
-      // The form field from the onclick is 'formTurmas:open', not 'formTurmas'
-      final turmasPosts = fake.postFieldsLog
-          .where(
-            (fields) => fields.any(
-              (f) => f.key == 'formTurmas:open' && f.value == 'formTurmas:open',
-            ),
-          )
-          .toList();
-      expect(turmasPosts, hasLength(2));
-      for (final fields in turmasPosts) {
-        final idTurma = fields.firstWhere((f) => f.key == 'idTurma').value;
-        expect(idTurma, 'fixture-section-a');
-      }
-    });
+        // Both turmas POSTs should have the same idTurma (fixture-section-a)
+        // The form field from the onclick is 'formTurmas:open', not 'formTurmas'
+        final turmasPosts = fake.postFieldsLog
+            .where(
+              (fields) => fields.any(
+                (f) => f.key == 'formTurmas:open' && f.value == 'formTurmas:open',
+              ),
+            )
+            .toList();
+        expect(turmasPosts, hasLength(2));
+        for (final fields in turmasPosts) {
+          final idTurma = fields.firstWhere((f) => f.key == 'idTurma').value;
+          expect(idTurma, 'fixture-section-a');
+        }
+      },
+    );
 
     test('wrong-course retry happens at most once (two wrong-course grade reports -> no third POST / returns failure)', () async {
       fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
@@ -766,8 +766,7 @@ void main() {
   });
 
   group('attachment downloads', () {
-    Attachment attachment(JsfForm command) =>
-        Attachment(name: 'Slides.pdf', command: command);
+    Attachment attachment(JsfForm command) => Attachment(name: 'Slides.pdf', command: command);
 
     JsfForm command() => JsfForm(
       action: Uri.parse(
@@ -906,16 +905,14 @@ void main() {
       final sent = fake.postFieldsLog.last;
       expect(
         sent.any(
-          (field) =>
-              field.key == 'javax.faces.ViewState' && field.value == 'j_id9',
+          (field) => field.key == 'javax.faces.ViewState' && field.value == 'j_id9',
         ),
         isTrue,
       );
       expect(
         sent
             .where(
-              (field) =>
-                  field.key == 'form:dataTableQuestionario:1:multiplaEscolha',
+              (field) => field.key == 'form:dataTableQuestionario:1:multiplaEscolha',
             )
             .map((field) => field.value),
         ['fixture-check-a', 'fixture-check-b'],
@@ -930,8 +927,7 @@ void main() {
       );
       expect(
         sent.any(
-          (field) =>
-              field.key == 'form:enviarRespostas' && field.value == 'Enviar',
+          (field) => field.key == 'form:enviarRespostas' && field.value == 'Enviar',
         ),
         isTrue,
       );

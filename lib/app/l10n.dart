@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 
-import '../l10n/generated/app_localizations.dart';
+import 'package:spigaa/l10n/generated/app_localizations.dart';
 
 export '../l10n/generated/app_localizations.dart';
 

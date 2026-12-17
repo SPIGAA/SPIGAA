@@ -1,15 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../core/models/quiz.dart';
-import '../../data/classic/classic.dart';
-import '../../data/logging.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
-import 'quiz_content.dart';
-import 'quiz_result_screen.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/quiz.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/courses/quiz_content.dart';
+import 'package:spigaa/features/courses/quiz_result_screen.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Renders one live attempt and sends it only after an explicit confirmation.
 class QuizAttemptScreen extends StatefulWidget {
@@ -40,7 +39,7 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   @override

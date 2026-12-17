@@ -1,16 +1,15 @@
 // Turmas screen + class detail (Principal/Participantes/Notícias tabs),
 // driven through fixtures with the WebView transport swapped out.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/courses/class_detail_screen.dart';
-import 'package:student_portal/features/courses/class_news_detail_screen.dart';
-import 'package:student_portal/features/courses/course_card.dart';
-import 'package:student_portal/features/courses/courses_screen.dart';
-import 'package:student_portal/models.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/courses/class_detail_screen.dart';
+import 'package:spigaa/features/courses/class_news_detail_screen.dart';
+import 'package:spigaa/features/courses/course_card.dart';
+import 'package:spigaa/features/courses/courses_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
@@ -31,18 +30,14 @@ void main() {
     final state = AppState(classicSourceOverride: FakeClassicSource());
     await pumpLocalized(tester, CoursesScreen(state: state));
 
-    expect(
-      find.text('Vincule o SIGAA para ver suas turmas.'),
-      findsOneWidget,
-    );
+    expect(find.text('Vincule o SIGAA para ver suas turmas.'), findsOneWidget);
     expect(find.text('Vincular'), findsOneWidget);
   });
 
   testWidgets('linked lists the enrolled classes from the portal', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = linkedState(fake);
 
     await pumpLocalized(tester, CoursesScreen(state: state));
@@ -78,8 +73,7 @@ void main() {
   });
 
   testWidgets('empty portal shows the empty state', (tester) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, '<html><body></body></html>');
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, '<html><body></body></html>');
     final state = linkedState(fake);
 
     await pumpLocalized(tester, CoursesScreen(state: state));
@@ -174,9 +168,7 @@ void main() {
     );
   });
 
-  testWidgets('class detail shows SIGAA attendance data', (
-    tester,
-  ) async {
+  testWidgets('class detail shows SIGAA attendance data', (tester) async {
     final fake = FakeClassicSource()
       ..onGet(ClassicApi.portalPath, fixture('portal.html'))
       ..onPost(

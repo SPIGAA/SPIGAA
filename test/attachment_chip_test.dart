@@ -6,13 +6,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/classic/attachment_downloader.dart';
-import 'package:student_portal/features/courses/attachment_chip.dart';
-import 'package:student_portal/models.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/attachment_downloader.dart';
+import 'package:spigaa/features/courses/attachment_chip.dart';
+import 'package:spigaa/models.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
@@ -128,8 +127,7 @@ void main() {
 
   group('AttachmentChip', () {
     FakeClassicSource fakeComBytes() =>
-        FakeClassicSource()
-          ..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
+        FakeClassicSource()..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
 
     testWidgets('downloads the file and offers an explicit open action', (
       tester,
@@ -169,8 +167,7 @@ void main() {
     testWidgets('shows the busy spinner while the download runs', (
       tester,
     ) async {
-      final fake = SlowFakeSource()
-        ..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
+      final fake = SlowFakeSource()..onPostBytes('/sigaa/ensino/turma/aula_virtual.jsf', pdfBytes);
       final api = ClassicApi(fake);
       await pumpLocalized(
         tester,

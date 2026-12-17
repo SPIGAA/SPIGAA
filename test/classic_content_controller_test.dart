@@ -6,9 +6,9 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/classic/classic_content_controller.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/integration/classic/classic_content_controller.dart';
+import 'package:spigaa/models.dart';
 
 import 'classic_fixtures.dart';
 
@@ -111,7 +111,9 @@ class _EnsureOnBuild extends StatefulWidget {
 class _EnsureOnBuildState extends State<_EnsureOnBuild> {
   @override
   Widget build(BuildContext context) {
-    widget.controller.ensureCourses();
+    // Intentionally not awaited: this fires a load from build to verify
+    // notifications are deferred out of the build phase.
+    unawaited(widget.controller.ensureCourses());
     return const SizedBox.shrink();
   }
 }
@@ -130,8 +132,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   group('de-duplication', () {
     test('two concurrent ensureCourses() share one GET', () async {
-      final source = FakeClassicSource()
-        ..onGet(_portalPath, fixture('portal.html'));
+      final source = FakeClassicSource()..onGet(_portalPath, fixture('portal.html'));
       final controller = ClassicContentController(source: source);
 
       final first = controller.ensureCourses();
@@ -149,8 +150,7 @@ void main() {
     test(
       'news, activities and academic summary de-duplicate per slot',
       () async {
-        final source = FakeClassicSource()
-          ..onGet(_portalPath, fixture('portal.html'));
+        final source = FakeClassicSource()..onGet(_portalPath, fixture('portal.html'));
         final controller = ClassicContentController(source: source);
 
         final newsFirst = controller.ensureNews();
@@ -316,9 +316,7 @@ void main() {
 
         // The first subject was visible while the second one was still loading.
         expect(lengths, contains(1));
-        final progress = progresses
-            .whereType<AttendanceLoadProgress>()
-            .toList();
+        final progress = progresses.whereType<AttendanceLoadProgress>().toList();
         expect(progress.first.total, 2);
         expect(progress.first.completed, 0);
         expect(progress.last.completed, 2);
@@ -566,8 +564,7 @@ void main() {
     test(
       'a failed refresh clears stale data and a later refresh recovers',
       () async {
-        final source = FlakySource()
-          ..onGet(_portalPath, fixture('portal_two_courses.html'));
+        final source = FlakySource()..onGet(_portalPath, fixture('portal_two_courses.html'));
         final controller = ClassicContentController(source: source);
 
         await controller.ensureCourses();
@@ -604,8 +601,7 @@ void main() {
   testWidgets('ensure called from build defers its notification', (
     tester,
   ) async {
-    final source = FakeClassicSource()
-      ..onGet(_portalPath, fixture('portal.html'));
+    final source = FakeClassicSource()..onGet(_portalPath, fixture('portal.html'));
     final controller = ClassicContentController(source: source);
     addTearDown(controller.dispose);
     var listenerBuilds = 0;

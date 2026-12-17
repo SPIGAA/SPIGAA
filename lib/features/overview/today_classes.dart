@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../domain/schedule_merge.dart';
-import '../../widgets/class_slot_card.dart';
-import '../../widgets/empty_state_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/domain/schedule_merge.dart';
+import 'package:spigaa/widgets/class_slot_card.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Today section: a header plus the day's classes (or an empty card).
 ///

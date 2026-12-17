@@ -4,11 +4,12 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:student_portal/data/classic/classic.dart';
+import 'package:spigaa/core/contracts/classic_exceptions.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/data/classic/classic_api.dart';
 
 /// Reads a fixture from `test/fixtures/classic/`.
-String fixture(String name) =>
-    File('test/fixtures/classic/$name').readAsStringSync();
+String fixture(String name) => File('test/fixtures/classic/$name').readAsStringSync();
 
 /// Serves one queued response per (method, path); the queue advances on each
 /// call so a single path can answer differently across a flow (e.g. the
@@ -24,14 +25,12 @@ class FakeClassicSource implements ClassicHtmlSource {
   /// asserting exactly what a submission sent.
   final postFieldsLog = <List<MapEntry<String, String>>>[];
 
-  void onGet(String path, String html) =>
-      _gets.putIfAbsent(path, () => []).add(html);
+  void onGet(String path, String html) => _gets.putIfAbsent(path, () => []).add(html);
 
   void onGetBytes(String url, List<int> bytes) =>
       _getBytes.putIfAbsent(url, () => []).add(Uint8List.fromList(bytes));
 
-  void onPost(String path, String html) =>
-      _posts.putIfAbsent(path, () => []).add(html);
+  void onPost(String path, String html) => _posts.putIfAbsent(path, () => []).add(html);
 
   void onPostBytes(String path, List<int> bytes) =>
       _postBytes.putIfAbsent(path, () => []).add(Uint8List.fromList(bytes));
@@ -97,12 +96,13 @@ class FakeClassicSource implements ClassicHtmlSource {
 
 /// The course page for one of the two same-name sections. The form action is
 /// rewritten to the grade-report endpoint, like the other grade fixtures do.
-String sameNameCoursePage(String courseCode) => fixture('course_base.html')
-    .replaceFirst('TEST101', courseCode)
-    .replaceFirst(
-      '/sigaa/ensino/turma/consultar_turma.jsf',
-      '/sigaa/ava/index.jsf',
-    );
+String sameNameCoursePage(String courseCode) =>
+    fixture('course_base.html')
+        .replaceFirst('TEST101', courseCode)
+        .replaceFirst(
+          '/sigaa/ensino/turma/consultar_turma.jsf',
+          '/sigaa/ava/index.jsf',
+        );
 
 /// Serves two current sections that share the same display name
 /// ("Synthetic Course") but have distinct `idTurma`s, so only the id can tell
@@ -138,8 +138,7 @@ class TwoSectionGradeSource extends FakeClassicSource {
   int attemptsFor(String subjectId) => _attempts[subjectId] ?? 0;
 
   /// Appends grade reports for later loads (each successful subject consumes one).
-  void queueReports(Iterable<String> fixtureNames) =>
-      _reports.addAll(fixtureNames);
+  void queueReports(Iterable<String> fixtureNames) => _reports.addAll(fixtureNames);
 
   @override
   Future<String> post(Uri action, Map<String, String> fields) async {
@@ -148,8 +147,7 @@ class TwoSectionGradeSource extends FakeClassicSource {
       if (idTurma != null) {
         final attempts = (_attempts[idTurma] ?? 0) + 1;
         _attempts[idTurma] = attempts;
-        if (_failing.contains(idTurma) &&
-            attempts <= (_maxFailures[idTurma] ?? 0)) {
+        if (_failing.contains(idTurma) && attempts <= (_maxFailures[idTurma] ?? 0)) {
           throw _failure;
         }
       }

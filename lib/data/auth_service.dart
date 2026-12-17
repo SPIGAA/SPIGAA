@@ -7,11 +7,11 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../core/config.dart';
-import 'auth_failures.dart';
-import 'logging.dart';
-import 'session.dart';
-import 'transport.dart';
+import 'package:spigaa/core/config.dart';
+import 'package:spigaa/data/auth_failures.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/data/session.dart';
+import 'package:spigaa/data/transport.dart';
 
 class AuthService {
   AuthService({http.Client? client, this.timeout = const Duration(seconds: 20)})

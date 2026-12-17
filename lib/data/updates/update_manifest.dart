@@ -22,6 +22,7 @@ class UpdateManifest {
   final int schemaVersion;
   final String applicationId;
   final String versionName;
+
   /// Top-level versionCode (for backwards compatibility and display).
   /// The actual per-ABI versionCode is in each [UpdateApk].
   final int versionCode;
@@ -29,6 +30,7 @@ class UpdateManifest {
   final List<UpdateApk> apks;
   final String releaseUrl;
   final String? notes;
+
   /// Git commit SHA this build was created from (for Experimental provenance).
   final String? sourceCommit;
 
@@ -47,40 +49,54 @@ class UpdateManifest {
       throw const FormatException('Unsupported update manifest schema.');
     }
     if (applicationId.isEmpty || versionName.isEmpty || releaseUrl.isEmpty) {
-      throw const FormatException('Update manifest is missing required fields.');
+      throw const FormatException(
+        'Update manifest is missing required fields.',
+      );
     }
     if (versionCode < 0 || minSdk < 0) {
-      throw const FormatException('Update manifest has invalid version fields.');
+      throw const FormatException(
+        'Update manifest has invalid version fields.',
+      );
     }
     if (notes != null && notes is! String) {
       throw const FormatException('Update manifest notes must be a string.');
     }
     if (sourceCommitRaw != null && sourceCommitRaw is! String) {
-      throw const FormatException('Update manifest sourceCommit must be a string.');
+      throw const FormatException(
+        'Update manifest sourceCommit must be a string.',
+      );
     }
     if (apksJson is! List) {
       throw const FormatException('Update manifest apks must be an array.');
     }
     if (apksJson.isEmpty) {
-      throw const FormatException('Update manifest must contain at least one APK.');
+      throw const FormatException(
+        'Update manifest must contain at least one APK.',
+      );
     }
 
     final uri = Uri.tryParse(releaseUrl);
     final host = uri?.host.toLowerCase() ?? '';
     final isLocalTestHost =
         host == 'localhost' || host == '127.0.0.1' || host == '10.0.2.2';
-    final allowHttpTesting =
-        const bool.fromEnvironment('ALLOW_HTTP_UPDATE_URLS', defaultValue: false);
+    final allowHttpTesting = const bool.fromEnvironment(
+      'ALLOW_HTTP_UPDATE_URLS',
+      defaultValue: false,
+    );
     if (uri == null ||
         !(uri.isScheme('https') ||
             ((isLocalTestHost || allowHttpTesting) && uri.isScheme('http')))) {
-      throw const FormatException('Update manifest release URL must use HTTPS.');
+      throw const FormatException(
+        'Update manifest release URL must use HTTPS.',
+      );
     }
     if (!isLocalTestHost &&
         !allowHttpTesting &&
         host != 'github.com' &&
         !host.endsWith('.github.com')) {
-      throw const FormatException('Update manifest release URL host is not allowed.');
+      throw const FormatException(
+        'Update manifest release URL host is not allowed.',
+      );
     }
 
     final apks = apksJson
@@ -90,13 +106,17 @@ class UpdateManifest {
     final seenAbis = <String>{};
     for (final apk in apks) {
       if (apk.versionCode < 0) {
-        throw const FormatException('Update APK versionCode must be non-negative.');
+        throw const FormatException(
+          'Update APK versionCode must be non-negative.',
+        );
       }
       if (!abiVersionOffsets.containsKey(apk.abi)) {
         throw FormatException('Update APK has an unsupported ABI: ${apk.abi}');
       }
       if (!seenAbis.add(apk.abi)) {
-        throw FormatException('Update manifest contains duplicate ABI: ${apk.abi}');
+        throw FormatException(
+          'Update manifest contains duplicate ABI: ${apk.abi}',
+        );
       }
       // Each split APK's versionCode must be the manifest's base versionCode
       // plus the ABI offset Flutter applies. A mismatch means the manifest and
@@ -182,6 +202,7 @@ class UpdateApk {
   final Uri url;
   final int size;
   final String sha256;
+
   /// Per-ABI versionCode (e.g., base + 1000 for arm64-v8a).
   /// This is the actual versionCode of the APK file.
   final int versionCode;
@@ -210,15 +231,19 @@ class UpdateApk {
       throw const FormatException('Update APK SHA-256 is invalid.');
     }
     if (versionCode is! int || versionCode < 0) {
-      throw const FormatException('Update APK versionCode is missing or invalid.');
+      throw const FormatException(
+        'Update APK versionCode is missing or invalid.',
+      );
     }
 
     final uri = Uri.tryParse(url);
     final host = uri?.host.toLowerCase() ?? '';
     final isLocalTestHost =
         host == 'localhost' || host == '10.0.2.2' || host == '127.0.0.1';
-    final allowHttpTesting =
-        const bool.fromEnvironment('ALLOW_HTTP_UPDATE_URLS', defaultValue: false);
+    final allowHttpTesting = const bool.fromEnvironment(
+      'ALLOW_HTTP_UPDATE_URLS',
+      defaultValue: false,
+    );
     if (uri == null ||
         !(uri.isScheme('https') ||
             ((isLocalTestHost || allowHttpTesting) && uri.isScheme('http')))) {

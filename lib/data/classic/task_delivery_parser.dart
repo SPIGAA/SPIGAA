@@ -1,6 +1,6 @@
 import 'package:html/dom.dart';
 
-import 'classic_errors.dart';
+import 'package:spigaa/data/classic/classic_errors.dart';
 
 class TaskDeliveryForm {
   const TaskDeliveryForm({

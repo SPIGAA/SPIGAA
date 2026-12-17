@@ -1,23 +1,22 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../app/navigation.dart';
-import '../../core/models/grade_subjects.dart';
-import '../../core/models/grades.dart';
-import '../../features/classic/classic_data_controller.dart'
-    show ClassicDataStatus;
-import '../../features/classic/classic_error_text.dart';
-import '../../state/app_state.dart';
-import '../../widgets/classic_link_prompt.dart';
-import '../../widgets/empty_state_card.dart';
-import '../../widgets/load_progress_snack_bar.dart';
-import '../../widgets/responsive_content.dart';
-import '../home/home_shell.dart';
-import 'grade_failure_card.dart';
-import 'period_card.dart';
-import 'subject_card.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/core/models/grade_subjects.dart';
+import 'package:spigaa/core/models/grades.dart';
+import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/grades/grade_failure_card.dart';
+import 'package:spigaa/features/grades/period_card.dart';
+import 'package:spigaa/features/grades/subject_card.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/bottom_bar_clearance_scope.dart';
+import 'package:spigaa/widgets/classic_link_prompt.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/widgets/load_progress_snack_bar.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
 
 /// Grades: period average card + subject cards expandable into units ->
 /// evaluations.
@@ -140,7 +139,16 @@ class _GradesScreenState extends State<GradesScreen> {
       return ListView(
         padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
         children: [
-          ClassicLinkPrompt(state: state, message: l10n.gradesUnlinked),
+          ClassicLinkPrompt(
+            state: state,
+            message: l10n.gradesUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ClassicLinkScreen(state: state),
+              ),
+            ),
+          ),
         ],
       );
     }
@@ -286,6 +294,12 @@ class _GradesScreenState extends State<GradesScreen> {
             ClassicLinkPrompt(
               state: state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ClassicLinkScreen(state: state),
+                ),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),
@@ -305,7 +319,16 @@ class _GradesScreenState extends State<GradesScreen> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClassicLinkPrompt(state: state, message: l10n.classicRelinkNeeded),
+          ClassicLinkPrompt(
+            state: state,
+            message: l10n.classicRelinkNeeded,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ClassicLinkScreen(state: state),
+              ),
+            ),
+          ),
         ],
       );
     }

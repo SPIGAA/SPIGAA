@@ -9,27 +9,27 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:html/dom.dart';
-
-import '../../core/models/classic.dart';
-import '../../core/models/grades.dart';
-import '../../core/models/quiz.dart';
-import '../logging.dart';
-import 'classic_errors.dart';
-import 'classic_grade_recovery.dart';
-import 'course_parser.dart';
-import 'html_text.dart';
-import 'jsf.dart';
-import 'lessons_parser.dart';
-import 'members_parser.dart';
-import 'news_parser.dart';
-import 'portal_parser.dart';
-import 'quiz_attempt_parser.dart';
-import 'quizzes_parser.dart';
-import 'tasks_parser.dart';
-import 'task_submission_parser.dart';
-import 'task_delivery_parser.dart';
-import 'absence_parser.dart';
-import 'grades_parser.dart';
+import 'package:spigaa/core/contracts/classic_exceptions.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/grade_recovery.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/core/models/grades.dart';
+import 'package:spigaa/core/models/quiz.dart';
+import 'package:spigaa/data/classic/absence_parser.dart';
+import 'package:spigaa/data/classic/course_parser.dart';
+import 'package:spigaa/data/classic/grades_parser.dart';
+import 'package:spigaa/data/classic/html_text.dart';
+import 'package:spigaa/data/classic/jsf.dart';
+import 'package:spigaa/data/classic/lessons_parser.dart';
+import 'package:spigaa/data/classic/members_parser.dart';
+import 'package:spigaa/data/classic/news_parser.dart';
+import 'package:spigaa/data/classic/portal_parser.dart';
+import 'package:spigaa/data/classic/quiz_attempt_parser.dart';
+import 'package:spigaa/data/classic/quizzes_parser.dart';
+import 'package:spigaa/data/classic/task_delivery_parser.dart';
+import 'package:spigaa/data/classic/task_submission_parser.dart';
+import 'package:spigaa/data/classic/tasks_parser.dart';
+import 'package:spigaa/data/logging.dart';
 
 typedef _GradeTarget = ({
   String courseSectionId,
@@ -38,39 +38,6 @@ typedef _GradeTarget = ({
   String periodText,
   JsfForm form,
 });
-
-/// Where SIGAA pages come from: same-origin GETs, JSF POSTs, and
-/// byte-streaming reads for existing files.
-abstract interface class ClassicHtmlSource {
-  Future<String> get(String path);
-
-  /// Same-origin GET whose response is an existing file rather than HTML.
-  Future<Uint8List> getBytes(Uri url);
-
-  Future<String> post(Uri action, Map<String, String> fields);
-
-  /// Like [post], but preserves repeated field names (SIGAA's checkbox groups
-  /// post one entry per selected value).
-  Future<String> postFields(Uri action, List<MapEntry<String, String>> fields);
-
-  /// Replays [action] as a POST and returns the response body as bytes
-  /// (SIGAA streams attachments straight from the JSF command).
-  Future<Uint8List> postBytes(Uri action, Map<String, String> fields);
-
-  /// Sends a user-confirmed task attachment as a multipart form submission.
-  Future<String> postMultipart(
-    Uri action,
-    Map<String, String> fields, {
-    required String fileField,
-    required String fileName,
-    required Uint8List fileBytes,
-  });
-
-  /// Invalidates any cached response for [path], forcing a fresh fetch on the
-  /// next [get] call. Implementations that don't cache may leave this as a
-  /// no-op.
-  void invalidateCache(String path);
-}
 
 /// Fetches SIGAA pages through [source] and parses them into models.
 class ClassicApi {

@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../core/models/quiz.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/quiz.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Read-only summary of a submitted quiz. It never exposes a send control.
 class QuizResultScreen extends StatefulWidget {

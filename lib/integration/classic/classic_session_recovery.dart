@@ -24,65 +24,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../data/logging.dart';
-import '../../state/classic_credentials.dart';
-
-/// High-level recovery lifecycle visible to the UI (AppState, link screen).
-enum ClassicRecoveryState {
-  /// No recovery in progress and the session is usable (or unlinked).
-  idle,
-
-  /// A recovery cycle (relink + validate) is in flight.
-  recovering,
-
-  /// Recovery stopped because user interaction is required:
-  /// missing credentials, rejected credentials, or Turnstile challenge.
-  requiresAuthentication,
-
-  /// Recovery exhausted its retry budget for transient failures.
-  failed,
-}
-
-/// Final result of a recovery operation (returned by `recover()`).
-enum ClassicRecoveryOutcome {
-  /// Session is validated and usable.
-  success,
-
-  /// No credentials stored — the user must link SIGAA manually.
-  credentialsMissing,
-
-  /// Stored credentials were rejected by SIGAA (wrong password).
-  credentialsRejected,
-
-  /// Turnstile captcha needs human interaction — the link screen
-  /// shows the WebView so the user can complete it.
-  humanVerificationRequired,
-
-  /// Transient failures (timeouts, transport hiccups) exhausted the
-  /// retry budget.
-  transientFailure,
-
-  /// `cancel()` was called while a recovery was in flight.
-  cancelled,
-}
-
-/// Result of a single relink attempt (WebView login flow).
-enum ClassicRelinkOutcome {
-  /// Portal reached — credentials accepted (session still needs validation).
-  success,
-
-  /// Login form came back after submit — stored password refused.
-  credentialsRejected,
-
-  /// Login page submit button stays disabled — Turnstile token never arrived.
-  humanVerificationRequired,
-
-  /// The relink flow timed out waiting for the portal or login response.
-  timedOut,
-
-  /// Any other error (network, JS exception, unexpected page).
-  failed,
-}
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 /// Policy for bounded retries with backoff (injectable delay for tests).
 ///

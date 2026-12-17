@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/models.dart';
 
 import 'classic_fixtures.dart';
 

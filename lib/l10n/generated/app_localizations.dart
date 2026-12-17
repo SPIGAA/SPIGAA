@@ -63,8 +63,7 @@ import 'app_localizations_pt.dart';
 /// be consistent with the languages listed in the AppLocalizations.supportedLocales
 /// property.
 abstract class AppLocalizations {
-  AppLocalizations(String locale)
-    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  AppLocalizations(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -72,8 +71,7 @@ abstract class AppLocalizations {
     return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
   }
 
-  static const LocalizationsDelegate<AppLocalizations> delegate =
-      _AppLocalizationsDelegate();
+  static const LocalizationsDelegate<AppLocalizations> delegate = _AppLocalizationsDelegate();
 
   /// A list of this localizations delegate along with the default localizations
   /// delegates.
@@ -91,10 +89,7 @@ abstract class AppLocalizations {
       ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[
-    Locale('en'),
-    Locale('pt'),
-  ];
+  static const List<Locale> supportedLocales = <Locale>[Locale('en'), Locale('pt')];
 
   /// No description provided for @appTitle.
   ///
@@ -191,6 +186,30 @@ abstract class AppLocalizations {
   /// In pt, this message translates to:
   /// **'Não foi possível entrar'**
   String get loginFailedTitle;
+
+  /// No description provided for @widgetCleanupFailedTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível limpar os widgets'**
+  String get widgetCleanupFailedTitle;
+
+  /// No description provided for @widgetCleanupFailedMessage.
+  ///
+  /// In pt, this message translates to:
+  /// **'Você saiu da conta, mas os widgets ainda podem mostrar dados antigos. Tente limpar novamente.'**
+  String get widgetCleanupFailedMessage;
+
+  /// No description provided for @credentialCleanupFailedTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível remover as credenciais do SIGAA'**
+  String get credentialCleanupFailedTitle;
+
+  /// No description provided for @credentialCleanupFailedMessage.
+  ///
+  /// In pt, this message translates to:
+  /// **'O app não conseguiu excluir o usuário e a senha do SIGAA do armazenamento seguro. Tente novamente antes de entrar em um dispositivo compartilhado.'**
+  String get credentialCleanupFailedMessage;
 
   /// No description provided for @loginSuccess.
   ///
@@ -1639,8 +1658,7 @@ abstract class AppLocalizations {
   String get updateInstallNowButton;
 }
 
-class _AppLocalizationsDelegate
-    extends LocalizationsDelegate<AppLocalizations> {
+class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
   const _AppLocalizationsDelegate();
 
   @override
@@ -1649,8 +1667,7 @@ class _AppLocalizationsDelegate
   }
 
   @override
-  bool isSupported(Locale locale) =>
-      <String>['en', 'pt'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => <String>['en', 'pt'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;

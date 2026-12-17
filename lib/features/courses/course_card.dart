@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/models/classic.dart';
+import 'package:spigaa/core/models/classic.dart';
 
 /// One enrolled class on the Turmas list.
 ///

@@ -1,13 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../state/app_state.dart';
-import '../classic/classic_data_controller.dart';
-import '../classic/classic_error_text.dart';
-import '../classic/classic_link_screen.dart';
-import 'news_screen.dart';
-import 'news_tile.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/news/news_screen.dart';
+import 'package:spigaa/features/news/news_tile.dart';
+import 'package:spigaa/state/app_state.dart';
 
 /// Home news card: the portal's embedded news boxes (institutional +
 /// coordination), up to five entries with "see all".
@@ -40,10 +39,10 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
     widget.state.classicContent.addListener(_onContentChanged);
     // Deferred: starting a fresh fetch notifies the shared controller, which
     // may otherwise rebuild an already-mounted sibling card mid-build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (widget.state.classicLinked) {
-        widget.state.classicContent.ensureNews();
+        await widget.state.classicContent.ensureNews();
       }
     });
   }
@@ -57,13 +56,13 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
 
   /// Reloads through the controller after link/session transitions. `ensure`
   /// is idempotent, so an already loaded or in-flight slot is untouched.
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     if (!mounted) return;
     final linked = widget.state.classicLinked;
     final linkedChanged = linked != _lastLinked;
     _lastLinked = linked;
     if (linkedChanged || linked) setState(() {});
-    if (linked) widget.state.classicContent.ensureNews();
+    if (linked) await widget.state.classicContent.ensureNews();
   }
 
   void _onContentChanged() {
@@ -113,7 +112,7 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,
-                      MaterialPageRoute(
+                      MaterialPageRoute<void>(
                         builder: (_) => NewsScreen(state: widget.state),
                       ),
                     ),
@@ -143,7 +142,7 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
             onPressed: relink
                 ? () => Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => ClassicLinkScreen(state: widget.state),
                     ),
                   )

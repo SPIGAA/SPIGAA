@@ -14,11 +14,20 @@ class ClassicCredentials {
 /// Persists [ClassicCredentials] encrypted at rest
 /// (Android Keystore / iOS Keychain via `flutter_secure_storage`).
 ///
-/// Callers must treat failures as non-fatal — the SIGAA link is a
-/// secondary feature and must never break the primary login flow.
+/// Save failures are non-fatal — the SIGAA link is a secondary feature and
+/// must never break the primary login flow. Clear failures propagate so logout
+/// can surface a retryable cleanup error instead of reporting success.
 class ClassicCredentialsStore {
   ClassicCredentialsStore({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            // New iOS items are device-bound and do not migrate through backups.
+            iOptions: IOSOptions(
+              accessibility: KeychainAccessibility.unlocked_this_device,
+              synchronizable: false,
+            ),
+          );
 
   final FlutterSecureStorage _storage;
 
@@ -39,7 +48,22 @@ class ClassicCredentialsStore {
   }
 
   Future<void> clear() async {
-    await _storage.delete(key: _kUsername);
-    await _storage.delete(key: _kPassword);
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    try {
+      await _storage.delete(key: _kUsername);
+    } catch (error, stackTrace) {
+      firstError = error;
+      firstStackTrace = stackTrace;
+    }
+    try {
+      await _storage.delete(key: _kPassword);
+    } catch (error, stackTrace) {
+      firstError ??= error;
+      firstStackTrace ??= stackTrace;
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
+    }
   }
 }

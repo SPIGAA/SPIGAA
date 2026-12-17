@@ -7,8 +7,8 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 
-import 'auth_failures.dart';
-import 'logging.dart';
+import 'package:spigaa/data/auth_failures.dart';
+import 'package:spigaa/data/logging.dart';
 
 /// Sends [run], tagging it with [hop] for logcat and translating any transport
 /// exception into an [AuthException] carrying the classified [AuthFailure].

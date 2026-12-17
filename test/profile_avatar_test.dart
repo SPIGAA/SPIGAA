@@ -1,18 +1,15 @@
 // The profile avatar must show the SIGAA photo (verFoto id+key) once
 // linked, while keeping the letter child as the load/error fallback.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/features/profile/profile_screen.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/features/profile/profile_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'localized_app.dart';
 
 void main() {
-  testWidgets('letter avatar when SIGAA is not linked', (
-    tester,
-  ) async {
+  testWidgets('letter avatar when SIGAA is not linked', (tester) async {
     final state = AppState()..classicPhotoUrl = null;
 
     await pumpLocalized(tester, ProfileScreen(state: state));

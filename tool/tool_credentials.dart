@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:student_portal/data/services.dart';
+import 'package:spigaa/data/services.dart';
 
 /// Live diagnostic tools require credentials to be supplied locally, never
 /// embedded in source or checked into the repository.

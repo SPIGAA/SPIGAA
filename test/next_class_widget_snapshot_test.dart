@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/domain/next_class_widget_snapshot.dart';
-import 'package:student_portal/models.dart';
+import 'package:spigaa/domain/next_class_widget_snapshot.dart';
+import 'package:spigaa/models.dart';
 
 void main() {
   test('snapshot contains only active schedule data and update state', () {

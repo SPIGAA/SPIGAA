@@ -3,6 +3,13 @@
 /// `HomeShell`'s destination list, `IndexedStack` children, and the screens
 /// that need to know whether they are selected all use these constants so the
 /// order cannot drift.
+library;
+
+/// Indexes of the home shell's top-level destinations.
+///
+/// `HomeShell`'s destination list, `IndexedStack` children, and the screens
+/// that need to know whether they are selected all use these constants so the
+/// order cannot drift.
 abstract final class HomeTabs {
   static const int overview = 0;
   static const int schedule = 1;

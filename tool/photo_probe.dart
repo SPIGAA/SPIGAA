@@ -6,8 +6,8 @@
 // fetched a photo either (docs/authentication-and-api.md). Kept as a re-runnable
 // diagnostic alongside tool/api_probe.dart.
 //
-import 'package:student_portal/core/config.dart';
-import 'package:student_portal/data/services.dart';
+import 'package:spigaa/core/config.dart';
+import 'package:spigaa/data/services.dart';
 
 import 'tool_credentials.dart';
 

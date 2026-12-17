@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../core/models/classic.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/classic.dart';
 
 /// Shared absence progress bar and remaining/limit label.
 ///

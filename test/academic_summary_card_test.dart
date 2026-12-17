@@ -1,30 +1,28 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/overview/overview_screen.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/overview/overview_screen.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
 
 void main() {
-  testWidgets(
-    'academic sections stay hidden until SIGAA is linked',
-    (tester) async {
-      final state = AppState(classicSourceOverride: FakeClassicSource());
-      await pumpLocalized(tester, OverviewScreen(state: state));
+  testWidgets('academic sections stay hidden until SIGAA is linked', (
+    tester,
+  ) async {
+    final state = AppState(classicSourceOverride: FakeClassicSource());
+    await pumpLocalized(tester, OverviewScreen(state: state));
 
-      expect(find.text('Integralizações'), findsNothing);
-      expect(find.text('Índices Acadêmicos'), findsNothing);
-    },
-  );
+    expect(find.text('Integralizações'), findsNothing);
+    expect(find.text('Índices Acadêmicos'), findsNothing);
+  });
 
   testWidgets('renders summary sections from returned portal data', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = AppState(classicSourceOverride: fake)..classicLinked = true;
 
     await pumpLocalized(tester, OverviewScreen(state: state));

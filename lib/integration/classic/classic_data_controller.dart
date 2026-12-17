@@ -12,27 +12,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/integration/classic/classic_login_js.dart';
 import 'package:webview_all/webview_all.dart';
-
-import '../../data/classic/classic.dart';
-import '../../data/logging.dart';
-import 'classic_login_js.dart';
-import 'classic_session_recovery.dart';
-
-/// Lifecycle of the SIGAA session WebView.
-enum ClassicDataStatus {
-  /// Not attached (unlinked or host not built yet).
-  idle,
-
-  /// Portal is loading / Radware JS running.
-  warming,
-
-  /// Portal reached → fetches allowed.
-  ready,
-
-  /// Session dead or login wall → run the link flow again.
-  needsRelink,
-}
 
 class ClassicDataController extends ChangeNotifier
     implements ClassicHtmlSource {
@@ -140,11 +125,11 @@ class ClassicDataController extends ChangeNotifier
   /// widget while the app is linked.
   Future<void> ensureAttached() async {
     if (_controller != null) return;
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0x00000000))
-      ..setNavigationDelegate(
-        NavigationDelegate(
+    final controller = WebViewController();
+    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await controller.setBackgroundColor(const Color(0x00000000));
+    await controller.setNavigationDelegate(
+      NavigationDelegate(
           onPageStarted: _onPageStarted,
           onPageFinished: _onPageFinished,
           onProgress: (progress) {

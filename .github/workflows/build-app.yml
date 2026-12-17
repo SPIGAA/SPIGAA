@@ -44,6 +44,11 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
+      # tool/ has its own strict analysis_options.yaml. Keep release tooling
+      # covered even though the root analyzer intentionally excludes tool/**.
+      - name: Analyze tool scripts
+        run: dart analyze tool
+
       - name: Test
         run: flutter test
 
@@ -184,7 +189,7 @@ jobs:
         run: bash scripts/build-ios-sideload.sh
 
       - name: Stage iOS IPA
-        run: cp build/ios/ipa/StudentPortal-sideload.ipa "$GITHUB_WORKSPACE/spigaa-ios.ipa"
+        run: cp build/ios/ipa/SPIGAA-sideload.ipa "$GITHUB_WORKSPACE/spigaa-ios.ipa"
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v7
@@ -195,9 +200,9 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android (${{ matrix.flavor }}, arm64)
+    name: Android (${{ matrix.flavor }}, all ABIs)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     needs: analyze-and-test
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     strategy:
@@ -206,12 +211,10 @@ jobs:
         include:
           - flavor: stable
             applicationId: com.SPIGAA.SPIGAA
-            outputName: spigaa-android-arm64-v8a.apk
             manifestUrl: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
             otherManifestUrl: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
           - flavor: experimental
             applicationId: com.SPIGAA.SPIGAA.dev
-            outputName: spigaa-android-dev-arm64-v8a.apk
             manifestUrl: https://github.com/SPIGAA/SPIGAA/releases/download/experimental/update-android.json
             otherManifestUrl: https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json
     steps:
@@ -286,15 +289,17 @@ jobs:
       - name: Generate l10n
         run: flutter gen-l10n
 
-      - name: Build Android arm64 smoke APK (${{ matrix.flavor }})
+      # Match the release workflows: one split-per-ABI build produces armv7,
+      # arm64 and x86_64 APKs for the selected flavor.
+      - name: Build Android APKs (${{ matrix.flavor }}, all ABIs)
         run: |
-          flutter build apk --release --target-platform android-arm64 --split-per-abi \
+          flutter build apk --release --split-per-abi \
             --flavor ${{ matrix.flavor }} \
-            --dart-define=UPDATE_MANIFEST_URL=${{ matrix.manifestUrl }} \
+            --dart-define=UPDATE_MANIFEST_URL='${{ matrix.manifestUrl }}' \
             --build-name=${{ github.event_name == 'pull_request' && 'PR' || 'manual' }} \
             --build-number=${{ github.run_number }}
 
-      - name: Verify arm64 package ID and versionCode (${{ matrix.flavor }})
+      - name: Verify package IDs and version codes (${{ matrix.flavor }}, all ABIs)
         shell: bash
         run: |
           set -euo pipefail
@@ -303,63 +308,96 @@ jobs:
           AAPT="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f | sort -V | tail -1)"
           test -n "$AAPT"
 
-          APK="build/app/outputs/flutter-apk/app-arm64-v8a-${{ matrix.flavor }}-release.apk"
-          if [ ! -f "$APK" ]; then
-            echo "::error::Missing arm64 APK: $APK"
-            exit 1
-          fi
+          declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
+          APK_DIR="build/app/outputs/flutter-apk"
 
-          BADGING="$("$AAPT" dump badging "$APK")"
-          PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
-          VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
-          VERSION_NAME="$(grep -oP "versionName='\\K[^']+" <<< "$BADGING")"
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="$APK_DIR/app-${ABI}-${{ matrix.flavor }}-release.apk"
+            if [ ! -f "$APK" ]; then
+              echo "::error::Missing $ABI APK: $APK"
+              exit 1
+            fi
 
-          if [ "$PACKAGE" != "${{ matrix.applicationId }}" ]; then
-            echo "::error::$APK package is $PACKAGE, expected ${{ matrix.applicationId }}"
-            exit 1
-          fi
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE="$(grep -oP "^package: name='\K[^']+" <<< "$BADGING")"
+            VERSION_CODE="$(grep -oP "versionCode='\K[0-9]+" <<< "$BADGING")"
+            VERSION_NAME="$(grep -oP "versionName='\K[^']+" <<< "$BADGING")"
 
-          EXPECTED=$(( ${{ github.run_number }} + 2000 ))
-          if [ "$VERSION_CODE" != "$EXPECTED" ]; then
-            echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED (base + arm64 offset 2000)"
-            exit 1
-          fi
+            if [ "$PACKAGE" != "${{ matrix.applicationId }}" ]; then
+              echo "::error::$APK package is $PACKAGE, expected ${{ matrix.applicationId }}"
+              exit 1
+            fi
 
-          echo "$APK: package=$PACKAGE versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+            EXPECTED=$(( ${{ github.run_number }} + OFFSETS[$ABI] ))
+            if [ "$VERSION_CODE" != "$EXPECTED" ]; then
+              echo "::error::$APK versionCode $VERSION_CODE != expected $EXPECTED"
+              exit 1
+            fi
 
-      - name: Verify compiled manifest URL (${{ matrix.flavor }})
+            echo "$APK: package=$PACKAGE versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+          done
+
+      - name: Verify compiled manifest URL (${{ matrix.flavor }}, all ABIs)
         shell: bash
         run: |
           set -euo pipefail
+          APK_DIR="build/app/outputs/flutter-apk"
 
-          APK="build/app/outputs/flutter-apk/app-arm64-v8a-${{ matrix.flavor }}-release.apk"
-          TMP="$(mktemp -d)"
-          unzip -q "$APK" 'lib/arm64-v8a/libapp.so' -d "$TMP"
-          if ! grep -a -q -F '${{ matrix.manifestUrl }}' "$TMP/lib/arm64-v8a/libapp.so"; then
-            echo "::error::Expected manifest URL is not embedded in $APK"
-            exit 1
-          fi
-          if grep -a -q -F '${{ matrix.otherManifestUrl }}' "$TMP/lib/arm64-v8a/libapp.so"; then
-            echo "::error::$APK embeds the other channel's manifest URL"
-            exit 1
-          fi
-          echo "Embedded manifest URL verified: ${{ matrix.manifestUrl }}"
-          echo "Other channel URL correctly absent."
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            APK="$APK_DIR/app-${ABI}-${{ matrix.flavor }}-release.apk"
+            TMP="$(mktemp -d)"
+            unzip -q "$APK" "lib/$ABI/libapp.so" -d "$TMP"
+            LIB="$TMP/lib/$ABI/libapp.so"
 
-      - name: Stage arm64 APK (${{ matrix.flavor }})
+            if ! grep -a -q -F '${{ matrix.manifestUrl }}' "$LIB"; then
+              echo "::error::Expected manifest URL is not embedded in $APK"
+              exit 1
+            fi
+            if grep -a -q -F '${{ matrix.otherManifestUrl }}' "$LIB"; then
+              echo "::error::$APK embeds the other channel's manifest URL"
+              exit 1
+            fi
+            rm -rf "$TMP"
+            echo "$ABI manifest URL verified."
+          done
+
+      - name: Stage Android APKs (${{ matrix.flavor }}, all ABIs)
+        shell: bash
         run: |
           set -euo pipefail
-          cd build/app/outputs/flutter-apk
-          SRC="app-arm64-v8a-${{ matrix.flavor }}-release.apk"
-          DEST="$GITHUB_WORKSPACE/${{ matrix.outputName }}"
-          cp "$SRC" "$DEST"
-          echo "Staged $DEST"
+          APK_DIR="build/app/outputs/flutter-apk"
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            SRC="$APK_DIR/app-${ABI}-${{ matrix.flavor }}-release.apk"
+            DEST="$GITHUB_WORKSPACE/spigaa-${{ matrix.flavor }}-${ABI}.apk"
+            cp "$SRC" "$DEST"
+            echo "Staged $DEST"
+          done
 
-      - name: Upload Android arm64 artifact (${{ matrix.flavor }})
+      # Keep the original artifact behavior: each upload contains exactly one
+      # APK, so archive: false remains valid and each ABI is downloadable alone.
+      - name: Upload Android armeabi-v7a artifact (${{ matrix.flavor }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.flavor }}-armeabi-v7a
+          path: spigaa-${{ matrix.flavor }}-armeabi-v7a.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Android arm64-v8a artifact (${{ matrix.flavor }})
         uses: actions/upload-artifact@v7
         with:
           name: android-${{ matrix.flavor }}-arm64-v8a
-          path: ${{ matrix.outputName }}
+          path: spigaa-${{ matrix.flavor }}-arm64-v8a.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Android x86_64 artifact (${{ matrix.flavor }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.flavor }}-x86_64
+          path: spigaa-${{ matrix.flavor }}-x86_64.apk
           archive: false
           retention-days: 14
           if-no-files-found: error

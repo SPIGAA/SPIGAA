@@ -92,9 +92,9 @@ BEGIN
             VALUE "CompanyName", "SPIGAA" "\0"
             VALUE "FileDescription", "SPIGAA" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "student_portal" "\0"
+            VALUE "InternalName", "spigaa" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 SPIGAA. All rights reserved." "\0"
-            VALUE "OriginalFilename", "student_portal.exe" "\0"
+            VALUE "OriginalFilename", "spigaa.exe" "\0"
             VALUE "ProductName", "SPIGAA" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

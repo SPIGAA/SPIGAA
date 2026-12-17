@@ -1,15 +1,17 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
 
-import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
-import '../../state/app_state.dart';
-import '../../widgets/classic_link_prompt.dart';
-import '../../widgets/empty_state_card.dart';
-import '../../widgets/responsive_content.dart';
-import '../classic/classic_data_controller.dart';
-import '../classic/classic_error_text.dart';
-import 'news_tile.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/contracts/classic_status.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/news/news_tile.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/classic_link_prompt.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
+import 'package:spigaa/widgets/responsive_content.dart';
 
 /// All portal news (the Home card previews five).
 class NewsScreen extends StatefulWidget {
@@ -26,12 +28,18 @@ class _NewsScreenState extends State<NewsScreen> {
 
   List<PortalNews>? _items;
   Object? _error;
+  late bool _wasClassicLinked;
+  late bool _wasClassicReady;
+  bool _pendingLinkLoad = false;
 
   @override
   void initState() {
     super.initState();
+    _wasClassicLinked = widget.state.classicLinked;
+    _wasClassicReady =
+        widget.state.classicData.status == ClassicDataStatus.ready;
     widget.state.addListener(_onStateChanged);
-    _load();
+    unawaited(_load());
   }
 
   @override
@@ -40,12 +48,23 @@ class _NewsScreenState extends State<NewsScreen> {
     super.dispose();
   }
 
-  void _onStateChanged() {
-    if (widget.state.classicLinked &&
-        widget.state.classicData.status == ClassicDataStatus.ready &&
-        _error != null &&
-        classicNeedsRelink(_error!)) {
-      _load();
+  Future<void> _onStateChanged() async {
+    final linked = widget.state.classicLinked;
+    final justLinked = linked && !_wasClassicLinked;
+    final sourceReady =
+        widget.state.classicData.status == ClassicDataStatus.ready;
+    final becameReady = sourceReady && !_wasClassicReady;
+    _wasClassicLinked = linked;
+    _wasClassicReady = sourceReady;
+    if (!linked) {
+      _pendingLinkLoad = false;
+      return;
+    }
+    if (justLinked && !sourceReady) _pendingLinkLoad = true;
+    if (sourceReady &&
+        (justLinked || _pendingLinkLoad || (becameReady && _error != null))) {
+      _pendingLinkLoad = false;
+      await _load();
     }
   }
 
@@ -57,6 +76,8 @@ class _NewsScreenState extends State<NewsScreen> {
       });
       return;
     }
+    final startedBeforeReady =
+        widget.state.classicData.status != ClassicDataStatus.ready;
     setState(() => _error = null);
     try {
       final items = await _api.portalNews();
@@ -64,6 +85,11 @@ class _NewsScreenState extends State<NewsScreen> {
       setState(() => _items = items);
     } catch (e) {
       if (!mounted) return;
+      if (startedBeforeReady &&
+          widget.state.classicData.status == ClassicDataStatus.ready) {
+        await _load();
+        return;
+      }
       setState(() => _error = e);
     }
   }
@@ -85,7 +111,16 @@ class _NewsScreenState extends State<NewsScreen> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClassicLinkPrompt(state: widget.state, message: l10n.newsUnlinked),
+          ClassicLinkPrompt(
+            state: widget.state,
+            message: l10n.newsUnlinked,
+            onLinkPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ClassicLinkScreen(state: widget.state),
+              ),
+            ),
+          ),
         ],
       );
     }
@@ -99,6 +134,12 @@ class _NewsScreenState extends State<NewsScreen> {
             ClassicLinkPrompt(
               state: widget.state,
               message: classicErrorText(error, l10n),
+              onLinkPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ClassicLinkScreen(state: widget.state),
+                ),
+              ),
             )
           else ...[
             EmptyStateCard(classicErrorText(error, l10n)),

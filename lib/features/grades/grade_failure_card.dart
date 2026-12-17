@@ -5,10 +5,10 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/l10n.dart';
-import '../../core/models/grade_subjects.dart';
-import '../../features/classic/classic_error_text.dart';
-import '../../state/app_state.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/grade_subjects.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/state/app_state.dart';
 
 /// A card shown when a single subject's grades failed to load.
 class GradeFailureCard extends StatelessWidget {

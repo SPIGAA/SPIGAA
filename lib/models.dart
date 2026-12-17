@@ -1,6 +1,6 @@
 /// Data models parsed from the sigaaws.ifsc.edu.br / autenticador responses.
 ///
-/// A barrel so existing imports of `package:student_portal/models.dart` keep
+/// A barrel so existing imports of `package:spigaa/models.dart` keep
 /// working; the real code is split by domain in the `core/models/` subfolder.
 library;
 

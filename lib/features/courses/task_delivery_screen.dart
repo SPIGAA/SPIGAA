@@ -1,13 +1,12 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-
-import '../../app/l10n.dart';
-import '../../data/classic/classic_api.dart';
-import '../../models.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/classic/classic_api.dart';
+import 'package:spigaa/models.dart';
 
 /// Local-only preview of the task delivery UI. It lets a student choose a
 /// file, but deliberately has no upload or submit handler.
@@ -40,7 +39,7 @@ class _SelectedTaskFile {
 enum _AttachmentSource { photo, file }
 
 class _TaskDeliveryScreenState extends State<TaskDeliveryScreen> {
-  static const _mediaChannel = MethodChannel('student_portal/task_media');
+  static const _mediaChannel = MethodChannel('spigaa/task_media');
   static const _maxFileSizeBytes = 10 * 1024 * 1024;
 
   _SelectedTaskFile? _file;

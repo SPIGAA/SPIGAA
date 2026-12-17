@@ -6,6 +6,13 @@ template in `lib/l10n/app_pt.arb`; English strings are in `lib/l10n/app_en.arb`.
 `l10n.yaml` configures Flutter's `gen-l10n`. Generated files in
 `lib/l10n/generated/` are build output—edit the ARB files, not the generated Dart files.
 
+**Generated localization files are not committed.** After cloning the repository, run:
+
+```sh
+flutter pub get
+flutter gen-l10n
+```
+
 To add or change strings:
 
 1. Update the keys and placeholders in both ARB files.

@@ -10,8 +10,8 @@ library;
 
 import 'package:html/dom.dart';
 
-import '../../core/models/classic.dart';
-import 'html_text.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/data/classic/html_text.dart';
 
 /// Parsed participants split by role; unknown fieldset groups are skipped
 /// (tolerant — the page occasionally adds groups like "Monitores").

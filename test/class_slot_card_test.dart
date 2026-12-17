@@ -1,22 +1,20 @@
 // Highlighting of the in-progress class on the shared ClassSlotCard.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/app/theme.dart';
-import 'package:student_portal/domain/schedule_merge.dart';
-import 'package:student_portal/widgets/class_slot_card.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/theme.dart';
+import 'package:spigaa/domain/schedule_merge.dart';
+import 'package:spigaa/widgets/class_slot_card.dart';
 
 import 'localized_app.dart';
 
-ScheduleSlot slot({String start = '10:00', String end = '12:00'}) =>
-    ScheduleSlot(
-      start: start,
-      end: end,
-      courseName: 'SYNTHETIC COURSE',
-      location: 'Synthetic Room',
-      count: 1,
-    );
+ScheduleSlot slot({String start = '10:00', String end = '12:00'}) => ScheduleSlot(
+  start: start,
+  end: end,
+  courseName: 'SYNTHETIC COURSE',
+  location: 'Synthetic Room',
+  count: 1,
+);
 
 void main() {
   testWidgets('the class in progress is highlighted', (tester) async {

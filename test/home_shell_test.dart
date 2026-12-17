@@ -1,17 +1,16 @@
 // Shell: the five destinations and the off-screen SIGAA host staying out
 // of the way while unlinked.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/features/grades/grades_screen.dart';
+import 'package:spigaa/features/home/home_shell.dart';
+import 'package:spigaa/features/schedule/schedule_screen.dart';
+import 'package:spigaa/integration/classic/classic_data_host.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/widgets/user_avatar.dart';
 import 'package:webview_all/webview_all.dart';
-
-import 'package:student_portal/features/classic/classic_data_host.dart';
-import 'package:student_portal/features/grades/grades_screen.dart';
-import 'package:student_portal/features/home/home_shell.dart';
-import 'package:student_portal/features/schedule/schedule_screen.dart';
-import 'package:student_portal/app/navigation.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/widgets/user_avatar.dart';
 
 import 'localized_app.dart';
 
@@ -46,9 +45,7 @@ void main() {
     );
     // Enlarged icons for the compact, icon-only bar.
     expect(
-      tester
-          .getSize(find.descendant(of: nav, matching: find.byIcon(Icons.home)))
-          .width,
+      tester.getSize(find.descendant(of: nav, matching: find.byIcon(Icons.home))).width,
       28,
     );
     // No selected-pill highlight; active state is the filled icon only.

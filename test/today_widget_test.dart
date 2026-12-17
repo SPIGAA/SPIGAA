@@ -1,9 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/models.dart';
-import 'package:student_portal/domain/today_widget_snapshot.dart';
+import 'package:spigaa/domain/today_widget_snapshot.dart';
+import 'package:spigaa/models.dart';
 
 ClassSession classSession({
   String name = 'DISCIPLINA',
@@ -26,8 +25,7 @@ ScheduleDay weekday(
   String extenso = 'Segunda-feira',
 }) => ScheduleDay(weekday: weekday, weekdayLabel: extenso, classes: classes);
 
-Map<String, dynamic> decode(String json) =>
-    jsonDecode(json) as Map<String, dynamic>;
+Map<String, dynamic> decode(String json) => jsonDecode(json) as Map<String, dynamic>;
 
 void main() {
   group('buildTodayWidgetJson', () {

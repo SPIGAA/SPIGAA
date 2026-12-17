@@ -2,19 +2,20 @@
 // plain, computed values are badged, and the period card
 // must state its denominator (docs/grade-calculations.md).
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:student_portal/models.dart';
-import 'package:student_portal/data/auth_service.dart';
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/data/session.dart';
-import 'package:student_portal/state/app_state.dart';
-import 'package:student_portal/state/classic_credentials.dart';
-import 'package:student_portal/features/grades/grades_screen.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/data/auth_service.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session.dart';
+import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/features/grades/grades_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
@@ -33,6 +34,9 @@ class _StubAuth extends AuthService {
 class _StubCredentials extends ClassicCredentialsStore {
   @override
   Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {}
 }
 
 http.Client _mockClient() => MockClient((request) async {
@@ -104,6 +108,10 @@ Future<void> _pump(WidgetTester tester, List<GradeComponent> grades) async {
 }
 
 void main() {
+  setUpAll(() {
+    SessionRecordStore.fileLockEnabled = false;
+  });
+
   testWidgets('prompts to link SIGAA before loading grades', (tester) async {
     final state = AppState();
     await pumpLocalized(tester, GradesScreen(state: state));

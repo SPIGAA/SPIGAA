@@ -3,15 +3,14 @@
 // must reuse it instead of issuing another network read.
 
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/data/classic/classic.dart';
-import 'package:student_portal/features/activities/activities_card.dart';
-import 'package:student_portal/features/attendance/attendance_screen.dart';
-import 'package:student_portal/features/classic/classic_content_controller.dart';
-import 'package:student_portal/features/courses/courses_screen.dart';
-import 'package:student_portal/features/news/portal_news_card.dart';
-import 'package:student_portal/features/overview/academic_summary_card.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/activities/activities_card.dart';
+import 'package:spigaa/features/attendance/attendance_screen.dart';
+import 'package:spigaa/features/courses/courses_screen.dart';
+import 'package:spigaa/features/news/portal_news_card.dart';
+import 'package:spigaa/features/overview/academic_summary_card.dart';
+import 'package:spigaa/integration/classic/classic_content_controller.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'classic_fixtures.dart';
 import 'localized_app.dart';
@@ -33,8 +32,7 @@ void main() {
   testWidgets('recreated home cards reuse populated controller slots', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = _linkedState(fake);
     final controller = state.classicContent;
 
@@ -60,8 +58,7 @@ void main() {
   testWidgets('recreated courses screen reuses the populated slot', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = _linkedState(fake);
     await state.classicContent.ensureCourses();
     final reads = _portalReads(fake);
@@ -113,8 +110,7 @@ void main() {
   testWidgets('an AppState notification reloads a card after invalidation', (
     tester,
   ) async {
-    final fake = FakeClassicSource()
-      ..onGet(ClassicApi.portalPath, fixture('portal.html'));
+    final fake = FakeClassicSource()..onGet(ClassicApi.portalPath, fixture('portal.html'));
     final state = _linkedState(fake);
     final controller = state.classicContent;
     await controller.ensureActivities();

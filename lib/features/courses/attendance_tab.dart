@@ -1,12 +1,13 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:html/dom.dart' hide Text;
+import 'dart:async';
 
-import '../../app/l10n.dart';
-import '../../core/models/classic.dart';
-import '../../data/classic/classic.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
-import '../attendance/attendance_meter.dart';
+import 'package:html/dom.dart' hide Text;
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/attendance/attendance_meter.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Read-only attendance and absence totals from the SIGAA.
 class AttendanceTab extends StatefulWidget {
@@ -31,7 +32,7 @@ class _AttendanceTabState extends State<AttendanceTab>
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {

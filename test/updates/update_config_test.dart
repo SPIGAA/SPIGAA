@@ -1,12 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_portal/core/update_config.dart';
+import 'package:spigaa/core/update_config.dart';
 
 void main() {
   final stable = Uri.parse(UpdateConfig.stableManifestUrl);
   final experimental = Uri.parse(UpdateConfig.experimentalManifestUrl);
 
   test('production channels have distinct fixed URLs', () {
-    expect(UpdateConfig.stableManifestUrl, isNot(UpdateConfig.experimentalManifestUrl));
+    expect(
+      UpdateConfig.stableManifestUrl,
+      isNot(UpdateConfig.experimentalManifestUrl),
+    );
     expect(
       UpdateConfig.stableManifestUrl,
       'https://github.com/SPIGAA/SPIGAA/releases/latest/download/update-android.json',
@@ -75,7 +78,9 @@ void main() {
       Uri.parse('http://127.0.0.1:8000/update-android.json'),
       Uri.parse('http://10.0.2.2:8000/update-android.json'),
       Uri.parse('https://example.com/update-android.json'),
-      Uri.parse('https://github.com/attacker/repo/releases/latest/download/update-android.json'),
+      Uri.parse(
+        'https://github.com/attacker/repo/releases/latest/download/update-android.json',
+      ),
     ]) {
       expect(
         () => UpdateConfig.validateManifestUri(
@@ -132,10 +137,7 @@ void main() {
       isTrue,
     );
     expect(
-      UpdateConfig.isAllowedProductionManifest(
-        experimental,
-        channel: 'stable',
-      ),
+      UpdateConfig.isAllowedProductionManifest(experimental, channel: 'stable'),
       isFalse,
     );
     expect(

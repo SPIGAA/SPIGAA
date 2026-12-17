@@ -1,11 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/core/models/quiz.dart';
+import 'package:spigaa/data/classic/classic_api.dart';
 import 'package:url_launcher/url_launcher.dart';
-
-import '../../app/l10n.dart';
-import '../../core/models/quiz.dart';
-import '../../data/classic/classic_api.dart';
 
 /// Renders the text/image/link blocks of a quiz question in document order.
 class QuizContentView extends StatelessWidget {

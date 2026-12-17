@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../app/l10n.dart';
-import '../../models.dart';
-import 'info_row.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/features/overview/info_row.dart';
+import 'package:spigaa/models.dart';
 
 /// Card showing the signed-in student's identity and enrolment details.
 class IdentityCard extends StatelessWidget {

@@ -1,12 +1,11 @@
 // The main screen's AppBar action must show the SIGAA photo when
 // linked, falling back to the person icon otherwise (shared UserAvatar).
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:student_portal/features/overview/overview_screen.dart';
-import 'package:student_portal/models.dart';
-import 'package:student_portal/state/app_state.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/features/overview/overview_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/state/app_state.dart';
 
 import 'localized_app.dart';
 
@@ -33,9 +32,7 @@ void main() {
     expect(find.text('student@example.invalid'), findsNothing);
   });
 
-  testWidgets('person icon when SIGAA is not linked', (
-    tester,
-  ) async {
+  testWidgets('person icon when SIGAA is not linked', (tester) async {
     final state = AppState();
 
     await pumpLocalized(tester, OverviewScreen(state: state));

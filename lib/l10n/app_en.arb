@@ -16,6 +16,10 @@
   "restoreFailureMessage": "Your saved session is still available, but we couldn't load your data. Check your connection and try again.",
   "restoreSignInButton": "Go to sign in",
   "loginFailedTitle": "Couldn't sign in",
+  "widgetCleanupFailedTitle": "Couldn't clear the widgets",
+  "widgetCleanupFailedMessage": "You are signed out, but widgets may still show old data. Try clearing them again.",
+  "credentialCleanupFailedTitle": "Couldn't remove saved SIGAA credentials",
+  "credentialCleanupFailedMessage": "The app couldn't delete the SIGAA username and password from secure storage. Try again before signing in on a shared device.",
   "loginSuccess": "Welcome, {name}!",
   "@loginSuccess": {
     "placeholders": {

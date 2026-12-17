@@ -1,12 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
 
-import '../../app/l10n.dart';
-import '../../data/classic/classic.dart';
-import '../../models.dart';
-import '../../widgets/empty_state_card.dart';
-import '../classic/classic_error_text.dart';
-import 'quiz_attempt_screen.dart';
-import 'quiz_result_screen.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/app/l10n.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/features/classic/classic_error_text.dart';
+import 'package:spigaa/features/courses/quiz_attempt_screen.dart';
+import 'package:spigaa/features/courses/quiz_result_screen.dart';
+import 'package:spigaa/models.dart';
+import 'package:spigaa/widgets/empty_state_card.dart';
 
 /// Instructions for one quiz, plus the user-confirmed start/resume action.
 ///
@@ -31,7 +32,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -85,7 +86,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
         ),
       ),
     );
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   Future<void> _viewResult(JsfForm form) async {
@@ -97,7 +98,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
         ),
       ),
     );
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   @override

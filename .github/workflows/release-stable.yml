@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           export BUILD_NAME="${GITHUB_REF_NAME#v}"
           bash scripts/build-ios-sideload.sh
-          cp build/ios/ipa/StudentPortal-sideload.ipa spigaa-ios.ipa
+          cp build/ios/ipa/SPIGAA-sideload.ipa spigaa-ios.ipa
 
       # Zipped (default) artifact: it is only a hand-off to the release job.
       - name: Upload iOS IPA for release job

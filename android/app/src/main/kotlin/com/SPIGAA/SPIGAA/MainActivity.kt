@@ -46,6 +46,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         const val ACTION_OPEN_SCHEDULE = "com.SPIGAA.SPIGAA.OPEN_SCHEDULE"
-        private const val NAVIGATION_CHANNEL = "student_portal/widget_navigation"
+        private const val NAVIGATION_CHANNEL = "spigaa/widget_navigation"
     }
 }
