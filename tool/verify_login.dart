@@ -1,4 +1,9 @@
-// End-to-end check of the full 6-hop login + all 3 API calls.
+// End-to-end check of the full 6-hop login + the Meu IFSC API endpoints.
+// Note: /v1/notas is incomplete; displayed grades come from SIGAA via the
+// classic data path (ClassicApi.gradeComponents). The call below only verifies
+// that the endpoint responds.
+import 'dart:convert';
+
 import 'package:spigaa/data/services.dart';
 
 import 'tool_credentials.dart';
@@ -27,10 +32,11 @@ Future<void> main() async {
   );
   print('/v1/horarios -> ${schedule.length} days, $totalClasses classes');
 
-  final grades = await api.getGrades(id);
-  print('/v1/notas -> ${grades.length} components received');
+  final grades = jsonDecode(await api.getRaw('/v1/notas/$id'));
+  final componentCount = grades is List ? grades.length : 0;
+  print('/v1/notas -> $componentCount components received');
 
   print(
-    '\nOK: full login + all API endpoints verified against the live servers.',
+    '\nOK: full login + all Meu IFSC API endpoints verified against the live servers.',
   );
 }

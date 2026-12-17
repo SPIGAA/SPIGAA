@@ -40,13 +40,14 @@ class _SPIGAAAppState extends State<SPIGAAApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _state = widget.state ?? AppState();
-    _state.restore();
-    _state.loadThemeMode();
-    _state.loadThemeColor();
-    _state.loadLocalePreference();
-    _state.loadClassicStatus();
+    unawaited(_state.restore());
+    unawaited(_state.loadThemeMode());
+    unawaited(_state.loadThemeColor());
+    unawaited(_state.loadLocalePreference());
+    unawaited(_state.loadClassicStatus());
     if (_state.updateController.supported) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
         await _state.updateController.loadInstalledInfo();
         await _state.updateController.cleanupOldApks();
         unawaited(_state.updateController.check(force: true));
@@ -192,15 +193,19 @@ class _UpdateDialogListenerState extends State<_UpdateDialogListener> {
         update.manifest != null &&
         !_dialogVisible) {
       // Show dialog after a short delay to ensure context is ready
-      Future.delayed(const Duration(milliseconds: 100), () {
+      Future.delayed(const Duration(milliseconds: 100), () async {
         if (!mounted || _dialogVisible) return;
         final navigatorState = widget.navigatorKey.currentState;
         if (navigatorState != null) {
           _dialogVisible = true;
-          showUpdateDialog(
-            navigatorState.context,
-            widget.state,
-          ).whenComplete(() => _dialogVisible = false);
+          try {
+            await showUpdateDialog(
+              navigatorState.context,
+              widget.state,
+            );
+          } finally {
+            _dialogVisible = false;
+          }
         } else {
           appLog('_UpdateDialogListener: navigator not ready');
         }

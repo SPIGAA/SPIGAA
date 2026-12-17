@@ -111,7 +111,9 @@ class _EnsureOnBuild extends StatefulWidget {
 class _EnsureOnBuildState extends State<_EnsureOnBuild> {
   @override
   Widget build(BuildContext context) {
-    widget.controller.ensureCourses();
+    // Intentionally not awaited: this fires a load from build to verify
+    // notifications are deferred out of the build phase.
+    unawaited(widget.controller.ensureCourses());
     return const SizedBox.shrink();
   }
 }

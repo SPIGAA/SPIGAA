@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:html/dom.dart' hide Text;
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
@@ -34,7 +36,7 @@ class _QuizzesTabState extends State<QuizzesTab>
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -62,7 +64,7 @@ class _QuizzesTabState extends State<QuizzesTab>
     } else {
       return;
     }
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   Future<void> _openResult(Quiz quiz) async {
@@ -76,7 +78,7 @@ class _QuizzesTabState extends State<QuizzesTab>
         ),
       ),
     );
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   @override

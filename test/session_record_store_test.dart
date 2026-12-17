@@ -563,10 +563,13 @@ void main() {
           await firstDone.future.timeout(const Duration(seconds: 5));
         }
       } finally {
-        firstDeleteGate.future.then((port) => port.send(null));
-        secondDeleteGate.future.then((port) => port.send(null));
-        firstReleaseGate.future.then((port) => port.send(null));
-        secondReleaseGate.future.then((port) => port.send(null));
+        // Fire-and-forget cleanup: send release signals to isolate gates.
+        // These are intentionally not awaited to avoid deadlocks if an isolate
+        // fails to complete its gate (e.g., due to timeout).
+        unawaited(firstDeleteGate.future.then((port) => port.send(null)));
+        unawaited(secondDeleteGate.future.then((port) => port.send(null)));
+        unawaited(firstReleaseGate.future.then((port) => port.send(null)));
+        unawaited(secondReleaseGate.future.then((port) => port.send(null)));
 
         Object? cleanupError;
         StackTrace? cleanupStackTrace;

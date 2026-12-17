@@ -39,10 +39,10 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
     widget.state.classicContent.addListener(_onContentChanged);
     // Deferred: starting a fresh fetch notifies the shared controller, which
     // may otherwise rebuild an already-mounted sibling card mid-build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (widget.state.classicLinked) {
-        widget.state.classicContent.ensureNews();
+        await widget.state.classicContent.ensureNews();
       }
     });
   }
@@ -56,13 +56,13 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
 
   /// Reloads through the controller after link/session transitions. `ensure`
   /// is idempotent, so an already loaded or in-flight slot is untouched.
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     if (!mounted) return;
     final linked = widget.state.classicLinked;
     final linkedChanged = linked != _lastLinked;
     _lastLinked = linked;
     if (linkedChanged || linked) setState(() {});
-    if (linked) widget.state.classicContent.ensureNews();
+    if (linked) await widget.state.classicContent.ensureNews();
   }
 
   void _onContentChanged() {
@@ -112,7 +112,7 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,
-                      MaterialPageRoute(
+                      MaterialPageRoute<void>(
                         builder: (_) => NewsScreen(state: widget.state),
                       ),
                     ),
@@ -142,7 +142,7 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
             onPressed: relink
                 ? () => Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => ClassicLinkScreen(state: widget.state),
                     ),
                   )

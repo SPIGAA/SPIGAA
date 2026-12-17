@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
@@ -37,7 +39,7 @@ class _NewsScreenState extends State<NewsScreen> {
     _wasClassicReady =
         widget.state.classicData.status == ClassicDataStatus.ready;
     widget.state.addListener(_onStateChanged);
-    _load();
+    unawaited(_load());
   }
 
   @override
@@ -46,7 +48,7 @@ class _NewsScreenState extends State<NewsScreen> {
     super.dispose();
   }
 
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     final linked = widget.state.classicLinked;
     final justLinked = linked && !_wasClassicLinked;
     final sourceReady =
@@ -62,7 +64,7 @@ class _NewsScreenState extends State<NewsScreen> {
     if (sourceReady &&
         (justLinked || _pendingLinkLoad || (becameReady && _error != null))) {
       _pendingLinkLoad = false;
-      _load();
+      await _load();
     }
   }
 
@@ -114,7 +116,7 @@ class _NewsScreenState extends State<NewsScreen> {
             message: l10n.newsUnlinked,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(
+              MaterialPageRoute<void>(
                 builder: (_) => ClassicLinkScreen(state: widget.state),
               ),
             ),
@@ -134,7 +136,7 @@ class _NewsScreenState extends State<NewsScreen> {
               message: classicErrorText(error, l10n),
               onLinkPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(
+                MaterialPageRoute<void>(
                   builder: (_) => ClassicLinkScreen(state: widget.state),
                 ),
               ),

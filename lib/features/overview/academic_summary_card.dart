@@ -27,10 +27,10 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
     widget.state.classicContent.addListener(_onContentChanged);
     // Deferred: starting a fresh fetch notifies the shared controller, which
     // may otherwise rebuild an already-mounted sibling card mid-build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (widget.state.classicLinked) {
-        widget.state.classicContent.ensureAcademicSummary();
+        await widget.state.classicContent.ensureAcademicSummary();
       }
     });
   }
@@ -45,13 +45,13 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
   /// Reloads through the controller after link/session transitions. `ensure`
   /// is idempotent, so an already loaded or in-flight slot is untouched —
   /// important because the 1024px Overview layout recreates this card.
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     if (!mounted) return;
     final linked = widget.state.classicLinked;
     final linkedChanged = linked != _lastLinked;
     _lastLinked = linked;
     if (linkedChanged || linked) setState(() {});
-    if (linked) widget.state.classicContent.ensureAcademicSummary();
+    if (linked) await widget.state.classicContent.ensureAcademicSummary();
   }
 
   void _onContentChanged() {
@@ -328,7 +328,7 @@ class _ErrorContent extends StatelessWidget {
             onPressed: relink
                 ? () => Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => ClassicLinkScreen(state: state),
                     ),
                   )

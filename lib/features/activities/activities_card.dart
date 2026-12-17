@@ -36,10 +36,10 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
     widget.state.classicContent.addListener(_onContentChanged);
     // Deferred: starting a fresh fetch notifies the shared controller, which
     // may otherwise rebuild an already-mounted sibling card mid-build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (widget.state.classicLinked) {
-        widget.state.classicContent.ensureActivities();
+        await widget.state.classicContent.ensureActivities();
       }
     });
   }
@@ -53,13 +53,13 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
 
   /// Reloads through the controller after link/session transitions. `ensure`
   /// is idempotent, so an already loaded or in-flight slot is untouched.
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     if (!mounted) return;
     final linked = widget.state.classicLinked;
     final linkedChanged = linked != _lastLinked;
     _lastLinked = linked;
     if (linkedChanged || linked) setState(() {});
-    if (linked) widget.state.classicContent.ensureActivities();
+    if (linked) await widget.state.classicContent.ensureActivities();
   }
 
   void _onContentChanged() {
@@ -109,7 +109,7 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,
-                      MaterialPageRoute(
+                      MaterialPageRoute<void>(
                         builder: (_) => ActivitiesScreen(state: widget.state),
                       ),
                     ),
@@ -139,7 +139,7 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
             onPressed: relink
                 ? () => Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => ClassicLinkScreen(state: widget.state),
                     ),
                   )

@@ -875,7 +875,11 @@ void main() {
       (nextClassSave.arguments as Map)['data'] as String,
     ) as Map<String, dynamic>;
     expect(nextClass['offline'], isFalse);
-    expect(nextClass['days'][0]['classes'][0]['name'], 'Algorithms');
+    final days = nextClass['days'] as List<dynamic>;
+    final firstDay = days[0] as Map<String, dynamic>;
+    final classes = firstDay['classes'] as List<dynamic>;
+    final firstClass = classes[0] as Map<String, dynamic>;
+    expect(firstClass['name'], 'Algorithms');
   });
 
   test('pushNextClassWidget and markNextClassWidgetOffline use '

@@ -135,7 +135,9 @@ class AppState extends ChangeNotifier {
   /// the session after the user signed out.
   int _sessionEpoch = 0;
   Future<_LogoutOutcome>? _logoutInFlight;
-  Future<void> _classicCredentialsQueue = Future<void>.value();
+  /// Tail of the credentials save/clear chain. Null when no operation has run;
+  /// created on demand so it is never bound to an earlier async zone.
+  Future<void>? _classicCredentialsQueue;
 
   /// True while the post-recovery sequence runs. The `ready` transition it
   /// causes must not start a second, full grades reload.
@@ -555,7 +557,7 @@ class AppState extends ChangeNotifier {
     final completed = Completer<void>();
     _classicCredentialsQueue = completed.future;
     try {
-      await previous;
+      if (previous != null) await previous;
       if (epoch != _sessionEpoch || !identical(_api, api)) return;
       try {
         await _classicCredentials.save(username, password);
@@ -1654,7 +1656,9 @@ class AppState extends ChangeNotifier {
     final credentialsCleared = Completer<void>();
     _classicCredentialsQueue = credentialsCleared.future;
     try {
-      await previousCredentialOperation;
+      if (previousCredentialOperation != null) {
+        await previousCredentialOperation;
+      }
       await _classicCredentials.clear();
     } catch (error) {
       appLog(

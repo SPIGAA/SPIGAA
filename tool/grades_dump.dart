@@ -14,8 +14,17 @@ Future<void> main() async {
 
   // Inspect only aggregate properties; never persist live grades or identifiers.
   final raw = await api.getRaw('/v1/notas/$id');
-  final date = jsonDecode(raw) as List<dynamic>;
+  final decoded = jsonDecode(raw);
+  if (decoded is! List) {
+    print('\nResponse shape was not a list; payload omitted.');
+    return;
+  }
+  final components = decoded.whereType<Map<String, dynamic>>().toList();
+  if (components.length != decoded.length) {
+    print('\nResponse contained non-object entries; payload omitted.');
+    return;
+  }
 
-  final withMedia = date.where((c) => c['media'] != null).length;
-  print('\ncomponents=${date.length} withOfficialMedia=$withMedia');
+  final withMedia = components.where((c) => c['media'] != null).length;
+  print('\ncomponents=${components.length} withOfficialMedia=$withMedia');
 }

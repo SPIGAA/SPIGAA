@@ -142,7 +142,7 @@ class ClassicGradeRetryPolicy {
       } else if (this.delay != null) {
         await this.delay!(backoff);
       } else {
-        await Future.delayed(backoff);
+        await Future<void>.delayed(backoff);
       }
     }
   }

@@ -39,7 +39,7 @@ class _QuizAttemptScreenState extends State<QuizAttemptScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   @override

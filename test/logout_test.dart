@@ -138,7 +138,7 @@ class _LogoutTestRoot extends StatelessWidget {
               child: TextButton(
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(
+                  MaterialPageRoute<void>(
                     builder: (_) => ProfileScreen(state: state),
                   ),
                 ),

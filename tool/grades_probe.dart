@@ -24,9 +24,7 @@ Future<void> main() async {
     );
     return;
   }
-  final previousYear = enrollment.term == 1
-      ? enrollment.year - 1
-      : enrollment.year;
+  final previousYear = enrollment.term == 1 ? enrollment.year - 1 : enrollment.year;
   final previousTerm = enrollment.term == 1 ? 2 : enrollment.term - 1;
   final id = enrollment.studentId;
 
@@ -45,15 +43,18 @@ Future<void> main() async {
   for (final path in candidates) {
     try {
       final raw = await api.getRaw(path);
-      final components = jsonDecode(raw);
-      if (components is! List) {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
         print('Response shape was not a list; payload omitted.');
         continue;
       }
+      final components = decoded.whereType<Map<String, dynamic>>().toList();
+      if (components.length != decoded.length) {
+        print('Response contained non-object entries; payload omitted.');
+        continue;
+      }
       final withMedia = components.where((e) => e['media'] != null).length;
-      final periods = components
-          .map((e) => '${e['ano']}.${e['periodo']}')
-          .toSet();
+      final periods = components.map((e) => '${e['ano']}.${e['periodo']}').toSet();
       print(
         'OK -> ${components.length} components; '
         'official media values: $withMedia; period count: ${periods.length}',

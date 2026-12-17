@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:html/dom.dart' hide Text;
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
@@ -31,7 +33,7 @@ class _ParticipantsTabState extends State<ParticipantsTab>
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {

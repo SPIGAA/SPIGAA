@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:html/dom.dart';
 
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/models.dart';
@@ -66,7 +67,7 @@ void main() {
   });
 
   group('portal (synthetic fixture)', () {
-    late dynamic doc;
+    late Document doc;
 
     setUp(() => doc = parseDocument(fixture('portal.html')));
 

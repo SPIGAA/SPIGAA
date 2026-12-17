@@ -62,7 +62,7 @@ class OverviewScreen extends StatelessWidget {
                   ),
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => ProfileScreen(state: state),
                     ),
                   ),

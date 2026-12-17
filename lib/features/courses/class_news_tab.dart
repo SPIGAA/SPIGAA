@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:html/dom.dart' hide Text;
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
@@ -37,7 +39,7 @@ class _ClassNewsTabState extends State<ClassNewsTab>
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -89,7 +91,7 @@ class _ClassNewsTabState extends State<ClassNewsTab>
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
+            MaterialPageRoute<void>(
               builder: (_) =>
                   ClassNewsDetailScreen(api: widget.api, newsItem: newsItem),
             ),

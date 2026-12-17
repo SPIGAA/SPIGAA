@@ -79,43 +79,35 @@ class AppLocalizationsPt extends AppLocalizations {
   String get detailsHide => 'Ocultar detalhes';
 
   @override
-  String get detailsLogcat =>
-      'Se precisar relatar um problema, envie esta mensagem.';
+  String get detailsLogcat => 'Se precisar relatar um problema, envie esta mensagem.';
 
   @override
-  String get authNetwork =>
-      'Sem conexão com a internet. Verifique sua rede e tente novamente.';
+  String get authNetwork => 'Sem conexão com a internet. Verifique sua rede e tente novamente.';
 
   @override
   String get authUnreachable =>
       'Não foi possível conectar ao servidor. Verifique sua rede e tente novamente.';
 
   @override
-  String get authTimeout =>
-      'O servidor demorou para responder. Tente novamente em instantes.';
+  String get authTimeout => 'O servidor demorou para responder. Tente novamente em instantes.';
 
   @override
-  String get authTls =>
-      'Não foi possível abrir uma conexão segura. Tente novamente.';
+  String get authTls => 'Não foi possível abrir uma conexão segura. Tente novamente.';
 
   @override
-  String get authBadCredentials =>
-      'Usuário ou senha incorretos. Confira e tente novamente.';
+  String get authBadCredentials => 'Usuário ou senha incorretos. Confira e tente novamente.';
 
   @override
-  String get authSession =>
-      'Não conseguimos iniciar sua sessão. Tente novamente.';
+  String get authSession => 'Não conseguimos iniciar sua sessão. Tente novamente.';
 
   @override
   String get authOauth => 'O acesso não foi autorizado. Tente novamente.';
 
   @override
-  String get authServer =>
-      'O servidor teve um problema. Tente novamente mais tarde.';
+  String get authServer => 'O servidor teve um problema. Tente novamente mais tarde.';
 
   @override
-  String get authApi =>
-      'O serviço de dados teve um problema. Tente novamente mais tarde.';
+  String get authApi => 'O serviço de dados teve um problema. Tente novamente mais tarde.';
 
   @override
   String get authSessionExpired => 'Sua sessão terminou. Entre novamente.';
@@ -385,12 +377,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classicError => 'Não foi possível abrir o SIGAA. Tente novamente.';
 
   @override
-  String get classicRelinkNeeded =>
-      'A sessão do SIGAA expirou. Vincule novamente.';
+  String get classicRelinkNeeded => 'A sessão do SIGAA expirou. Vincule novamente.';
 
   @override
-  String get classicFetchError =>
-      'Não foi possível carregar do SIGAA. Tente novamente.';
+  String get classicFetchError => 'Não foi possível carregar do SIGAA. Tente novamente.';
 
   @override
   String get retryButton => 'Tentar novamente';
@@ -510,8 +500,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get attendanceUnavailable =>
-      'A frequência não está disponível nesta turma.';
+  String get attendanceUnavailable => 'A frequência não está disponível nesta turma.';
 
   @override
   String get attendanceEmpty => 'Nenhuma falta registrada.';
@@ -536,8 +525,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get attendanceSubjectLoadFailed =>
-      'Não foi possível carregar a frequência desta turma.';
+  String get attendanceSubjectLoadFailed => 'Não foi possível carregar a frequência desta turma.';
 
   @override
   String get activitiesCardTitle => 'Minhas atividades';
@@ -555,8 +543,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get taskYourSubmission => 'Sua entrega';
 
   @override
-  String get taskNoSubmissionContent =>
-      'O SIGAA não forneceu detalhes da entrega.';
+  String get taskNoSubmissionContent => 'O SIGAA não forneceu detalhes da entrega.';
 
   @override
   String get taskSubmissionComments => 'Seus comentários';
@@ -685,8 +672,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get quizAnswerTextHint => 'Digite sua resposta';
 
   @override
-  String get quizAnswerRequired =>
-      'Responda todas as questões antes de enviar.';
+  String get quizAnswerRequired => 'Responda todas as questões antes de enviar.';
 
   @override
   String get quizSubmitBlockedUnsupported =>
@@ -738,8 +724,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get quizLoadAttempt => 'Abrindo tentativa…';
 
   @override
-  String get quizAttemptTimerMissing =>
-      'O SIGAA não informou o tempo restante.';
+  String get quizAttemptTimerMissing => 'O SIGAA não informou o tempo restante.';
 
   @override
   String get statusDelivered => 'Entregue';
@@ -866,8 +851,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get updateOpenSettings => 'Abrir configurações';
 
   @override
-  String get updatePermissionRequired =>
-      'Permita a instalação de apps desta fonte para continuar.';
+  String get updatePermissionRequired => 'Permita a instalação de apps desta fonte para continuar.';
 
   @override
   String get updatePermissionDenied =>
@@ -885,8 +869,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get updateErrorInvalid => 'O manifesto de atualização é inválido.';
 
   @override
-  String get updateErrorChecksum =>
-      'O download falhou na verificação de integridade.';
+  String get updateErrorChecksum => 'O download falhou na verificação de integridade.';
 
   @override
   String get updateErrorStorage => 'Não foi possível salvar a atualização.';

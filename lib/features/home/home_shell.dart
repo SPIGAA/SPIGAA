@@ -281,7 +281,7 @@ class _ProfileRailCard extends StatelessWidget {
     final name = state.userProfile?.fullName ?? l10n.profileTitle;
     void openProfile() => Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => ProfileScreen(state: state)),
+      MaterialPageRoute<void>(builder: (_) => ProfileScreen(state: state)),
     );
 
     final avatar = UserAvatar(

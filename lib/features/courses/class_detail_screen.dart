@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:html/dom.dart' hide Text;
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
@@ -67,15 +69,15 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    _load();
+    unawaited(_load());
   }
 
-  void _onStateChanged() {
+  Future<void> _onStateChanged() async {
     if (widget.state.classicLinked &&
         widget.state.classicData.status == ClassicDataStatus.ready &&
         _error != null &&
         classicNeedsRelink(_error!)) {
-      _load();
+      await _load();
     }
   }
 
@@ -161,7 +163,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             message: classicErrorText(error, l10n),
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(
+              MaterialPageRoute<void>(
                 builder: (_) => ClassicLinkScreen(state: widget.state),
               ),
             ),

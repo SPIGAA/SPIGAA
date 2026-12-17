@@ -163,7 +163,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   void _openSubject(SubjectAttendance subject) {
     Navigator.push(
       context,
-      MaterialPageRoute(
+      MaterialPageRoute<void>(
         builder: (_) => ClassDetailScreen(
           state: widget.state,
           courseSection: subject.courseSection,
@@ -200,7 +200,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             message: l10n.attendanceUnlinked,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(
+              MaterialPageRoute<void>(
                 builder: (_) => ClassicLinkScreen(state: widget.state),
               ),
             ),
@@ -224,7 +224,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             message: l10n.classicRelinkNeeded,
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(
+              MaterialPageRoute<void>(
                 builder: (_) => ClassicLinkScreen(state: widget.state),
               ),
             ),
@@ -304,7 +304,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             message: classicErrorText(error, l10n),
             onLinkPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(
+              MaterialPageRoute<void>(
                 builder: (_) => ClassicLinkScreen(state: widget.state),
               ),
             ),
@@ -380,7 +380,7 @@ class _InlineError extends StatelessWidget {
               message: classicErrorText(error, l10n),
               onLinkPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(
+                MaterialPageRoute<void>(
                   builder: (_) => ClassicLinkScreen(state: state),
                 ),
               ),

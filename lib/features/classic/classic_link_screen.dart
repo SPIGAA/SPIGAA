@@ -60,9 +60,12 @@ class _ClassicLinkScreenState extends State<ClassicLinkScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
+    // Create and configure the controller synchronously so it is ready before
+    // the first frame; the setters' futures are intentionally not awaited.
+    _controller = WebViewController();
+    unawaited(_controller.setJavaScriptMode(JavaScriptMode.unrestricted));
+    unawaited(
+      _controller.setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: _onPageFinished,
           onWebResourceError: (e) {
@@ -73,7 +76,8 @@ class _ClassicLinkScreenState extends State<ClassicLinkScreen> {
             }
           },
         ),
-      );
+      ),
+    );
     unawaited(_bootstrap());
   }
 

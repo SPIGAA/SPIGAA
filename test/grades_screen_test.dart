@@ -11,6 +11,7 @@ import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session.dart';
+import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/features/grades/grades_screen.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/app_state.dart';
@@ -104,6 +105,10 @@ Future<void> _pump(WidgetTester tester, List<GradeComponent> grades) async {
 }
 
 void main() {
+  setUpAll(() {
+    SessionRecordStore.fileLockEnabled = false;
+  });
+
   testWidgets('prompts to link SIGAA before loading grades', (tester) async {
     final state = AppState();
     await pumpLocalized(tester, GradesScreen(state: state));

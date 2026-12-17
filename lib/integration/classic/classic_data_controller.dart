@@ -125,11 +125,11 @@ class ClassicDataController extends ChangeNotifier
   /// widget while the app is linked.
   Future<void> ensureAttached() async {
     if (_controller != null) return;
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0x00000000))
-      ..setNavigationDelegate(
-        NavigationDelegate(
+    final controller = WebViewController();
+    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await controller.setBackgroundColor(const Color(0x00000000));
+    await controller.setNavigationDelegate(
+      NavigationDelegate(
           onPageStarted: _onPageStarted,
           onPageFinished: _onPageFinished,
           onProgress: (progress) {

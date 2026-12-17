@@ -193,9 +193,9 @@ class _UpdateDialog extends StatelessWidget {
           child: Text(l10n.updateLater),
         ),
         FilledButton.icon(
-          onPressed: () {
+          onPressed: () async {
             appLog('update_dialog: retry install pressed');
-            update.requestInstall();
+            await update.requestInstall();
           },
           icon: const Icon(Icons.refresh),
           label: Text(l10n.updateInstallNowButton),
@@ -208,12 +208,12 @@ class _UpdateDialog extends StatelessWidget {
         child: Text(l10n.updateLater),
       ),
       FilledButton(
-        onPressed: () {
+        onPressed: () async {
           appLog('update_dialog: Install now pressed');
           // Keep the dialog open: requestInstall may open Android settings,
           // and the dialog reflects download progress and the install hand-off
           // when the user returns.
-          update.requestInstall();
+          await update.requestInstall();
         },
         child: Text(l10n.updateInstallNowButton),
       ),

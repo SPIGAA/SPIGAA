@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/data/classic/classic.dart';
@@ -30,7 +32,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -84,7 +86,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
         ),
       ),
     );
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   Future<void> _viewResult(JsfForm form) async {
@@ -96,7 +98,7 @@ class _QuizIntroScreenState extends State<QuizIntroScreen> {
         ),
       ),
     );
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   @override

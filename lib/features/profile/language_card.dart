@@ -47,14 +47,14 @@ class LanguageCard extends StatelessWidget {
               ],
               selected: {selected},
               showSelectedIcon: false,
-              onSelectionChanged: (selection) {
+              onSelectionChanged: (selection) async {
                 final languageCode = selection.first;
                 final locale = switch (languageCode) {
                   _portuguese => const Locale('pt'),
                   _english => const Locale('en'),
                   _ => null,
                 };
-                state.setLocalePreference(locale);
+                await state.setLocalePreference(locale);
               },
             ),
           ],
