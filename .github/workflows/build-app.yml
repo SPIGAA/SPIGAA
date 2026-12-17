@@ -373,14 +373,31 @@ jobs:
             echo "Staged $DEST"
           done
 
-      - name: Upload Android artifacts (${{ matrix.flavor }}, all ABIs)
+      # Keep the original artifact behavior: each upload contains exactly one
+      # APK, so archive: false remains valid and each ABI is downloadable alone.
+      - name: Upload Android armeabi-v7a artifact (${{ matrix.flavor }})
         uses: actions/upload-artifact@v7
         with:
-          name: android-${{ matrix.flavor }}-all-abis
-          path: |
-            spigaa-${{ matrix.flavor }}-armeabi-v7a.apk
-            spigaa-${{ matrix.flavor }}-arm64-v8a.apk
-            spigaa-${{ matrix.flavor }}-x86_64.apk
+          name: android-${{ matrix.flavor }}-armeabi-v7a
+          path: spigaa-${{ matrix.flavor }}-armeabi-v7a.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Android arm64-v8a artifact (${{ matrix.flavor }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.flavor }}-arm64-v8a
+          path: spigaa-${{ matrix.flavor }}-arm64-v8a.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Android x86_64 artifact (${{ matrix.flavor }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.flavor }}-x86_64
+          path: spigaa-${{ matrix.flavor }}-x86_64.apk
           archive: false
           retention-days: 14
           if-no-files-found: error
