@@ -27,57 +27,19 @@ env:
   EXPERIMENTAL_TAG: experimental
 
 jobs:
-  ios:
-    name: Build iOS IPA
-    runs-on: xcode-27
-    timeout-minutes: 45
-    # Same gate as the release job. No secrets are used here.
-    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
-    steps:
-      - name: Check out the exact validated commit
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Generate l10n
-        run: flutter gen-l10n
-
-      - name: Build iOS IPA
-        shell: bash
-        env:
-          BUILD_NUMBER: ${{ github.event.workflow_run.run_number }}
-        run: |
-          set -euo pipefail
-          bash scripts/build-ios-sideload.sh
-          cp build/ios/ipa/SPIGAA-sideload.ipa spigaa-dev-ios.ipa
-
-      # Zipped (default) artifact: it is only a hand-off to the release job.
-      - name: Upload iOS IPA for release job
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-ipa
-          path: spigaa-dev-ios.ipa
-          retention-days: 1
-          if-no-files-found: error
-
-  build-and-release:
-    name: Build and Release Experimental
-    needs: ios
+  prepare:
+    name: Prepare Release
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 10
     # Defense in depth: the trigger filters Build App/main, but every relevant
     # field is checked explicitly before any signing secret is used.
     if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
+    outputs:
+      head_sha: ${{ steps.provenance.outputs.head_sha }}
+      candidate_base: ${{ steps.provenance.outputs.candidate_base }}
+      run_id: ${{ steps.provenance.outputs.run_id }}
+      base: ${{ steps.version.outputs.base }}
+      version_name: ${{ steps.version.outputs.version_name }}
     steps:
       - name: Validate workflow_run provenance
         id: provenance
@@ -216,6 +178,75 @@ jobs:
 
           echo "Resolved the Experimental version (see JSON above)."
 
+      # Persist checked-out repo and version info for downstream jobs
+      - name: Upload prepare artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: prepare
+          path: |
+            .
+            !build
+            !.git
+          retention-days: 1
+
+  ios:
+    name: Build iOS IPA
+    needs: prepare
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # Same gate as the release job. No secrets are used here.
+    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
+    steps:
+      - name: Download prepare artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: prepare
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Build iOS IPA
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ needs.prepare.outputs.candidate_base }}
+        run: |
+          set -euo pipefail
+          bash scripts/build-ios-sideload.sh
+          cp build/ios/ipa/SPIGAA-sideload.ipa spigaa-dev-ios.ipa
+
+      # Zipped artifact: it is only a hand-off to the release job.
+      - name: Upload iOS IPA for release job
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: spigaa-dev-ios.ipa
+          retention-days: 1
+          if-no-files-found: error
+
+  android:
+    name: Build Android APKs
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Defense in depth: the trigger filters Build App/main, but every relevant
+    # field is checked explicitly before any signing secret is used.
+    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
+    steps:
+      - name: Download prepare artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: prepare
+
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.2.0
         with:
@@ -253,6 +284,7 @@ jobs:
             'kotlin.daemon.jvmargs=-Xmx1536m' \
             'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
 
+      # The permanent release key is only available to the release workflows.
       - name: Configure Android signing
         shell: bash
         env:
@@ -310,22 +342,71 @@ jobs:
       - name: Generate l10n
         run: flutter gen-l10n
 
+      # Match the release workflows: one split-per-ABI build produces armv7,
+      # arm64 and x86_64 APKs for the selected flavor.
       - name: Build Experimental APKs (all ABIs)
         env:
-          BASE_CODE: ${{ steps.version.outputs.base }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          BASE_CODE: ${{ needs.prepare.outputs.base }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
         run: |
           flutter build apk --release --split-per-abi --flavor experimental \
             --dart-define=UPDATE_MANIFEST_URL="$MANIFEST_URL" \
             --build-name="$VERSION_NAME" \
             --build-number="$BASE_CODE"
 
+      - name: Stage Android APKs for release job
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_DIR="build/app/outputs/flutter-apk"
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            SRC="$APK_DIR/app-${ABI}-experimental-release.apk"
+            DEST="spigaa-dev-${ABI}.apk"
+            cp "$SRC" "$DEST"
+            echo "Staged $DEST"
+          done
+
+      - name: Upload Android APKs for release job
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apks
+          path: |
+            spigaa-dev-armeabi-v7a.apk
+            spigaa-dev-arm64-v8a.apk
+            spigaa-dev-x86_64.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    name: Publish Experimental Release
+    needs: [prepare, ios, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Defense in depth: the trigger filters Build App/main, but every relevant
+    # field is checked explicitly before any signing secret is used.
+    if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
+    steps:
+      - name: Download prepare artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: prepare
+
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v7
+        with:
+          name: ios-ipa
+
+      - name: Download Android APKs
+        uses: actions/download-artifact@v7
+        with:
+          name: android-apks
+
       - name: Verify package IDs, ABI offsets, versionName, and signing
         shell: bash
         env:
           EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-          BASE_CODE: ${{ steps.version.outputs.base }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          BASE_CODE: ${{ needs.prepare.outputs.base }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -344,10 +425,9 @@ jobs:
           fi
 
           declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
-          cd build/app/outputs/flutter-apk
 
           for ABI in armeabi-v7a arm64-v8a x86_64; do
-            APK="app-${ABI}-experimental-release.apk"
+            APK="spigaa-dev-${ABI}.apk"
             BADGING="$("$AAPT" dump badging "$APK")"
             PACKAGE="$(grep -oP "^package: name='\\K[^']+" <<< "$BADGING")"
             VERSION_CODE="$(grep -oP "versionCode='\\K[0-9]+" <<< "$BADGING")"
@@ -393,7 +473,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK="build/app/outputs/flutter-apk/app-arm64-v8a-experimental-release.apk"
+          APK="spigaa-dev-arm64-v8a.apk"
           TMP="$(mktemp -d)"
           unzip -q "$APK" 'lib/arm64-v8a/libapp.so' -d "$TMP"
           LIB="$TMP/lib/arm64-v8a/libapp.so"
@@ -404,27 +484,14 @@ jobs:
           fi
           echo "Experimental manifest URL verified; Stable URL absent."
 
-      - name: Download iOS IPA
-        uses: actions/download-artifact@v8
-        with:
-          name: ios-ipa
-
       - name: Stage fixed-name APK assets and build release description
         shell: bash
         env:
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
-          RUN_ID: ${{ steps.provenance.outputs.run_id }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          RUN_ID: ${{ needs.prepare.outputs.run_id }}
         run: |
           set -euo pipefail
-          cd build/app/outputs/flutter-apk
-          for ABI in armeabi-v7a arm64-v8a x86_64; do
-            DEST="$GITHUB_WORKSPACE/spigaa-dev-${ABI}.apk"
-            cp "app-${ABI}-experimental-release.apk" "$DEST"
-            echo "Staged $DEST"
-          done
-
-          cd "$GITHUB_WORKSPACE"
           python3 - "$VERSION_NAME" "$HEAD_SHA" "$RUN_ID" "$GITHUB_REPOSITORY" <<'PY'
           import hashlib
           import sys
@@ -460,9 +527,9 @@ jobs:
       - name: Generate Experimental manifest from real APKs
         shell: bash
         env:
-          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
-          BASE_CODE: ${{ steps.version.outputs.base }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          BASE_CODE: ${{ needs.prepare.outputs.base }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
         run: |
           set -euo pipefail
           declare -A OFFSETS=( [armeabi-v7a]=1000 [arm64-v8a]=2000 [x86_64]=4000 )
@@ -490,9 +557,9 @@ jobs:
       - name: Validate manifest and uploaded files
         shell: bash
         env:
-          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
-          BASE_CODE: ${{ steps.version.outputs.base }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          BASE_CODE: ${{ needs.prepare.outputs.base }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os
@@ -530,10 +597,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
-          CANDIDATE_BASE: ${{ steps.provenance.outputs.candidate_base }}
-          EXPECTED_BASE: ${{ steps.version.outputs.base }}
-          EXPECTED_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          CANDIDATE_BASE: ${{ needs.prepare.outputs.candidate_base }}
+          EXPECTED_BASE: ${{ needs.prepare.outputs.base }}
+          EXPECTED_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
         run: |
           set -euo pipefail
 
@@ -568,7 +635,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.EXPERIMENTAL_TAG }}
-          target_commitish: ${{ steps.provenance.outputs.head_sha }}
+          target_commitish: ${{ needs.prepare.outputs.head_sha }}
           name: SPIGAA Experimental
           draft: false
           prerelease: true
@@ -615,8 +682,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          HEAD_SHA: ${{ steps.provenance.outputs.head_sha }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
         run: |
           set -euo pipefail
           VERIFY_DIR="$(mktemp -d)"
@@ -635,6 +702,7 @@ jobs:
             --dir "$VERIFY_DIR" \
             --clobber \
             --pattern 'spigaa-dev-*.apk' \
+            --pattern 'spigaa-dev-ios.ipa' \
             --pattern 'update-android.json'
 
           cmp update-android.json "$VERIFY_DIR/update-android.json"
