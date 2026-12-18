@@ -401,6 +401,12 @@ jobs:
         with:
           name: android-apks
 
+      - name: Check out the exact validated commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+          fetch-depth: 0
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
