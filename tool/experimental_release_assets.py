@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Clean up and verify the fixed-name Experimental release inventory.
 
-The Experimental release now publishes exactly three fixed APK names plus the
-manifest.  Older publications used version-qualified APK names and a standalone
-``SHA256SUMS-*.txt`` asset; those are removed only after a successful manifest
-publication, so clients never lose an asset that the manifest still references.
+The Experimental release now publishes exactly three fixed APK names, the iOS
+IPA, plus the manifest.  Older publications used version-qualified APK names
+and a standalone ``SHA256SUMS-*.txt`` asset; those are removed only after a
+successful manifest publication, so clients never lose an asset that the
+manifest still references.
 
 Both operations are deliberately strict:
 
 * cleanup tolerates an already-deleted asset (HTTP 404) so re-running is
   idempotent, but fails on any other deletion error;
-* verification requires exactly the four expected assets, then checks every
+* verification requires exactly the five expected assets, then checks every
   manifest URL, file size, and SHA-256 against the bytes downloaded from the
   release.
 """
@@ -28,13 +29,14 @@ import urllib.request
 
 APPLICATION_ID = "com.SPIGAA.SPIGAA.dev"
 MANIFEST_ASSET = "update-android.json"
+IOS_ASSET = "spigaa-dev-ios.ipa"
 ABI_OFFSETS = {
     "armeabi-v7a": 1000,
     "arm64-v8a": 2000,
     "x86_64": 4000,
 }
 FIXED_APKS = {abi: f"spigaa-dev-{abi}.apk" for abi in ABI_OFFSETS}
-REQUIRED_ASSETS = frozenset((*FIXED_APKS.values(), MANIFEST_ASSET))
+REQUIRED_ASSETS = frozenset((*FIXED_APKS.values(), IOS_ASSET, MANIFEST_ASSET))
 LEGACY_APK_RE = re.compile(
     r"^spigaa-android-dev-(armeabi-v7a|arm64-v8a|x86_64)-[0-9]+\.apk$"
 )
