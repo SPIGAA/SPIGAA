@@ -386,6 +386,12 @@ jobs:
     # field is checked explicitly before any signing secret is used.
     if: ${{ github.event.workflow_run.name == 'Build App' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha != '' }}
     steps:
+      - name: Check out the exact validated commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+          fetch-depth: 0
+
       - name: Download prepare artifacts
         uses: actions/download-artifact@v7
         with:
@@ -400,12 +406,6 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: android-apks
-
-      - name: Check out the exact validated commit
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.prepare.outputs.head_sha }}
-          fetch-depth: 0
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
