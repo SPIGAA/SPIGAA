@@ -401,6 +401,13 @@ jobs:
         with:
           name: android-apks
 
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
       - name: Verify package IDs, ABI offsets, versionName, and signing
         shell: bash
         env:
