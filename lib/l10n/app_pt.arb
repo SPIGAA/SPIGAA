@@ -493,5 +493,15 @@
   "updateErrorStorage": "Não foi possível salvar a atualização.",
   "updateErrorInstall": "Não foi possível iniciar a instalação.",
   "updateErrorGeneric": "Não foi possível verificar atualizações.",
-  "updateInstallNowButton": "Instalar agora"
+  "updateInstallNowButton": "Instalar agora",
+  "gradesDiagnosticExportTooltip": "Exportar diagnóstico das notas",
+  "gradesDiagnosticExportSaved": "Diagnóstico salvo em {path}",
+  "@gradesDiagnosticExportSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "gradesDiagnosticExportFailed": "Não foi possível exportar o diagnóstico."
 }

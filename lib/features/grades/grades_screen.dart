@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
@@ -9,6 +10,7 @@ import 'package:spigaa/core/navigation.dart';
 import 'package:spigaa/domain/grade_provisional.dart';
 import 'package:spigaa/features/classic/classic_error_text.dart';
 import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/features/grades/classic_grades_diagnostic_export.dart';
 import 'package:spigaa/features/grades/grade_failure_card.dart';
 import 'package:spigaa/features/grades/period_card.dart';
 import 'package:spigaa/features/grades/subject_card.dart';
@@ -133,6 +135,27 @@ class _GradesScreenState extends State<GradesScreen> {
     }
   }
 
+  /// Temporary local diagnostic: dumps the in-memory classic grade state
+  /// without credentials, student identifiers, or raw HTML.
+  Future<void> _exportClassicGradesDiagnostic(BuildContext context) async {
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final location = await ClassicGradesDiagnosticExport.export(
+        widget.state,
+      );
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.gradesDiagnosticExportSaved(location))),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.gradesDiagnosticExportFailed)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -140,7 +163,17 @@ class _GradesScreenState extends State<GradesScreen> {
     final state = widget.state;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.gradesTitle)),
+      appBar: AppBar(
+        title: Text(l10n.gradesTitle),
+        actions: [
+          if (kDebugMode && state.classicLinked)
+            IconButton(
+              tooltip: l10n.gradesDiagnosticExportTooltip,
+              icon: const Icon(Icons.file_download_outlined),
+              onPressed: state.gradesLoading ? null : () => _exportClassicGradesDiagnostic(context),
+            ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: state.refreshGrades,
         child: ResponsiveContent(

@@ -493,5 +493,15 @@
   "updateErrorStorage": "Could not save the update.",
   "updateErrorInstall": "Could not start the installation.",
   "updateErrorGeneric": "Could not check for updates.",
-  "updateInstallNowButton": "Install now"
+  "updateInstallNowButton": "Install now",
+  "gradesDiagnosticExportTooltip": "Export grades diagnostic",
+  "gradesDiagnosticExportSaved": "Diagnostic saved at {path}",
+  "@gradesDiagnosticExportSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "gradesDiagnosticExportFailed": "Could not export the diagnostic."
 }

@@ -969,4 +969,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get updateInstallNowButton => 'Instalar agora';
+
+  @override
+  String get gradesDiagnosticExportTooltip => 'Exportar diagnóstico das notas';
+
+  @override
+  String gradesDiagnosticExportSaved(String path) {
+    return 'Diagnóstico salvo em $path';
+  }
+
+  @override
+  String get gradesDiagnosticExportFailed => 'Não foi possível exportar o diagnóstico.';
 }

@@ -1812,6 +1812,24 @@ abstract class AppLocalizations {
   /// In pt, this message translates to:
   /// **'Instalar agora'**
   String get updateInstallNowButton;
+
+  /// No description provided for @gradesDiagnosticExportTooltip.
+  ///
+  /// In pt, this message translates to:
+  /// **'Exportar diagnóstico das notas'**
+  String get gradesDiagnosticExportTooltip;
+
+  /// No description provided for @gradesDiagnosticExportSaved.
+  ///
+  /// In pt, this message translates to:
+  /// **'Diagnóstico salvo em {path}'**
+  String gradesDiagnosticExportSaved(String path);
+
+  /// No description provided for @gradesDiagnosticExportFailed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não foi possível exportar o diagnóstico.'**
+  String get gradesDiagnosticExportFailed;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
