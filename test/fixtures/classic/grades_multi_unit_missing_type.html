@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt_BR">
+<body>
+  <!-- Synthetic report: multi-column unit with missing tipoUnid metadata. -->
+  <div id="relatorio">
+    <h3>TEST301 - Synthetic Science - 2026/2</h3>
+    <table class="tabelaRelatorio">
+      <thead>
+        <tr>
+          <th rowspan="2">Matrícula</th>
+          <th rowspan="2">Nome</th>
+          <th colspan="3">1ª Unidade</th>
+          <th colspan="2">2ª Unidade</th>
+          <th rowspan="2">Recuperação</th>
+          <th rowspan="2">Média Final</th>
+          <th rowspan="2">Resultado Final</th>
+        </tr>
+        <tr>
+          <th></th>
+          <th></th>
+          <th id="aval_301">Avaliação 1</th>
+          <th id="aval_302">Avaliação 2</th>
+          <th id="unid">Média da unidade</th>
+          <th id="aval_401">Atividade 1</th>
+          <th id="unid">Média da unidade</th>
+          <th></th>
+          <th id="unid">Média Final</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>0000</td>
+          <td>Estudante</td>
+          <td>0,0</td>
+          <td>9,0</td>
+          <td>8,0</td>
+          <td>7,0</td>
+          <td>7,0</td>
+          <td>8,0</td>
+          <td>7,0</td>
+          <td>7,0</td>
+        </tr>
+      </tbody>
+    </table>
+    <!-- No tipoUnid2 for the first unit. -->
+    <input type="hidden" id="tipoUnid3" value="A"/>
+    <input type="hidden" id="denAval_301" value="Avaliação teórica 1"/>
+    <input type="hidden" id="abrevAval_301" value="AT1"/>
+    <input type="hidden" id="pesoAval_301" value="10"/>
+    <input type="hidden" id="denAval_302" value="Avaliação teórica 2"/>
+    <input type="hidden" id="abrevAval_302" value="AT2"/>
+    <input type="hidden" id="pesoAval_302" value="20"/>
+    <input type="hidden" id="denAval_401" value="Atividade prática"/>
+    <input type="hidden" id="abrevAval_401" value="AP1"/>
+  </div>
+</body>
+</html>

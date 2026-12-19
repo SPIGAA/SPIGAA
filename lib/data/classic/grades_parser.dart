@@ -23,8 +23,8 @@ GradeComponent parseCourseGrades(
   required String courseHeader,
   required String periodText,
 }) {
-  final fromListing = _periodFrom(periodText);
-  final fromCourseHeader = _periodFrom(courseHeader);
+  final fromListing = parsePeriodText(periodText);
+  final fromCourseHeader = parsePeriodText(courseHeader);
   final year = fromListing.$1 == 0 ? fromCourseHeader.$1 : fromListing.$1;
   final term = fromListing.$2 == 0 ? fromCourseHeader.$2 : fromListing.$2;
   final table = doc.querySelector('table.tabelaRelatorio');
@@ -56,87 +56,52 @@ GradeComponent parseCourseGrades(
   for (var headerIndex = 0; headerIndex < groupHeaders.length; headerIndex++) {
     final header = groupHeaders[headerIndex];
     final name = cellText(header);
-    final span = int.tryParse(header.attributes['colspan'] ?? '1') ?? 1;
+    final span = _columnSpan(header);
     final start = column;
     column += span;
 
     if (ignoredHeaders.contains(name.toLowerCase())) continue;
 
-    final type = _unitType(doc, headerIndex);
-    if (type == _UnitType.onlyAverage || span == 1) {
-      final grade = _numberAt(valueCells, start);
-      if (_isOfficialAverage(name)) {
-        officialAverage = grade;
-      } else if (_isFinalResult(name)) {
-        finalResult = grade;
-      } else {
-        units.add(
-          GradeUnit(
-            grade: grade,
-            assessments: const [],
-            isRecovery: _isRecovery(name),
-          ),
-        );
-      }
+    if (_isOfficialAverage(name)) {
+      _requireScalarColumn(span);
+      officialAverage = _numberAt(valueCells, start);
+      continue;
+    }
+    if (_isFinalResult(name)) {
+      _requireScalarColumn(span);
+      finalResult = _numberAt(valueCells, start);
       continue;
     }
 
-    final assessments = <Assessment>[];
-    num? unitGrade;
-    for (var index = start; index < start + span; index++) {
-      final subHeader = index < subHeaders.length ? subHeaders[index] : null;
-      final id = subHeader?.attributes['id'];
-      if (id == null) {
-        throw const ClassicFormatException(
-          'grade report evaluation header has no grade id',
-        );
-      }
-      // SIGAA's real grade report uses `aval_<id>` for an evaluation and
-      // `unid` (four characters) for the unit aggregate. Keep `nota_<id>` as
-      // an accepted spelling for other SIGAA deployments.
-      final gradeId = id.length <= 5
-          ? ''
-          : (id.startsWith('aval_') || id.startsWith('nota_'))
-          ? id.substring(5)
-          : throw const ClassicFormatException(
-              'grade report evaluation header has an unknown id',
-            );
-      final grade = _numberAt(valueCells, index);
-      if (gradeId.isEmpty) {
-        unitGrade = grade;
-        continue;
-      }
-
-      final fallbackName = cellText(subHeader);
-      final evaluationName = _fieldValue(doc, 'denAval_$gradeId');
-      final abbreviation = _fieldValue(doc, 'abrevAval_$gradeId');
-      assessments.add(
-        Assessment(
-          abbreviation: abbreviation ?? '',
-          name: (evaluationName == null || evaluationName.isEmpty)
-              ? fallbackName
-              : evaluationName,
-          grade: grade,
-          weight: type == _UnitType.weightedAverage
-              ? _fieldNumber(doc, 'pesoAval_$gradeId')
-              : null,
-        ),
-      );
-    }
-
-    if (_isOfficialAverage(name)) {
-      officialAverage = unitGrade;
-    } else if (_isFinalResult(name)) {
-      finalResult = unitGrade;
-    } else {
+    if (span == 1) {
+      _validateScalarSubHeader(subHeaders, start);
+      final grade = _numberAt(valueCells, start);
       units.add(
         GradeUnit(
-          grade: unitGrade,
-          assessments: assessments,
+          grade: grade,
+          assessments: const [],
           isRecovery: _isRecovery(name),
         ),
       );
+      continue;
     }
+
+    final type = _unitType(doc, headerIndex);
+    final parsed = _parseGroupedUnit(
+      doc,
+      valueCells: valueCells,
+      subHeaders: subHeaders,
+      start: start,
+      span: span,
+      type: type,
+    );
+    units.add(
+      GradeUnit(
+        grade: parsed.grade,
+        assessments: parsed.assessments,
+        isRecovery: _isRecovery(name),
+      ),
+    );
   }
 
   return GradeComponent(
@@ -149,16 +114,152 @@ GradeComponent parseCourseGrades(
   );
 }
 
-enum _UnitType { onlyAverage, weightedAverage, arithmeticAverage, sumOfGrades }
+enum _UnitType { unknown, weightedAverage, arithmeticAverage, sumOfGrades }
 
 _UnitType _unitType(Document doc, int index) {
-  final value = _fieldValue(doc, 'tipoUnid$index');
+  final value = _fieldValue(doc, 'tipoUnid$index')?.trim();
   return switch (value) {
     'P' => _UnitType.weightedAverage,
     'A' => _UnitType.arithmeticAverage,
     'S' => _UnitType.sumOfGrades,
-    _ => _UnitType.onlyAverage,
+    _ => _UnitType.unknown,
   };
+}
+
+int _columnSpan(Element header) {
+  final raw = header.attributes['colspan']?.trim();
+  if (raw == null || raw.isEmpty) return 1;
+  final span = int.tryParse(raw);
+  if (span == null || span < 1) {
+    throw const ClassicFormatException('grade report has an invalid column span');
+  }
+  return span;
+}
+
+void _requireScalarColumn(int span) {
+  if (span != 1) {
+    throw const ClassicFormatException(
+      'grade report summary column spans multiple columns',
+    );
+  }
+}
+
+/// A single-column group is either a unit with no individual evaluations or
+/// one of the report's scalar columns. It must not be an evaluation column,
+/// because that would silently turn an evaluation into a unit grade.
+void _validateScalarSubHeader(List<Element> subHeaders, int index) {
+  if (index >= subHeaders.length) return;
+  final id = subHeaders[index].attributes['id']?.trim() ?? '';
+  if (id.startsWith('aval_') || id.startsWith('nota_')) {
+    throw const ClassicFormatException(
+      'grade report summary column is marked as an evaluation',
+    );
+  }
+}
+
+class _ParsedUnit {
+  const _ParsedUnit({required this.grade, required this.assessments});
+
+  final num? grade;
+  final List<Assessment> assessments;
+}
+
+/// Reads a multi-column unit by the role of each subheader, independently of
+/// whether SIGAA supplied a recognized `tipoUnid` value. The unit aggregate
+/// column is kept separate from the evaluation columns so the first
+/// evaluation's grade can never be mistaken for the unit grade.
+_ParsedUnit _parseGroupedUnit(
+  Document doc, {
+  required List<Element> valueCells,
+  required List<Element> subHeaders,
+  required int start,
+  required int span,
+  required _UnitType type,
+}) {
+  if (subHeaders.length < start + span) {
+    throw const ClassicFormatException(
+      'grade report unit has no matching evaluation headers',
+    );
+  }
+
+  final assessments = <Assessment>[];
+  num? unitGrade;
+  var unitGradeColumns = 0;
+
+  for (var index = start; index < start + span; index++) {
+    final subHeader = subHeaders[index];
+    final id = subHeader.attributes['id']?.trim();
+    if (id == null || id.isEmpty) {
+      throw const ClassicFormatException(
+        'grade report evaluation header has no grade id',
+      );
+    }
+
+    final gradeId = _assessmentId(id);
+    final grade = _numberAt(valueCells, index);
+    if (gradeId == null) {
+      unitGradeColumns++;
+      if (unitGradeColumns > 1) {
+        throw const ClassicFormatException(
+          'grade report unit has more than one aggregate column',
+        );
+      }
+      unitGrade = grade;
+      continue;
+    }
+
+    final fallbackName = cellText(subHeader);
+    final evaluationName = _fieldValue(doc, 'denAval_$gradeId');
+    final abbreviation = _fieldValue(doc, 'abrevAval_$gradeId');
+    final weight = switch (type) {
+      _UnitType.weightedAverage || _UnitType.unknown => _fieldNumber(
+        doc,
+        'pesoAval_$gradeId',
+      ),
+      _UnitType.arithmeticAverage || _UnitType.sumOfGrades => null,
+    };
+    assessments.add(
+      Assessment(
+        abbreviation: abbreviation ?? '',
+        name: (evaluationName == null || evaluationName.isEmpty) ? fallbackName : evaluationName,
+        grade: grade,
+        weight: weight,
+      ),
+    );
+  }
+
+  if (unitGradeColumns == 0) {
+    throw const ClassicFormatException(
+      'grade report unit has no aggregate column',
+    );
+  }
+  if (assessments.isEmpty) {
+    throw const ClassicFormatException(
+      'grade report unit has no evaluation columns',
+    );
+  }
+
+  return _ParsedUnit(grade: unitGrade, assessments: assessments);
+}
+
+/// Returns the evaluation id for `aval_<id>` / `nota_<id>` headers, or null
+/// for the unit aggregate header (`unid`).
+String? _assessmentId(String id) {
+  if (id.startsWith('aval_') || id.startsWith('nota_')) {
+    final gradeId = id.substring(5);
+    if (gradeId.isEmpty) {
+      throw const ClassicFormatException(
+        'grade report evaluation header has an empty grade id',
+      );
+    }
+    return gradeId;
+  }
+  // SIGAA's real grade report uses `unid` (four characters) for the unit
+  // aggregate. Keep short aggregate ids accepted for other deployments.
+  if (id.length <= 5) return null;
+  throw const ClassicFormatException(
+    'grade report evaluation header has an unknown id',
+  );
 }
 
 String? _fieldValue(Document doc, String id) {
@@ -176,7 +277,11 @@ num? _fieldNumber(Document doc, String id) =>
     _parseNumber(_fieldValue(doc, id));
 
 num? _numberAt(List<Element> cells, int index) {
-  if (index < 0 || index >= cells.length) return null;
+  if (index < 0 || index >= cells.length) {
+    throw const ClassicFormatException(
+      'grade report row has fewer cells than headers',
+    );
+  }
   return _parseNumber(cellText(cells[index]));
 }
 
@@ -218,7 +323,9 @@ bool _isFinalResult(String name) =>
 /// count and from every average.
 bool _isRecovery(String name) => _normalize(name).contains('recuperacao');
 
-(int, int) _periodFrom(String header) {
+/// Parses a SIGAA period label such as `2026.2` or `2026/2`.
+/// Returns `(0, 0)` when no academic period is present.
+(int, int) parsePeriodText(String header) {
   final match = RegExp(r'(\d{4})\s*[./]\s*(\d+)').firstMatch(header);
   if (match == null) return (0, 0);
   return (int.parse(match.group(1)!), int.parse(match.group(2)!));
