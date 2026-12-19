@@ -19,7 +19,9 @@ import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/tls_policy.dart';
 import 'package:spigaa/domain/next_class_widget_snapshot.dart';
 import 'package:spigaa/domain/today_widget_snapshot.dart';
+import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
 import 'package:spigaa/models.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 import 'package:workmanager/workmanager.dart';
 
 /// Android manifest `receiver` class (package-relative).
@@ -43,6 +45,11 @@ const String _sessionKey = sessionRecordKey;
 const String _nextClassWidgetOwnerKey = 'next_class_widget_owner';
 const String _taskName = 'refreshTodayWidget';
 const String _uniqueWorkName = 'spigaaHourlyWidgetRefresh';
+
+/// WorkManager periodic task for the persistent classic academic cache.
+/// Registered with the same dispatcher as the launcher-widget refresh.
+const String classicCacheBackgroundTaskName = 'syncClassicAcademicCache';
+const String classicCacheBackgroundUniqueWorkName = 'spigaaPeriodicClassicSync';
 
 /// Loads localizations for the device locale, falling back to the app default.
 Future<AppLocalizations> _l10n() {
@@ -424,6 +431,7 @@ Future<void> initializeTodayWidgetBackgroundRefresh() async {
   try {
     await Workmanager().initialize(todayWidgetCallbackDispatcher);
     await synchronizeTodayWidgetBackgroundRefresh();
+    await synchronizeClassicCacheBackgroundRefresh();
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
@@ -466,12 +474,68 @@ Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
   }
 }
 
+/// Schedules the ~6-hour classic-cache background refresh only while a
+/// session exists and the SIGAA link is active; cancels it otherwise. The
+/// task carries no credentials in `inputData` (inputs are read from secure
+/// storage inside the worker).
+///
+/// Best-effort: failures never escape to callers.
+Future<void> synchronizeClassicCacheBackgroundRefresh() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return;
+  try {
+    final linked = await SessionRecordStore.exclusive((prefs) async {
+      final sessionRaw = prefs.getString(_sessionKey);
+      return prefs.getBool(classicLinkedPreferenceKey) == true &&
+          sessionRaw != null &&
+          parseSessionRecord(sessionRaw) != null;
+    });
+    if (!linked) {
+      await Workmanager().cancelByUniqueName(
+        classicCacheBackgroundUniqueWorkName,
+      );
+      return;
+    }
+    await Workmanager().registerPeriodicTask(
+      classicCacheBackgroundUniqueWorkName,
+      classicCacheBackgroundTaskName,
+      frequency: const Duration(hours: 6),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+      constraints: Constraints(networkType: NetworkType.connected),
+      backoffPolicy: BackoffPolicy.exponential,
+      backoffPolicyDelay: const Duration(minutes: 15),
+    );
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/cache] background scheduling failed: '
+        '${error.runtimeType}',
+      );
+    }
+  }
+}
+
+/// Routes one WorkManager task name to its worker. [inputData] is ignored on
+/// purpose: no credentials or session data are ever passed through it.
+@visibleForTesting
+Future<bool> routeTodayWidgetBackgroundTask(
+  String task, {
+  Future<bool> Function()? todayWidgetRefresh,
+  Future<bool> Function()? classicCacheRefresh,
+}) {
+  if (task == _taskName) {
+    return (todayWidgetRefresh ?? runTodayWidgetBackgroundRefresh)();
+  }
+  if (task == classicCacheBackgroundTaskName) {
+    return (classicCacheRefresh ?? runClassicCacheBackgroundSync)();
+  }
+  return Future<bool>.value(true);
+}
+
 @pragma('vm:entry-point')
 void todayWidgetCallbackDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    if (task != _taskName) return true;
-    return runTodayWidgetBackgroundRefresh();
-  });
+  Workmanager().executeTask(
+    (task, inputData) => routeTodayWidgetBackgroundTask(task),
+  );
 }
 
 @visibleForTesting
