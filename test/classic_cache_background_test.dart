@@ -1,0 +1,380 @@
+// Background classic-cache sync: WorkManager scheduling/routing and the
+// worker lifecycle over fake classic transports and a temporary cache.
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spigaa/data/cache/academic_cache.dart';
+import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
+import 'package:spigaa/integration/launcher/today_widget_sync.dart';
+import 'package:spigaa/state/classic_credentials.dart';
+import 'package:workmanager/workmanager.dart';
+
+import 'classic_fixtures.dart';
+
+class _FakeCredentialsStore extends ClassicCredentialsStore {
+  _FakeCredentialsStore(this.credentials);
+
+  ClassicCredentials? credentials;
+
+  @override
+  Future<ClassicCredentials?> read() async => credentials;
+}
+
+class _SwitchingSource extends FakeClassicSource {
+  _SwitchingSource(this.onFirstGet);
+
+  final Future<void> Function() onFirstGet;
+  var _switched = false;
+
+  @override
+  Future<String> get(String path) async {
+    final html = await super.get(path);
+    if (!_switched) {
+      _switched = true;
+      await onFirstGet();
+    }
+    return html;
+  }
+}
+
+class _RecordingWorkmanager extends WorkmanagerPlatform {
+  final registered = <Map<String, Object?>>[];
+  final cancelled = <String>[];
+
+  @override
+  Future<void> registerPeriodicTask(
+    String uniqueName,
+    String taskName, {
+    Duration? frequency,
+    Duration? flexInterval,
+    Map<String, dynamic>? inputData,
+    Duration? initialDelay,
+    Constraints? constraints,
+    ExistingPeriodicWorkPolicy? existingWorkPolicy,
+    BackoffPolicy? backoffPolicy,
+    Duration? backoffPolicyDelay,
+    String? tag,
+    ForegroundServiceConfig? foregroundServiceConfig,
+  }) async {
+    registered.add({
+      'uniqueName': uniqueName,
+      'taskName': taskName,
+      'frequency': frequency,
+      'inputData': inputData,
+      'constraints': constraints,
+      'existingWorkPolicy': existingWorkPolicy,
+      'backoffPolicy': backoffPolicy,
+      'backoffPolicyDelay': backoffPolicyDelay,
+    });
+  }
+
+  @override
+  Future<void> cancelByUniqueName(String uniqueName) async {
+    cancelled.add(uniqueName);
+  }
+}
+
+String _gradeCourseBase() => fixture('course_base.html').replaceFirst(
+  '/sigaa/ensino/turma/consultar_turma.jsf',
+  '/sigaa/ava/index.jsf',
+);
+
+FakeClassicSource _coreSource() {
+  final fake = FakeClassicSource();
+  fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+  fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+  fake.onPost('/sigaa/portais/discente/turmas.jsf', _gradeCourseBase());
+  fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+  return fake;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const session = 'access_a|refresh_a|1900000000000';
+
+  test('routes each WorkManager task and ignores unknown tasks', () async {
+    var widgetCalls = 0;
+    var cacheCalls = 0;
+
+    expect(
+      await routeTodayWidgetBackgroundTask(
+        'refreshTodayWidget',
+        todayWidgetRefresh: () async {
+          widgetCalls++;
+          return true;
+        },
+        classicCacheRefresh: () async {
+          cacheCalls++;
+          return false;
+        },
+      ),
+      isTrue,
+    );
+    expect(widgetCalls, 1);
+    expect(cacheCalls, 0);
+
+    expect(
+      await routeTodayWidgetBackgroundTask(
+        classicCacheBackgroundTaskName,
+        todayWidgetRefresh: () async {
+          widgetCalls++;
+          return true;
+        },
+        classicCacheRefresh: () async {
+          cacheCalls++;
+          return false;
+        },
+      ),
+      isFalse,
+    );
+    expect(widgetCalls, 1);
+    expect(cacheCalls, 1);
+
+    expect(await routeTodayWidgetBackgroundTask('somethingElse'), isTrue);
+    expect(classicCacheBackgroundTaskName, 'syncClassicAcademicCache');
+    expect(classicCacheBackgroundUniqueWorkName, 'spigaaPeriodicClassicSync');
+  });
+
+  test('schedules a 6h network-constrained task only while linked', () async {
+    Workmanager();
+    final previous = WorkmanagerPlatform.instance;
+    final scheduler = _RecordingWorkmanager();
+    WorkmanagerPlatform.instance = scheduler;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      WorkmanagerPlatform.instance = previous;
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+    });
+    await synchronizeClassicCacheBackgroundRefresh();
+
+    expect(scheduler.cancelled, isEmpty);
+    expect(scheduler.registered, hasLength(1));
+    final task = scheduler.registered.single;
+    expect(task['uniqueName'], classicCacheBackgroundUniqueWorkName);
+    expect(task['taskName'], classicCacheBackgroundTaskName);
+    expect(task['frequency'], const Duration(hours: 6));
+    expect(task['inputData'], isNull);
+    expect(task['existingWorkPolicy'], ExistingPeriodicWorkPolicy.update);
+    expect(task['backoffPolicy'], BackoffPolicy.exponential);
+    expect((task['constraints'] as Constraints?)?.networkType, NetworkType.connected);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(classicLinkedPreferenceKey, false);
+    await synchronizeClassicCacheBackgroundRefresh();
+    expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
+  });
+
+  test('skips without touching transport when unlinked or logged out', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-skip-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    var sourceCalls = 0;
+
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: false,
+    });
+    expect(
+      await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: _FakeCredentialsStore(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        sourceFactory: (_, _) {
+          sourceCalls++;
+          return FakeClassicSource();
+        },
+      ),
+      isTrue,
+    );
+    expect(sourceCalls, 0);
+
+    SharedPreferences.setMockInitialValues({classicLinkedPreferenceKey: true});
+    expect(
+      await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: _FakeCredentialsStore(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        sourceFactory: (_, _) {
+          sourceCalls++;
+          return FakeClassicSource();
+        },
+      ),
+      isTrue,
+    );
+    expect(sourceCalls, 0);
+    expect(await cache.read(classicCacheAccountScope('alice')).then((s) => s.entries), isEmpty);
+  });
+
+  test('runs one classic scrape into the account cache', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-run-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+    });
+
+    String? seenUser;
+    String? seenPassword;
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'secret'),
+      ),
+      sourceFactory: (credentials, _) {
+        seenUser = credentials.username;
+        seenPassword = credentials.password;
+        return _coreSource();
+      },
+    );
+
+    expect(ok, isTrue);
+    expect(seenUser, 'alice');
+    expect(seenPassword, 'secret');
+    final snapshot = await cache.read(classicCacheAccountScope('alice'));
+    expect(snapshot.entry('courseSections')?.hasData, isTrue);
+    expect(snapshot.entry('grades')?.hasData, isTrue);
+    expect(decodeGradeEntries(snapshot.dataFor('grades')), isNotEmpty);
+    final raw = await cache.snapshotFile(classicCacheAccountScope('alice')).readAsString();
+    expect(raw, isNot(contains('secret')));
+    expect(raw, isNot(contains('alice')));
+  });
+
+  test('headless transport reports failure instead of faking success off-device', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-headless-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+    });
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'secret'),
+      ),
+    );
+
+    expect(ok, isFalse);
+    final entries = (await cache.read(
+      classicCacheAccountScope('alice'),
+    )).entries.values.where((entry) => entry.resourceKey != classicCacheSummaryKey);
+    expect(entries.where((entry) => entry.hasData), isEmpty);
+  });
+
+  test('bounds transient retries per periodic cycle', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-retry-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+    });
+    final store = _FakeCredentialsStore(
+      const ClassicCredentials(username: 'alice', password: 'secret'),
+    );
+
+    for (var attempt = 1; attempt <= maxClassicCacheBackgroundAttempts; attempt++) {
+      final ok = await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: store,
+      );
+      expect(ok, attempt == maxClassicCacheBackgroundAttempts);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt(classicCacheBackgroundAttemptsKey), isNull);
+  });
+
+  test('drops writes after the session changes mid-sync', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-switch-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    final scope = classicCacheAccountScope('alice');
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+    });
+
+    final source = _SwitchingSource(() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        sessionRecordKey,
+        'access_b|refresh_b|1900000000000',
+      );
+    })
+      ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+      ..onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'pw'),
+      ),
+      sourceFactory: (_, _) => source,
+    );
+
+    expect(ok, isTrue);
+    final snapshot = await cache.read(scope);
+    expect(snapshot.entries, isEmpty);
+    // The changed session aborts before further classic reads.
+    expect(source.log.where((entry) => entry.contains('turmas')).length, 0);
+  });
+
+  test('cache mutation async precondition rejects writes after logout', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-pre-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    final scope = classicCacheAccountScope('alice');
+    await cache.mutate(
+      scope,
+      (current) => ClassicCacheUpdate(
+        entries: {
+          ...current.entries,
+          'courseSections': ClassicCacheEntry(
+            resourceKey: 'courseSections',
+            courseSectionId: null,
+            source: classicCacheSource,
+            lastAttemptAt: DateTime.utc(2026),
+            lastSuccessAt: DateTime.utc(2026),
+            lastOutcome: ClassicCacheOutcome.empty,
+            completeness: ClassicCacheCompleteness.complete,
+            refreshRunning: false,
+            data: const <String, dynamic>{'sections': <Object?>[]},
+          ),
+        },
+      ),
+    );
+
+    var allowed = true;
+    final result = await cache.mutate(
+      scope,
+      (current) => ClassicCacheUpdate(entries: current.entries),
+      precondition: (latest) async {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return allowed;
+      },
+    );
+    expect(result.changed, isTrue);
+    allowed = false;
+    final rejected = await cache.mutate(
+      scope,
+      (current) => ClassicCacheUpdate(entries: current.entries),
+      precondition: (latest) async => allowed,
+    );
+    expect(rejected.changed, isFalse);
+  });
+}
