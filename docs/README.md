@@ -10,6 +10,13 @@
 - [Localization](localization.md) — ARB files and `gen-l10n` workflow.
 - [Testing](testing.md) — offline test strategy and commands.
 - [Current limitations](current-limitations.md) — known platform and release constraints.
+- [API-first grades audit](api-first-grades-audit.md) — production grades
+  flow, strict REST-to-SIGAA identity gate, candidate-based scraper
+  scheduling, and provenance behavior.
+- [API-first grades Slice 0 feasibility](api-first-grades-slice0-feasibility.md) — identity-mapping
+  gate verdict for REST grades versus SIGAA sections.
+- [REST grade ↔ SIGAA section identity investigation](research/api-grade-section-identity-investigation.md) —
+  evidence-based verdict on mapping `idMatriculaComponente` to `courseSectionId`.
 
 ## Publication
 
