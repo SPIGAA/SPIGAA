@@ -164,30 +164,88 @@ class ClassicCacheEntry {
     final resourceKey = raw['resourceKey'];
     if (resourceKey is! String || resourceKey.isEmpty) return null;
     final source = raw['source'];
-    if (source != classicCacheSource) return null;
+    if (source is! String || source != classicCacheSource) return null;
+
+    final completenessName = raw['completeness'];
+    if (completenessName is! String) return null;
     final completeness = ClassicCacheCompleteness.values
-        .where((value) => value.name == raw['completeness'])
+        .where((value) => value.name == completenessName)
         .firstOrNull;
     if (completeness == null) return null;
+
+    final courseSectionId = raw['courseSectionId'];
+    if (courseSectionId != null && courseSectionId is! String) return null;
+
     final outcomeName = raw['lastOutcome'];
+    if (outcomeName != null && outcomeName is! String) return null;
     final outcome = outcomeName == null
         ? null
         : ClassicCacheOutcome.values.where((v) => v.name == outcomeName).firstOrNull;
+    if (outcomeName != null && outcome == null) return null;
+
+    DateTime? parseNullableDate(Object? value, String field) {
+      if (value == null) return null;
+      if (value is! String) return null;
+      return DateTime.tryParse(value);
+    }
+
+    final lastAttemptAt = parseNullableDate(raw['lastAttemptAt'], 'lastAttemptAt');
+    final lastSuccessAt = parseNullableDate(raw['lastSuccessAt'], 'lastSuccessAt');
+    final refreshStartedAt = parseNullableDate(raw['refreshStartedAt'], 'refreshStartedAt');
+    if ((raw['lastAttemptAt'] != null && lastAttemptAt == null) ||
+        (raw['lastSuccessAt'] != null && lastSuccessAt == null) ||
+        (raw['refreshStartedAt'] != null && refreshStartedAt == null)) {
+      return null;
+    }
+
+    final refreshRunning = raw['refreshRunning'];
+    if (refreshRunning is! bool) return null;
+
+    final lastErrorKind = raw['lastErrorKind'];
+    if (lastErrorKind != null && lastErrorKind is! String) return null;
+
     final data = raw['data'];
+    if (data != null && data is! Map) return null;
+
     return ClassicCacheEntry(
       resourceKey: resourceKey,
-      courseSectionId: raw['courseSectionId'] as String?,
-      source: source as String,
-      lastAttemptAt: DateTime.tryParse(raw['lastAttemptAt'] as String? ?? ''),
-      lastSuccessAt: DateTime.tryParse(raw['lastSuccessAt'] as String? ?? ''),
+      courseSectionId: courseSectionId as String?,
+      source: source,
+      lastAttemptAt: lastAttemptAt,
+      lastSuccessAt: lastSuccessAt,
       lastOutcome: outcome,
       completeness: completeness,
-      refreshRunning: raw['refreshRunning'] == true,
-      refreshStartedAt: DateTime.tryParse(raw['refreshStartedAt'] as String? ?? ''),
-      lastErrorKind: raw['lastErrorKind'] as String?,
+      refreshRunning: refreshRunning,
+      refreshStartedAt: refreshStartedAt,
+      lastErrorKind: lastErrorKind as String?,
       data: data is Map ? Map<String, dynamic>.from(data) : null,
     );
   }
+}
+
+/// Decodes the [data] map of a [ClassicCacheEntry] into a [Map<String, CachedGradeEntry>>.
+/// Returns an empty map when [data] is null, so callers can safely iterate
+/// without null checks.
+Map<String, CachedGradeEntry> decodeGradeEntries(Map<String, dynamic>? data) {
+  if (data == null) return {};
+  final result = <String, CachedGradeEntry>{};
+  data.forEach((courseSectionId, rawEntry) {
+    final entry = CachedGradeEntry.fromJson(rawEntry);
+    if (entry != null) {
+      result[courseSectionId] = entry;
+    }
+  });
+  return result;
+}
+
+/// Encodes a [Map<String, CachedGradeEntry>> into the [Map<String, dynamic>> format
+/// stored in a [ClassicCacheEntry.data] field. Each entry is serialized via [CachedGradeEntry.toJson].
+Map<String, dynamic> encodeGradeEntries(Map<String, CachedGradeEntry> subjects) {
+  final result = <String, dynamic>{};
+  for (final entry in subjects.values) {
+    result[entry.courseSectionId] = entry.toJson();
+  }
+  return result;
 }
 
 const Object _keep = Object();
