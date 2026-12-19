@@ -290,6 +290,77 @@ class AppLocalizationsEn extends AppLocalizations {
   String get licensesButton => 'Open Source Licenses';
 
   @override
+  String get serviceHealthTitle => 'Service status';
+
+  @override
+  String get serviceHealthOverall => 'Overall';
+
+  @override
+  String get serviceHealthRestApi => 'Meu IFSC API';
+
+  @override
+  String get serviceHealthSigaa => 'SIGAA';
+
+  @override
+  String get serviceHealthBackend => 'Backend';
+
+  @override
+  String get serviceHealthLevelUnknown => 'Not checked';
+
+  @override
+  String get serviceHealthLevelHealthy => 'Operational';
+
+  @override
+  String get serviceHealthLevelDegraded => 'Degraded';
+
+  @override
+  String get serviceHealthLevelUnavailable => 'Unavailable';
+
+  @override
+  String serviceHealthLastChecked(String time) {
+    return 'Last checked: $time';
+  }
+
+  @override
+  String get serviceHealthCheckBackend => 'Check backend';
+
+  @override
+  String get serviceHealthOutcomeSuccess => 'Response received';
+
+  @override
+  String get serviceHealthOutcomeExpectedEmpty => 'No results (normal)';
+
+  @override
+  String get serviceHealthOutcomeAuthentication => 'Session expired (401)';
+
+  @override
+  String get serviceHealthOutcomeAuthorization => 'Access denied (403)';
+
+  @override
+  String get serviceHealthOutcomeTimeout => 'Timed out';
+
+  @override
+  String get serviceHealthOutcomeConnection => 'Connection failed';
+
+  @override
+  String get serviceHealthOutcomeServerError => 'Server error (5xx)';
+
+  @override
+  String get serviceHealthOutcomeParseError => 'Invalid response';
+
+  @override
+  String get serviceHealthOutcomeValidation => 'App validation';
+
+  @override
+  String get serviceHealthOutcomeClientError => 'Request rejected';
+
+  @override
+  String get serviceHealthOutcomeServiceDown => 'Service down';
+
+  @override
+  String get serviceHealthOutcomeUnknown => 'Unknown failure';
+
+  @override
   String get appearanceTitle => 'Appearance';
 
   @override

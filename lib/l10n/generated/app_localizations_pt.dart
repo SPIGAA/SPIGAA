@@ -290,6 +290,77 @@ class AppLocalizationsPt extends AppLocalizations {
   String get licensesButton => 'Licenças de código aberto';
 
   @override
+  String get serviceHealthTitle => 'Status dos serviços';
+
+  @override
+  String get serviceHealthOverall => 'Visão geral';
+
+  @override
+  String get serviceHealthRestApi => 'API Meu IFSC';
+
+  @override
+  String get serviceHealthSigaa => 'SIGAA';
+
+  @override
+  String get serviceHealthBackend => 'Servidor';
+
+  @override
+  String get serviceHealthLevelUnknown => 'Não verificado';
+
+  @override
+  String get serviceHealthLevelHealthy => 'Operacional';
+
+  @override
+  String get serviceHealthLevelDegraded => 'Com instabilidade';
+
+  @override
+  String get serviceHealthLevelUnavailable => 'Indisponível';
+
+  @override
+  String serviceHealthLastChecked(String time) {
+    return 'Última verificação: $time';
+  }
+
+  @override
+  String get serviceHealthCheckBackend => 'Verificar servidor';
+
+  @override
+  String get serviceHealthOutcomeSuccess => 'Resposta recebida';
+
+  @override
+  String get serviceHealthOutcomeExpectedEmpty => 'Sem resultados (normal)';
+
+  @override
+  String get serviceHealthOutcomeAuthentication => 'Sessão expirada (401)';
+
+  @override
+  String get serviceHealthOutcomeAuthorization => 'Acesso negado (403)';
+
+  @override
+  String get serviceHealthOutcomeTimeout => 'Tempo esgotado';
+
+  @override
+  String get serviceHealthOutcomeConnection => 'Falha de conexão';
+
+  @override
+  String get serviceHealthOutcomeServerError => 'Erro do servidor (5xx)';
+
+  @override
+  String get serviceHealthOutcomeParseError => 'Resposta inválida';
+
+  @override
+  String get serviceHealthOutcomeValidation => 'Validação do app';
+
+  @override
+  String get serviceHealthOutcomeClientError => 'Pedido recusado';
+
+  @override
+  String get serviceHealthOutcomeServiceDown => 'Serviço fora do ar';
+
+  @override
+  String get serviceHealthOutcomeUnknown => 'Falha desconhecida';
+
+  @override
   String get appearanceTitle => 'Aparência';
 
   @override

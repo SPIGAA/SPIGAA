@@ -53,7 +53,7 @@ class ClassDetailScreen extends StatefulWidget {
 
 class _ClassDetailScreenState extends State<ClassDetailScreen>
     with TickerProviderStateMixin {
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
+  late final ClassicApi _api = widget.state.createClassicApi();
   late final TabController _tab = TabController(
     length: ClassDetailScreen.tabCount,
     vsync: this,

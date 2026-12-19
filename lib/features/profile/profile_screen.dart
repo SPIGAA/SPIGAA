@@ -5,6 +5,7 @@ import 'package:spigaa/features/profile/appearance_card.dart';
 import 'package:spigaa/features/profile/classic_card.dart';
 import 'package:spigaa/features/profile/language_card.dart';
 import 'package:spigaa/features/profile/logout_button.dart';
+import 'package:spigaa/features/profile/service_health_card.dart';
 import 'package:spigaa/features/profile/update_card.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/widgets/responsive_content.dart';
@@ -75,6 +76,8 @@ class ProfileScreen extends StatelessWidget {
             LanguageCard(state: state),
             const SizedBox(height: 24),
             ClassicCard(state: state),
+            const SizedBox(height: 24),
+            ServiceHealthCard(state: state),
             const SizedBox(height: 24),
             UpdateCard(state: state),
             const SizedBox(height: 24),

@@ -24,6 +24,8 @@ void main() {
     expect(find.text('Idioma'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
     expect(find.text('Sair'), findsWidgets);
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
@@ -41,6 +43,8 @@ void main() {
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('System'), findsNWidgets(2));
     expect(find.text('Language'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
     expect(find.text('Sign out'), findsWidgets);

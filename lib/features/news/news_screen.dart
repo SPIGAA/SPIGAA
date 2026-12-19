@@ -24,7 +24,7 @@ class NewsScreen extends StatefulWidget {
 }
 
 class _NewsScreenState extends State<NewsScreen> {
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
+  late final ClassicApi _api = widget.state.createClassicApi();
 
   List<PortalNews>? _items;
   Object? _error;

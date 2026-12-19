@@ -186,6 +186,36 @@
   "gradesOutOfTen": "/10",
   "profileTitle": "Perfil",
   "licensesButton": "Licenças de código aberto",
+  "serviceHealthTitle": "Status dos serviços",
+  "serviceHealthOverall": "Visão geral",
+  "serviceHealthRestApi": "API Meu IFSC",
+  "serviceHealthSigaa": "SIGAA",
+  "serviceHealthBackend": "Servidor",
+  "serviceHealthLevelUnknown": "Não verificado",
+  "serviceHealthLevelHealthy": "Operacional",
+  "serviceHealthLevelDegraded": "Com instabilidade",
+  "serviceHealthLevelUnavailable": "Indisponível",
+  "serviceHealthLastChecked": "Última verificação: {time}",
+  "@serviceHealthLastChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceHealthCheckBackend": "Verificar servidor",
+  "serviceHealthOutcomeSuccess": "Resposta recebida",
+  "serviceHealthOutcomeExpectedEmpty": "Sem resultados (normal)",
+  "serviceHealthOutcomeAuthentication": "Sessão expirada (401)",
+  "serviceHealthOutcomeAuthorization": "Acesso negado (403)",
+  "serviceHealthOutcomeTimeout": "Tempo esgotado",
+  "serviceHealthOutcomeConnection": "Falha de conexão",
+  "serviceHealthOutcomeServerError": "Erro do servidor (5xx)",
+  "serviceHealthOutcomeParseError": "Resposta inválida",
+  "serviceHealthOutcomeValidation": "Validação do app",
+  "serviceHealthOutcomeClientError": "Pedido recusado",
+  "serviceHealthOutcomeServiceDown": "Serviço fora do ar",
+  "serviceHealthOutcomeUnknown": "Falha desconhecida",
   "appearanceTitle": "Aparência",
   "languageTitle": "Idioma",
   "languageSystem": "Sistema",

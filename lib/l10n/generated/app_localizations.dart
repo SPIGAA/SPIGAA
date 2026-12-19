@@ -577,6 +577,144 @@ abstract class AppLocalizations {
   /// **'Licenças de código aberto'**
   String get licensesButton;
 
+  /// No description provided for @serviceHealthTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Status dos serviços'**
+  String get serviceHealthTitle;
+
+  /// No description provided for @serviceHealthOverall.
+  ///
+  /// In pt, this message translates to:
+  /// **'Visão geral'**
+  String get serviceHealthOverall;
+
+  /// No description provided for @serviceHealthRestApi.
+  ///
+  /// In pt, this message translates to:
+  /// **'API Meu IFSC'**
+  String get serviceHealthRestApi;
+
+  /// No description provided for @serviceHealthSigaa.
+  ///
+  /// In pt, this message translates to:
+  /// **'SIGAA'**
+  String get serviceHealthSigaa;
+
+  /// No description provided for @serviceHealthBackend.
+  ///
+  /// In pt, this message translates to:
+  /// **'Servidor'**
+  String get serviceHealthBackend;
+
+  /// No description provided for @serviceHealthLevelUnknown.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não verificado'**
+  String get serviceHealthLevelUnknown;
+
+  /// No description provided for @serviceHealthLevelHealthy.
+  ///
+  /// In pt, this message translates to:
+  /// **'Operacional'**
+  String get serviceHealthLevelHealthy;
+
+  /// No description provided for @serviceHealthLevelDegraded.
+  ///
+  /// In pt, this message translates to:
+  /// **'Com instabilidade'**
+  String get serviceHealthLevelDegraded;
+
+  /// No description provided for @serviceHealthLevelUnavailable.
+  ///
+  /// In pt, this message translates to:
+  /// **'Indisponível'**
+  String get serviceHealthLevelUnavailable;
+
+  /// No description provided for @serviceHealthLastChecked.
+  ///
+  /// In pt, this message translates to:
+  /// **'Última verificação: {time}'**
+  String serviceHealthLastChecked(String time);
+
+  /// No description provided for @serviceHealthCheckBackend.
+  ///
+  /// In pt, this message translates to:
+  /// **'Verificar servidor'**
+  String get serviceHealthCheckBackend;
+
+  /// No description provided for @serviceHealthOutcomeSuccess.
+  ///
+  /// In pt, this message translates to:
+  /// **'Resposta recebida'**
+  String get serviceHealthOutcomeSuccess;
+
+  /// No description provided for @serviceHealthOutcomeExpectedEmpty.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sem resultados (normal)'**
+  String get serviceHealthOutcomeExpectedEmpty;
+
+  /// No description provided for @serviceHealthOutcomeAuthentication.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sessão expirada (401)'**
+  String get serviceHealthOutcomeAuthentication;
+
+  /// No description provided for @serviceHealthOutcomeAuthorization.
+  ///
+  /// In pt, this message translates to:
+  /// **'Acesso negado (403)'**
+  String get serviceHealthOutcomeAuthorization;
+
+  /// No description provided for @serviceHealthOutcomeTimeout.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tempo esgotado'**
+  String get serviceHealthOutcomeTimeout;
+
+  /// No description provided for @serviceHealthOutcomeConnection.
+  ///
+  /// In pt, this message translates to:
+  /// **'Falha de conexão'**
+  String get serviceHealthOutcomeConnection;
+
+  /// No description provided for @serviceHealthOutcomeServerError.
+  ///
+  /// In pt, this message translates to:
+  /// **'Erro do servidor (5xx)'**
+  String get serviceHealthOutcomeServerError;
+
+  /// No description provided for @serviceHealthOutcomeParseError.
+  ///
+  /// In pt, this message translates to:
+  /// **'Resposta inválida'**
+  String get serviceHealthOutcomeParseError;
+
+  /// No description provided for @serviceHealthOutcomeValidation.
+  ///
+  /// In pt, this message translates to:
+  /// **'Validação do app'**
+  String get serviceHealthOutcomeValidation;
+
+  /// No description provided for @serviceHealthOutcomeClientError.
+  ///
+  /// In pt, this message translates to:
+  /// **'Pedido recusado'**
+  String get serviceHealthOutcomeClientError;
+
+  /// No description provided for @serviceHealthOutcomeServiceDown.
+  ///
+  /// In pt, this message translates to:
+  /// **'Serviço fora do ar'**
+  String get serviceHealthOutcomeServiceDown;
+
+  /// No description provided for @serviceHealthOutcomeUnknown.
+  ///
+  /// In pt, this message translates to:
+  /// **'Falha desconhecida'**
+  String get serviceHealthOutcomeUnknown;
+
   /// No description provided for @appearanceTitle.
   ///
   /// In pt, this message translates to:

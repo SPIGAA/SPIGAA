@@ -28,7 +28,7 @@ class _PortalNewsCardState extends State<PortalNewsCard> {
 
   /// Detail reads for tapped news items still go through the API; the list
   /// itself is owned by the app-wide controller.
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
+  late final ClassicApi _api = widget.state.createClassicApi();
 
   late bool _lastLinked = widget.state.classicLinked;
 

@@ -186,6 +186,36 @@
   "gradesOutOfTen": "/10",
   "profileTitle": "Profile",
   "licensesButton": "Open Source Licenses",
+  "serviceHealthTitle": "Service status",
+  "serviceHealthOverall": "Overall",
+  "serviceHealthRestApi": "Meu IFSC API",
+  "serviceHealthSigaa": "SIGAA",
+  "serviceHealthBackend": "Backend",
+  "serviceHealthLevelUnknown": "Not checked",
+  "serviceHealthLevelHealthy": "Operational",
+  "serviceHealthLevelDegraded": "Degraded",
+  "serviceHealthLevelUnavailable": "Unavailable",
+  "serviceHealthLastChecked": "Last checked: {time}",
+  "@serviceHealthLastChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceHealthCheckBackend": "Check backend",
+  "serviceHealthOutcomeSuccess": "Response received",
+  "serviceHealthOutcomeExpectedEmpty": "No results (normal)",
+  "serviceHealthOutcomeAuthentication": "Session expired (401)",
+  "serviceHealthOutcomeAuthorization": "Access denied (403)",
+  "serviceHealthOutcomeTimeout": "Timed out",
+  "serviceHealthOutcomeConnection": "Connection failed",
+  "serviceHealthOutcomeServerError": "Server error (5xx)",
+  "serviceHealthOutcomeParseError": "Invalid response",
+  "serviceHealthOutcomeValidation": "App validation",
+  "serviceHealthOutcomeClientError": "Request rejected",
+  "serviceHealthOutcomeServiceDown": "Service down",
+  "serviceHealthOutcomeUnknown": "Unknown failure",
   "appearanceTitle": "Appearance",
   "languageTitle": "Language",
   "languageSystem": "System",

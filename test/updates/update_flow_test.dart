@@ -41,6 +41,8 @@ void main() {
 
     // The update card is reachable through the normal profile screen.
     await tester.scrollUntilVisible(find.text('Ver atualização'), 300);
+    await tester.ensureVisible(find.text('Ver atualização'));
+    await tester.pumpAndSettle();
     expect(find.text('Atualizações'), findsOneWidget);
     expect(find.textContaining('1.0.1'), findsWidgets);
 

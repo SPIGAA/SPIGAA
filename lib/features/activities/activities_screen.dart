@@ -26,7 +26,7 @@ class ActivitiesScreen extends StatefulWidget {
 }
 
 class _ActivitiesScreenState extends State<ActivitiesScreen> {
-  late final ClassicApi _api = ClassicApi(widget.state.classicSource);
+  late final ClassicApi _api = widget.state.createClassicApi();
 
   List<Activity>? _items;
   Object? _error;

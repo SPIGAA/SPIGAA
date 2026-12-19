@@ -7,6 +7,7 @@ library;
 export 'api_client.dart';
 export 'auth_failures.dart';
 export 'auth_service.dart';
+export 'health/service_health.dart';
 export 'logging.dart';
 export 'session.dart';
 export 'transport.dart';

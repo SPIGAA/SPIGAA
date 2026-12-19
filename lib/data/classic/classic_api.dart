@@ -30,6 +30,7 @@ import 'package:spigaa/data/classic/quizzes_parser.dart';
 import 'package:spigaa/data/classic/task_delivery_parser.dart';
 import 'package:spigaa/data/classic/task_submission_parser.dart';
 import 'package:spigaa/data/classic/tasks_parser.dart';
+import 'package:spigaa/data/health/service_health.dart';
 import 'package:spigaa/data/logging.dart';
 
 typedef _GradeTarget = ({
@@ -54,11 +55,86 @@ typedef GradeSectionPrioritizer =
 
 /// Fetches SIGAA pages through [source] and parses them into models.
 class ClassicApi {
-  ClassicApi(this.source, {Uri? origin})
-    : origin = origin ?? Uri.parse('https://sigaa.ifsc.edu.br');
+  ClassicApi(
+    this.source, {
+    Uri? origin,
+    this.healthObserver,
+    this.healthObserverProvider,
+  }) : origin = origin ?? Uri.parse('https://sigaa.ifsc.edu.br');
 
   final ClassicHtmlSource source;
   final Uri origin;
+
+  /// Reports outcomes of real SIGAA fetch/parse operations to health tracking.
+  final ServiceHealthObserver? healthObserver;
+
+  /// Resolves a session-scoped observer when each operation starts.
+  final ServiceHealthObserver? Function()? healthObserverProvider;
+
+  ServiceHealthObserver? _captureObserver() => healthObserverProvider?.call() ?? healthObserver;
+
+  void _report(
+    ServiceHealthOutcome outcome, {
+    ServiceHealthObserver? observer,
+  }) {
+    (observer ?? _captureObserver())?.call(
+      ServiceHealthObservation(MonitoredService.sigaaWeb, outcome),
+    );
+  }
+
+  Future<T> _observe<T>(
+    Future<T> Function() operation, {
+    bool Function(T result)? isEmpty,
+  }) async {
+    final observer = _captureObserver();
+    try {
+      final result = await operation();
+      _report(
+        (isEmpty?.call(result) ?? false)
+            ? ServiceHealthOutcome.expectedEmpty
+            : ServiceHealthOutcome.success,
+        observer: observer,
+      );
+      return result;
+    } catch (error) {
+      _report(_outcomeForError(error), observer: observer);
+      rethrow;
+    }
+  }
+
+  static ServiceHealthOutcome _outcomeForError(Object error) {
+    if (error is ClassicNeedsRelinkException) {
+      return ServiceHealthOutcome.authentication;
+    }
+    if (error is ClassicTimeoutException) {
+      return ServiceHealthOutcome.timeout;
+    }
+    if (error is ClassicWrongCourseException) {
+      return ServiceHealthOutcome.validation;
+    }
+    if (error is ClassicSubmenuAbsentException) {
+      return ServiceHealthOutcome.expectedEmpty;
+    }
+    if (error is ClassicFormatException) {
+      final message = error.message.toLowerCase();
+      if (message.contains('viewstate') ||
+          message.contains('view state') ||
+          message.contains('javax.faces')) {
+        return ServiceHealthOutcome.validation;
+      }
+      return ServiceHealthOutcome.parseError;
+    }
+    if (error is ClassicException) {
+      final message = error.message.toLowerCase();
+      if (message.contains('captcha') ||
+          message.contains('challenge') ||
+          message.contains('turnstile')) {
+        return ServiceHealthOutcome.validation;
+      }
+      return ServiceHealthOutcome.connection;
+    }
+    return ServiceHealthOutcome.unknown;
+  }
 
   /// The portal page: feeds both the class list and the news box.
   static const String portalPath = '/sigaa/portais/discente/discente.jsf';
@@ -68,10 +144,13 @@ class ClassicApi {
   static const String coursesPath = '/sigaa/portais/discente/turmas.jsf';
 
   /// Enrolled classes, from the portal's "Componente Curricular" table.
-  Future<List<CourseSection>> courseSections() async {
-    final html = await _get(portalPath);
-    return parseCourseSections(parseDocument(html));
-  }
+  Future<List<CourseSection>> courseSections() => _observe(
+    () async {
+      final html = await _get(portalPath);
+      return parseCourseSections(parseDocument(html));
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
 
   /// Grades only from the classes shown on the main student portal (the
   /// current semester). `turmas.jsf` supplies reliable open forms for those
@@ -103,111 +182,71 @@ class ClassicApi {
     ClassicGradeRetryPolicy? retryPolicy,
     bool Function()? isStale,
   }) async {
-    final currentSections = await courseSections();
-    final listedTargets = await _gradeTargetsFromListing();
-    final targetsById = {
-      for (final target in listedTargets) target.courseSectionId: target,
-    };
-    final missingIds = currentSections
-        .where((section) => !targetsById.containsKey(section.courseSectionId))
-        .map((section) => section.courseSectionId)
-        .toList();
-    if (missingIds.isNotEmpty) {
-      throw const ClassicFormatException(
-        'one or more current classes are missing from the SIGAA class list',
-      );
-    }
-    var targets = currentSections
-        .map((section) => targetsById[section.courseSectionId]!)
-        .toList();
-    if (prioritizeSections != null) {
-      final scrapeSections = <GradeScrapeSection>[
-        for (final target in targets) _scrapeSectionFor(target),
-      ];
-      final prioritized = await prioritizeSections(
-        currentSections,
-        scrapeSections,
-      );
-      final rank = <String, int>{
-        for (var i = 0; i < prioritized.length; i++) prioritized[i]: i,
+    final observer = _captureObserver();
+    try {
+      final currentSections = await courseSections();
+      final listedTargets = await _gradeTargetsFromListing();
+      final targetsById = {
+        for (final target in listedTargets) target.courseSectionId: target,
       };
-      if (rank.isNotEmpty) {
-        final priorityTargets = <_GradeTarget>[];
-        final rest = <_GradeTarget>[];
-        for (final target in targets) {
-          if (rank.containsKey(target.courseSectionId)) {
-            priorityTargets.add(target);
-          } else {
-            rest.add(target);
+      final missingIds = currentSections
+          .where((section) => !targetsById.containsKey(section.courseSectionId))
+          .map((section) => section.courseSectionId)
+          .toList();
+      if (missingIds.isNotEmpty) {
+        throw const ClassicFormatException(
+          'one or more current classes are missing from the SIGAA class list',
+        );
+      }
+      var targets = currentSections
+          .map((section) => targetsById[section.courseSectionId]!)
+          .toList();
+      if (prioritizeSections != null) {
+        final scrapeSections = <GradeScrapeSection>[
+          for (final target in targets)
+            _scrapeSectionFor(target),
+        ];
+        final prioritized = await prioritizeSections(
+          currentSections,
+          scrapeSections,
+        );
+        final rank = <String, int>{
+          for (var i = 0; i < prioritized.length; i++) prioritized[i]: i,
+        };
+        if (rank.isNotEmpty) {
+          final priorityTargets = <_GradeTarget>[];
+          final rest = <_GradeTarget>[];
+          for (final target in targets) {
+            if (rank.containsKey(target.courseSectionId)) {
+              priorityTargets.add(target);
+            } else {
+              rest.add(target);
+            }
           }
+          priorityTargets.sort(
+            (a, b) => rank[a.courseSectionId]!.compareTo(
+              rank[b.courseSectionId]!,
+            ),
+          );
+          targets = [...priorityTargets, ...rest];
         }
-        priorityTargets.sort(
-          (a, b) => rank[a.courseSectionId]!.compareTo(
-            rank[b.courseSectionId]!,
-          ),
-        );
-        targets = [...priorityTargets, ...rest];
       }
-    }
-    final grades = <GradeComponent>[];
-    final policy = retryPolicy ?? const ClassicGradeRetryPolicy();
-    appLog('SIGAA grades: found ${targets.length} current-semester classes');
-    onProgress?.call(GradesLoadProgress(completed: 0, total: targets.length));
+      final grades = <GradeComponent>[];
+      final policy = retryPolicy ?? const ClassicGradeRetryPolicy();
+      appLog('SIGAA grades: found ${targets.length} current-semester classes');
+      onProgress?.call(GradesLoadProgress(completed: 0, total: targets.length));
 
-    for (var index = 0; index < targets.length; index++) {
-      var target = targets[index];
+      for (var index = 0; index < targets.length; index++) {
+        var target = targets[index];
 
-      // Check staleness before each subject attempt
-      if (isStale?.call() == true) {
-        final failure = ClassicGradeFailure(
-          kind: ClassicGradeFailureKind.unknown,
-          error: const ClassicStaleGradeOperationException(),
-          courseSectionId: target.courseSectionId,
-          description: target.description,
-          attempts: 0,
-          cancelled: true,
-        );
-        onSubjectFailed?.call(failure);
-        onRetryEvent?.call(
-          GradeSubjectRetryEvent(
-            stage: GradeRetryStage.cancelled,
-            courseSectionId: target.courseSectionId,
-            description: target.description,
-            attempt: 0,
-            kind: null, // cancelled by staleness
-          ),
-        );
-        appLog(
-          'SIGAA grades: batch cancelled (stale) at subject ${target.courseSectionId}',
-        );
-        break;
-      }
-
-      appLog('SIGAA grades: opening report ${index + 1}/${targets.length}');
-      onProgress?.call(
-        GradesLoadProgress(
-          completed: index,
-          total: targets.length,
-          currentSubject: target.description,
-        ),
-      );
-
-      var attempt = 0;
-      Object? lastError;
-      GradeComponent? grade;
-
-      while (true) {
-        attempt++;
-        lastError = null;
-
-        // Check staleness before each retry attempt
+        // Check staleness before each subject attempt
         if (isStale?.call() == true) {
           final failure = ClassicGradeFailure(
             kind: ClassicGradeFailureKind.unknown,
             error: const ClassicStaleGradeOperationException(),
             courseSectionId: target.courseSectionId,
             description: target.description,
-            attempts: attempt,
+            attempts: 0,
             cancelled: true,
           );
           onSubjectFailed?.call(failure);
@@ -216,144 +255,193 @@ class ClassicApi {
               stage: GradeRetryStage.cancelled,
               courseSectionId: target.courseSectionId,
               description: target.description,
-              attempt: attempt,
+              attempt: 0,
               kind: null, // cancelled by staleness
             ),
           );
           appLog(
-            'SIGAA grades: subject ${target.courseSectionId} cancelled (stale) on attempt $attempt',
+            'SIGAA grades: batch cancelled (stale) at subject ${target.courseSectionId}',
           );
-          grade = null;
           break;
         }
 
-        // Emit started for this attempt (kind = null for started/succeeded)
-        onRetryEvent?.call(
-          GradeSubjectRetryEvent(
-            stage: GradeRetryStage.started,
-            courseSectionId: target.courseSectionId,
-            description: target.description,
-            attempt: attempt,
-            kind: null,
+        appLog('SIGAA grades: opening report ${index + 1}/${targets.length}');
+        onProgress?.call(
+          GradesLoadProgress(
+            completed: index,
+            total: targets.length,
+            currentSubject: target.description,
           ),
         );
 
-        try {
-          final result = await _gradeReportForTarget(target);
+        var attempt = 0;
+        Object? lastError;
+        GradeComponent? grade;
 
-          if (result == null) {
-            appLog(
-              'SIGAA grades: class ${target.courseSectionId} has no Ver Notas submenu',
+        while (true) {
+          attempt++;
+          lastError = null;
+
+          // Check staleness before each retry attempt
+          if (isStale?.call() == true) {
+            final failure = ClassicGradeFailure(
+              kind: ClassicGradeFailureKind.unknown,
+              error: const ClassicStaleGradeOperationException(),
+              courseSectionId: target.courseSectionId,
+              description: target.description,
+              attempts: attempt,
+              cancelled: true,
             );
-            onSubjectEmpty?.call(
-              target.courseSectionId,
-              target.description,
+            onSubjectFailed?.call(failure);
+            onRetryEvent?.call(
+              GradeSubjectRetryEvent(
+                stage: GradeRetryStage.cancelled,
+                courseSectionId: target.courseSectionId,
+                description: target.description,
+                attempt: attempt,
+                kind: null, // cancelled by staleness
+              ),
+            );
+            appLog(
+              'SIGAA grades: subject ${target.courseSectionId} cancelled (stale) on attempt $attempt',
             );
             grade = null;
-          } else {
-            grade = parseCourseGrades(
-              result.report,
-              description: target.description,
-              courseHeader: result.courseHeader,
-              periodText: target.periodText,
-            );
+            break;
           }
-          // Success
+
+          // Emit started for this attempt (kind = null for started/succeeded)
           onRetryEvent?.call(
             GradeSubjectRetryEvent(
-              stage: GradeRetryStage.succeeded,
+              stage: GradeRetryStage.started,
               courseSectionId: target.courseSectionId,
               description: target.description,
               attempt: attempt,
               kind: null,
             ),
           );
-          break;
-        } catch (error) {
-          lastError = error;
-          final kind = classifyClassicGradeFailure(error);
 
-          appLog(
-            'SIGAA grades: subject ${target.courseSectionId} attempt $attempt failed (${kind.name})',
-          );
+          try {
+            final result = await _gradeReportForTarget(target);
 
-          // Determine if we should retry: next attempt number is attempt + 1
-          final nextAttempt = attempt + 1;
-          final shouldRetry =
-              isRetryableFailureKind(kind) && policy.allowsRetry(nextAttempt);
-
-          if (shouldRetry) {
+            if (result == null) {
+              appLog(
+                'SIGAA grades: class ${target.courseSectionId} has no Ver Notas submenu',
+              );
+              onSubjectEmpty?.call(
+                target.courseSectionId,
+                target.description,
+              );
+              grade = null;
+              _report(ServiceHealthOutcome.expectedEmpty, observer: observer);
+            } else {
+              grade = parseCourseGrades(
+                result.report,
+                description: target.description,
+                courseHeader: result.courseHeader,
+                periodText: target.periodText,
+              );
+              _report(ServiceHealthOutcome.success, observer: observer);
+            }
+            // Success
             onRetryEvent?.call(
               GradeSubjectRetryEvent(
-                stage: GradeRetryStage.scheduled,
+                stage: GradeRetryStage.succeeded,
                 courseSectionId: target.courseSectionId,
                 description: target.description,
-                attempt: nextAttempt,
+                attempt: attempt,
+                kind: null,
+              ),
+            );
+            break;
+          } catch (error) {
+            lastError = error;
+            final kind = classifyClassicGradeFailure(error);
+            _report(_outcomeForError(error), observer: observer);
+
+            appLog(
+              'SIGAA grades: subject ${target.courseSectionId} attempt $attempt failed (${kind.name})',
+            );
+
+            // Determine if we should retry: next attempt number is attempt + 1
+            final nextAttempt = attempt + 1;
+            final shouldRetry = isRetryableFailureKind(kind) && policy.allowsRetry(nextAttempt);
+
+            if (shouldRetry) {
+              onRetryEvent?.call(
+                GradeSubjectRetryEvent(
+                  stage: GradeRetryStage.scheduled,
+                  courseSectionId: target.courseSectionId,
+                  description: target.description,
+                  attempt: nextAttempt,
+                  kind: kind,
+                ),
+              );
+              await policy.waitBefore(nextAttempt, delay: policy.delay);
+
+              // Refresh target: invalidate listing cache and rebuild from fresh listing
+              // to get a fresh ViewState (same as wrong-course recovery).
+              final refreshed = await _refreshedTarget(target);
+              if (refreshed != null) {
+                target = refreshed;
+              }
+              // If refresh fails, keep using the previous target (original error will be reported)
+              continue;
+            }
+
+            // No retry: either permanent failure (wrongCourse, format, unknown, sessionExpired)
+            // or retryable but budget exhausted.
+            final isExhausted = isRetryableFailureKind(kind);
+            onRetryEvent?.call(
+              GradeSubjectRetryEvent(
+                stage: isExhausted ? GradeRetryStage.exhausted : GradeRetryStage.failed,
+                courseSectionId: target.courseSectionId,
+                description: target.description,
+                attempt: attempt,
                 kind: kind,
               ),
             );
-            await policy.waitBefore(nextAttempt, delay: policy.delay);
 
-            // Refresh target: invalidate listing cache and rebuild from fresh listing
-            // to get a fresh ViewState (same as wrong-course recovery).
-            final refreshed = await _refreshedTarget(target);
-            if (refreshed != null) {
-              target = refreshed;
-            }
-            // If refresh fails, keep using the previous target (original error will be reported)
-            continue;
-          }
-
-          // No retry: either permanent failure (wrongCourse, format, unknown, sessionExpired)
-          // or retryable but budget exhausted.
-          final isExhausted = isRetryableFailureKind(kind);
-          onRetryEvent?.call(
-            GradeSubjectRetryEvent(
-              stage: isExhausted
-                  ? GradeRetryStage.exhausted
-                  : GradeRetryStage.failed,
+            final failure = ClassicGradeFailure(
+              kind: kind,
+              error: error,
               courseSectionId: target.courseSectionId,
               description: target.description,
-              attempt: attempt,
-              kind: kind,
-            ),
-          );
+              attempts: attempt,
+              cancelled: false,
+            );
+            onSubjectFailed?.call(failure);
+            grade = null;
+            break;
+          }
+        }
 
-          final failure = ClassicGradeFailure(
-            kind: kind,
-            error: error,
-            courseSectionId: target.courseSectionId,
-            description: target.description,
-            attempts: attempt,
-            cancelled: false,
+        if (grade != null) {
+          grades.add(grade);
+          onGradeLoaded?.call(target.courseSectionId, grade);
+        }
+
+        // If the failure was sessionExpired (and not cancelled), stop the batch
+        if (lastError != null &&
+            classifyClassicGradeFailure(lastError) == ClassicGradeFailureKind.sessionExpired) {
+          appLog(
+            'SIGAA grades: session expired on subject ${target.courseSectionId}; stopping batch',
           );
-          onSubjectFailed?.call(failure);
-          grade = null;
           break;
         }
-      }
 
-      if (grade != null) {
-        grades.add(grade);
-        onGradeLoaded?.call(target.courseSectionId, grade);
-      }
-
-      // If the failure was sessionExpired (and not cancelled), stop the batch
-      if (lastError != null &&
-          classifyClassicGradeFailure(lastError) ==
-              ClassicGradeFailureKind.sessionExpired) {
-        appLog(
-          'SIGAA grades: session expired on subject ${target.courseSectionId}; stopping batch',
+        onProgress?.call(
+          GradesLoadProgress(completed: index + 1, total: targets.length),
         );
-        break;
       }
 
-      onProgress?.call(
-        GradesLoadProgress(completed: index + 1, total: targets.length),
-      );
+      if (targets.isEmpty) {
+        _report(ServiceHealthOutcome.expectedEmpty, observer: observer);
+      }
+      return grades;
+    } catch (error) {
+      _report(_outcomeForError(error), observer: observer);
+      rethrow;
     }
-
-    return grades;
   }
 
   /// Loads exactly one subject's grades (used to resume only failed subjects).
@@ -366,7 +454,7 @@ class ClassicApi {
     ClassicGradeRetryPolicy? retryPolicy,
     bool Function()? isStale,
     void Function(GradeSubjectRetryEvent event)? onRetryEvent,
-  }) async {
+  }) => _observe(() async {
     // Fresh listing to get the current form for this section
     final listedTargets = await _gradeTargetsFromListing();
     _GradeTarget target = listedTargets
@@ -425,8 +513,7 @@ class ClassicApi {
 
         // Determine if we should retry: next attempt number is attempt + 1
         final nextAttempt = attempt + 1;
-        final shouldRetry =
-            isRetryableFailureKind(kind) && policy.allowsRetry(nextAttempt);
+        final shouldRetry = isRetryableFailureKind(kind) && policy.allowsRetry(nextAttempt);
 
         if (shouldRetry) {
           onRetryEvent?.call(
@@ -454,9 +541,7 @@ class ClassicApi {
         final isExhausted = isRetryableFailureKind(kind);
         onRetryEvent?.call(
           GradeSubjectRetryEvent(
-            stage: isExhausted
-                ? GradeRetryStage.exhausted
-                : GradeRetryStage.failed,
+            stage: isExhausted ? GradeRetryStage.exhausted : GradeRetryStage.failed,
             courseSectionId: section.courseSectionId,
             description: target.description,
             attempt: attempt,
@@ -467,61 +552,66 @@ class ClassicApi {
         rethrow;
       }
     }
-  }
+  });
 
   /// Academic indices and curricular progress shown in the portal profile.
-  Future<AcademicSummary> academicSummary() async {
+  Future<AcademicSummary> academicSummary() => _observe(() async {
     final html = await _get(portalPath);
     return parseAcademicSummary(parseDocument(html), origin);
-  }
+  });
 
   /// Portal (home) news — raw JS arrays, no DOM round-trip needed.
-  Future<List<PortalNews>> portalNews() async {
-    final html = await _get(portalPath);
-    final items = parsePortalNews(html);
-    final assignments = RegExp(
-      r'\bfcontent(?:Cur)?\s*\[\d+\]\s*=',
-      dotAll: true,
-    ).allMatches(html).length;
-    appLog(
-      'SIGAA news parse: responseChars=${html.length}, '
-      'newsArrayAssignments=$assignments, parsedItems=${items.length}',
-    );
-    return items;
-  }
+  Future<List<PortalNews>> portalNews() => _observe(
+    () async {
+      final html = await _get(portalPath);
+      final items = parsePortalNews(html);
+      final assignments = RegExp(
+        r'\bfcontent(?:Cur)?\s*\[\d+\]\s*=',
+        dotAll: true,
+      ).allMatches(html).length;
+      appLog(
+        'SIGAA news parse: responseChars=${html.length}, '
+        'newsArrayAssignments=$assignments, parsedItems=${items.length}',
+      );
+      return items;
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
 
   /// Full text behind a portal-news preview (SIGAA's news panel target).
-  static const String portalNewsDetailPath =
-      '/sigaa/portais/docente/viewNoticia.jsf';
+  static const String portalNewsDetailPath = '/sigaa/portais/docente/viewNoticia.jsf';
 
   /// The preview in `fcontent` ends with "…"; tapping a row fetches the
   /// full story from the same detail endpoint the site's news panel uses.
-  Future<PortalNewsDetail> portalNewsDetail(PortalNews item) async {
+  Future<PortalNewsDetail> portalNewsDetail(PortalNews item) => _observe(() async {
     final path =
         '$portalNewsDetailPath?id=${Uri.encodeComponent(item.id)}'
         '&ajaxRequest=true';
     return parsePortalNewsDetail(parseDocument(await _get(path)));
-  }
+  });
 
   /// "Minhas activities": evaluation/quiz/assignment dates from the portal's
   /// `#assessment-portal` box — the same page fetch as courseSections/news, served
   /// from the 60 s GET cache.
-  Future<List<Activity>> activities() async {
-    final html = await _get(portalPath);
-    final document = parseDocument(html);
-    final table = document.querySelector('#avaliacao-portal > table');
-    final rows = table?.querySelectorAll('tbody tr').length ?? 0;
-    final items = parseActivities(document);
-    appLog(
-      'SIGAA activities parse: responseChars=${html.length}, '
-      'assessmentTable=${table != null}, tableRows=$rows, '
-      'parsedItems=${items.length}',
-    );
-    return items;
-  }
+  Future<List<Activity>> activities() => _observe(
+    () async {
+      final html = await _get(portalPath);
+      final document = parseDocument(html);
+      final table = document.querySelector('#avaliacao-portal > table');
+      final rows = table?.querySelectorAll('tbody tr').length ?? 0;
+      final items = parseActivities(document);
+      appLog(
+        'SIGAA activities parse: responseChars=${html.length}, '
+        'assessmentTable=${table != null}, tableRows=$rows, '
+        'parsedItems=${items.length}',
+      );
+      return items;
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
 
   /// Opens a class page (portal command link → JSF POST).
-  Future<Document> openCourseSection(String courseSectionId) async {
+  Future<Document> openCourseSection(String courseSectionId) => _observe(() async {
     final html = await _get(portalPath);
     final form = parseCourseSectionOpenForm(
       parseDocument(html),
@@ -537,7 +627,9 @@ class ClassicApi {
     } catch (error, stackTrace) {
       if (error is ClassicNeedsRelinkException) rethrow;
       try {
-        final fallback = await _courseSectionFormFromListing(courseSectionId);
+        final fallback = await _courseSectionFormFromListing(
+          courseSectionId,
+        );
         return await _post(
           fallback.form,
           validateCourseSection: true,
@@ -551,34 +643,37 @@ class ClassicApi {
         Error.throwWithStackTrace(error, stackTrace);
       }
     }
-  }
+  });
 
   /// "Principal": lessons, toggling a paginated page to the list view so
   /// every lesson shows.
-  Future<List<LessonPlanEntry>> lessons(Document course) async {
-    final expectedCourseCode = _courseCodeFromHeader(
-      courseCodeLine(course) ?? '',
-    );
-    var page = await _submenu(
-      course,
-      'Principal',
-      expectedCourseCode: expectedCourseCode,
-    );
-    if (lessonViewType(page) == 'paged') {
-      final toggle = lessonListToggle(page, origin);
-      if (toggle != null) {
-        page = await _post(
-          toggle,
-          validateCourseSection: true,
-          expectedCourseCode: expectedCourseCode,
-        );
+  Future<List<LessonPlanEntry>> lessons(Document course) => _observe(
+    () async {
+      final expectedCourseCode = _courseCodeFromHeader(
+        courseCodeLine(course) ?? '',
+      );
+      var page = await _submenu(
+        course,
+        'Principal',
+        expectedCourseCode: expectedCourseCode,
+      );
+      if (lessonViewType(page) == 'paged') {
+        final toggle = lessonListToggle(page, origin);
+        if (toggle != null) {
+          page = await _post(
+            toggle,
+            validateCourseSection: true,
+            expectedCourseCode: expectedCourseCode,
+          );
+        }
       }
-    }
-    return parseLessons(page, origin);
-  }
+      return parseLessons(page, origin);
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
 
   /// "Participantes": teachers and classmates.
-  Future<ParticipantsPage> participants(Document course) async {
+  Future<ParticipantsPage> participants(Document course) => _observe(() async {
     final expectedCourseCode = _courseCodeFromHeader(
       courseCodeLine(course) ?? '',
     );
@@ -590,40 +685,43 @@ class ClassicApi {
       ),
       origin,
     );
-  }
+  });
 
   /// "Frequência": class absence totals and per-day attendance records.
   /// Some classes do not expose this submenu, which is distinct from a page
   /// format failure and is rendered as unavailable by the UI.
-  Future<AbsenceList?> absences(Document course) async {
-    try {
-      final expectedCourseCode = _courseCodeFromHeader(
-        courseCodeLine(course) ?? '',
-      );
-      return parseAbsences(
-        await _submenu(
-          course,
-          'Frequência',
-          expectedCourseCode: expectedCourseCode,
-        ),
-      );
-    } on ClassicSubmenuAbsentException {
-      return null;
-    }
-  }
+  Future<AbsenceList?> absences(Document course) => _observe(
+    () async {
+      try {
+        final expectedCourseCode = _courseCodeFromHeader(
+          courseCodeLine(course) ?? '',
+        );
+        return parseAbsences(
+          await _submenu(
+            course,
+            'Frequência',
+            expectedCourseCode: expectedCourseCode,
+          ),
+        );
+      } on ClassicSubmenuAbsentException {
+        return null;
+      }
+    },
+    isEmpty: (result) => result == null,
+  );
 
   /// Reads one class's attendance page by opening it from the portal.
   ///
   /// Throws on fetch/parse failures and on an expired session; a class with no
   /// attendance submenu is not a failure and returns [SubjectAttendance.absences]
   /// as null.
-  Future<SubjectAttendance> attendanceFor(CourseSection section) async {
+  Future<SubjectAttendance> attendanceFor(CourseSection section) => _observe(() async {
     final course = await openCourseSection(section.courseSectionId);
     return SubjectAttendance(
       courseSection: section,
       absences: await absences(course),
     );
-  }
+  });
 
   /// Attendance for every current-semester class, in portal order.
   ///
@@ -635,95 +733,119 @@ class ClassicApi {
     void Function(AttendanceLoadProgress progress)? onProgress,
     void Function(SubjectAttendance subject)? onSubjectLoaded,
   }) async {
-    final sections = await courseSections();
-    final results = <SubjectAttendance>[];
-    appLog('SIGAA attendance: found ${sections.length} current classes');
-    onProgress?.call(
-      AttendanceLoadProgress(completed: 0, total: sections.length),
-    );
-
-    for (var index = 0; index < sections.length; index++) {
-      final section = sections[index];
-      appLog('SIGAA attendance: opening class ${index + 1}/${sections.length}');
+    final observer = _captureObserver();
+    try {
+      final sections = await courseSections();
+      final results = <SubjectAttendance>[];
+      appLog('SIGAA attendance: found ${sections.length} current classes');
       onProgress?.call(
-        AttendanceLoadProgress(
-          completed: index,
-          total: sections.length,
-          currentSubject: section.name,
-        ),
+        AttendanceLoadProgress(completed: 0, total: sections.length),
       );
 
-      SubjectAttendance result;
-      try {
-        result = await attendanceFor(section);
-      } on ClassicNeedsRelinkException {
-        rethrow;
-      } catch (error) {
-        result = SubjectAttendance(courseSection: section, error: error);
+      for (var index = 0; index < sections.length; index++) {
+        final section = sections[index];
+        appLog(
+          'SIGAA attendance: opening class ${index + 1}/${sections.length}',
+        );
+        onProgress?.call(
+          AttendanceLoadProgress(
+            completed: index,
+            total: sections.length,
+            currentSubject: section.name,
+          ),
+        );
+
+        SubjectAttendance result;
+        try {
+          result = await attendanceFor(section);
+        } on ClassicNeedsRelinkException {
+          rethrow;
+        } catch (error) {
+          _report(_outcomeForError(error), observer: observer);
+          result = SubjectAttendance(courseSection: section, error: error);
+        }
+        results.add(result);
+        onSubjectLoaded?.call(result);
+        onProgress?.call(
+          AttendanceLoadProgress(completed: index + 1, total: sections.length),
+        );
       }
-      results.add(result);
-      onSubjectLoaded?.call(result);
-      onProgress?.call(
-        AttendanceLoadProgress(completed: index + 1, total: sections.length),
-      );
+      if (sections.isEmpty) {
+        _report(ServiceHealthOutcome.expectedEmpty, observer: observer);
+      } else if (results.every((item) => item.error != null)) {
+        _report(_outcomeForError(results.first.error!), observer: observer);
+      } else {
+        _report(ServiceHealthOutcome.success, observer: observer);
+      }
+      return results;
+    } catch (error) {
+      _report(_outcomeForError(error), observer: observer);
+      rethrow;
     }
-    return results;
   }
 
   /// "Notícias": class news rows (each carries its opener form).
-  Future<List<CourseNews>> courseNews(Document course) async {
-    final expectedCourseCode = _courseCodeFromHeader(
-      courseCodeLine(course) ?? '',
-    );
-    return parseCourseNews(
-      await _submenu(
-        course,
-        'Notícias',
-        expectedCourseCode: expectedCourseCode,
-      ),
-      origin,
-    );
-  }
-
-  /// "Tarefas": the assignment list. A courseSection whose menu has no such
-  /// section is empty; delivery happens only through [submitTask].
-  Future<List<Task>> tasks(Document course) async {
-    try {
+  Future<List<CourseNews>> courseNews(Document course) => _observe(
+    () async {
       final expectedCourseCode = _courseCodeFromHeader(
         courseCodeLine(course) ?? '',
       );
-      return parseTasks(
+      return parseCourseNews(
         await _submenu(
           course,
-          'Tarefas',
+          'Notícias',
           expectedCourseCode: expectedCourseCode,
         ),
         origin,
       );
-    } on ClassicSubmenuAbsentException {
-      return const [];
-    }
-  }
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
+
+  /// "Tarefas": the assignment list. A courseSection whose menu has no such
+  /// section is empty; delivery happens only through [submitTask].
+  Future<List<Task>> tasks(Document course) => _observe(
+    () async {
+      try {
+        final expectedCourseCode = _courseCodeFromHeader(
+          courseCodeLine(course) ?? '',
+        );
+        return parseTasks(
+          await _submenu(
+            course,
+            'Tarefas',
+            expectedCourseCode: expectedCourseCode,
+          ),
+          origin,
+        );
+      } on ClassicSubmenuAbsentException {
+        return const [];
+      }
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
 
   /// Opens the read-only view of a task that has already been submitted.
   /// The task's delivery/open form is deliberately never used here.
-  Future<TaskSubmissionDetails> taskSubmission(Task task) async {
+  Future<TaskSubmissionDetails> taskSubmission(Task task) => _observe(() async {
     final form = task.viewSubmissionForm;
     if (!task.submitted || form == null) {
       throw const ClassicFormatException('task has no submitted-work view');
     }
     return parseTaskSubmission(await _post(form), origin);
-  }
+  });
 
   /// Downloads a file from an existing submission using its read-only link.
-  Future<Uint8List> downloadTaskSubmissionFile(TaskSubmissionFile file) async {
+  Future<Uint8List> downloadTaskSubmissionFile(TaskSubmissionFile file) => _observe(() async {
     if (file.uri.origin != origin.origin) {
-      throw const ClassicFormatException('submission file is not same-origin');
+      throw const ClassicFormatException(
+        'submission file is not same-origin',
+      );
     }
     final bytes = await source.getBytes(file.uri);
     _guardBytes(bytes);
     return bytes;
-  }
+  });
 
   /// Submits the pending task only when explicitly invoked by the delivery UI.
   Future<void> submitTask(
@@ -731,7 +853,7 @@ class ClassicApi {
     required String fileName,
     required Uint8List fileBytes,
     required String comments,
-  }) async {
+  }) => _observe(() async {
     final opener = task.openSubmissionForm;
     if (task.submitted || !task.canSubmit || opener == null) {
       throw const ClassicFormatException(
@@ -756,66 +878,68 @@ class ClassicApi {
       fileBytes: fileBytes,
     );
     _guard(response);
-    if (response.contains('idEnviar') &&
-        response.contains('multipart/form-data')) {
+    if (response.contains('idEnviar') && response.contains('multipart/form-data')) {
       throw const ClassicException('SIGAA did not confirm the task submission');
     }
-  }
+  });
 
   /// "Questionários": the quiz list. Starting an attempt and sending answers
   /// are separate, explicitly user-confirmed calls below.
-  Future<List<Quiz>> quizzes(Document course) async {
-    try {
-      final expectedCourseCode = _courseCodeFromHeader(
-        courseCodeLine(course) ?? '',
-      );
-      return parseQuizzes(
-        await _submenu(
-          course,
-          'Questionários',
-          expectedCourseCode: expectedCourseCode,
-        ),
-        origin,
-      );
-    } on ClassicSubmenuAbsentException {
-      return const [];
-    }
-  }
+  Future<List<Quiz>> quizzes(Document course) => _observe(
+    () async {
+      try {
+        final expectedCourseCode = _courseCodeFromHeader(
+          courseCodeLine(course) ?? '',
+        );
+        return parseQuizzes(
+          await _submenu(
+            course,
+            'Questionários',
+            expectedCourseCode: expectedCourseCode,
+          ),
+          origin,
+        );
+      } on ClassicSubmenuAbsentException {
+        return const [];
+      }
+    },
+    isEmpty: (items) => items.isEmpty,
+  );
 
   /// Opens the instructions page for one quiz ("Responder"). SIGAA only
   /// counts the attempt after [startQuizAttempt], not on this page.
-  Future<QuizIntro> quizIntro(Quiz quiz) async {
+  Future<QuizIntro> quizIntro(Quiz quiz) => _observe(() async {
     final form = quiz.openAnswersForm;
     if (form == null) {
       throw const ClassicFormatException('quiz has no answering page');
     }
     return parseQuizIntro(await _post(form), origin);
-  }
+  });
 
   /// Follows "Acessar Questionário", which starts a new attempt (or resumes
   /// an unfinished one) and returns the answering page.
-  Future<QuizAttempt> startQuizAttempt(QuizIntro intro) async {
+  Future<QuizAttempt> startQuizAttempt(QuizIntro intro) => _observe(() async {
     final form = intro.accessForm;
     if (form == null) {
       throw const ClassicFormatException('quiz cannot be started');
     }
     return parseQuizAttempt(await _post(form), origin);
-  }
+  });
 
   /// Read-only result of an attempt that was already sent.
-  Future<QuizResult> quizResult(Quiz quiz) async {
+  Future<QuizResult> quizResult(Quiz quiz) => _observe(() async {
     final form = quiz.viewAnswersForm;
     if (form == null) {
       throw const ClassicFormatException('quiz has no submitted result');
     }
     return quizResultFromForm(form);
-  }
+  });
 
   /// Opens a result through the "Visualizar Resultado" form shown on the
   /// quiz's instructions page.
-  Future<QuizResult> quizResultFromForm(JsfForm form) async {
+  Future<QuizResult> quizResultFromForm(JsfForm form) => _observe(() async {
     return parseQuizResult(await _post(form));
-  }
+  });
 
   /// Sends a quiz only after the UI's explicit confirmation. Every question
   /// must be answered before this method is called; the check is repeated
@@ -826,7 +950,7 @@ class ClassicApi {
   Future<QuizResult?> submitQuiz(
     QuizAttempt attempt,
     List<QuizAnswer> answers,
-  ) async {
+  ) => _observe(() async {
     final byField = <String, QuizAnswer>{
       for (final answer in answers) answer.fieldName: answer,
     };
@@ -866,17 +990,17 @@ class ClassicApi {
     } on ClassicFormatException {
       return null;
     }
-  }
+  });
 
   /// Authenticated image inside a quiz question (`/shared/verImagem`).
-  Future<Uint8List> quizImage(Uri uri) async {
+  Future<Uint8List> quizImage(Uri uri) => _observe(() async {
     if (uri.origin != origin.origin) {
       throw const ClassicException('quiz image is not same-origin');
     }
     final bytes = await source.getBytes(uri);
     _guardBytes(bytes);
     return bytes;
-  }
+  });
 
   static bool _questionPageIsStillOpen(Document document) {
     if (document.querySelector('table.tabelaQuestionario') != null) return true;
@@ -889,39 +1013,30 @@ class ClassicApi {
   }
 
   /// Opens one class-news detail via its stored command-link form.
-  Future<CourseNewsDetail> newsDetail(CourseNews newsItem) async {
+  Future<CourseNewsDetail> newsDetail(CourseNews newsItem) => _observe(() async {
     final form = newsItem.openForm;
     if (form == null) {
       throw const ClassicFormatException('news item has no open form');
     }
     return parseCourseNewsDetail(await _post(form));
-  }
+  });
 
   /// Downloads a lesson attachment: replays its `jsfcljs` command and
   /// returns the streamed bytes (a dead session answers with the login
   /// HTML instead — [_guardBytes] turns that into the re-link prompt).
-  Future<Uint8List> downloadAttachment(Attachment attachment) async {
+  Future<Uint8List> downloadAttachment(Attachment attachment) => _observe(() async {
     final command = attachment.command;
     if (command == null) {
-      throw const ClassicFormatException('attachment has no download command');
+      throw const ClassicFormatException(
+        'attachment has no download command',
+      );
     }
     final bytes = await source.postBytes(command.action, command.fields);
     _guardBytes(bytes);
     return bytes;
-  }
+  });
 
   // ---------------------------------------------------------------- internals
-
-  static GradeScrapeSection _scrapeSectionFor(_GradeTarget target) {
-    final period = parsePeriodText(target.periodText);
-    return GradeScrapeSection(
-      courseSectionId: target.courseSectionId,
-      description: target.description,
-      courseCode: target.courseCode,
-      year: period.$1 == 0 ? null : period.$1,
-      term: period.$2 == 0 ? null : period.$2,
-    );
-  }
 
   Future<String> _get(String path) async {
     final html = await source.get(path);
@@ -938,6 +1053,17 @@ class ClassicApi {
       parseSubmenu(course, label, origin),
       validateCourseSection: true,
       expectedCourseCode: expectedCourseCode,
+    );
+  }
+
+  static GradeScrapeSection _scrapeSectionFor(_GradeTarget target) {
+    final period = parsePeriodText(target.periodText);
+    return GradeScrapeSection(
+      courseSectionId: target.courseSectionId,
+      description: target.description,
+      courseCode: target.courseCode,
+      year: period.$1 == 0 ? null : period.$1,
+      term: period.$2 == 0 ? null : period.$2,
     );
   }
 
@@ -995,9 +1121,7 @@ class ClassicApi {
         periodText = cellText(cells.first);
         continue;
       }
-      if (periodText == null ||
-          titleIndex >= cells.length ||
-          buttonIndex >= cells.length) {
+      if (periodText == null || titleIndex >= cells.length || buttonIndex >= cells.length) {
         continue;
       }
 
@@ -1006,9 +1130,7 @@ class ClassicApi {
       if (nameParts.isEmpty) continue;
       final courseCode = nameParts.first.trim();
       final description = nameParts.skip(1).join(' - ').trim();
-      final onclick = cells[buttonIndex]
-          .querySelector('a[onclick]')
-          ?.attributes['onclick'];
+      final onclick = cells[buttonIndex].querySelector('a[onclick]')?.attributes['onclick'];
       if (onclick == null) {
         throw const ClassicFormatException(
           'SIGAA class row has no open-class command',
@@ -1105,9 +1227,7 @@ class ClassicApi {
     final doc = parseDocument(html);
     if (validateCourseSection) {
       final courseHeader = courseCodeLine(doc);
-      final responseCode = courseHeader == null
-          ? null
-          : _courseCodeFromHeader(courseHeader);
+      final responseCode = courseHeader == null ? null : _courseCodeFromHeader(courseHeader);
       if (courseHeader == null ||
           (expectedCourseCode != null && responseCode != expectedCourseCode)) {
         appLog(

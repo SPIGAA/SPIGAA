@@ -22,6 +22,7 @@ import 'package:spigaa/integration/classic/classic_session_recovery.dart';
 import 'package:spigaa/integration/launcher/today_widget_sync.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/classic_credentials.dart';
+import 'package:spigaa/state/service_health_controller.dart';
 import 'package:spigaa/state/ui/ui_state.dart';
 import 'package:spigaa/state/update_controller.dart';
 
@@ -58,15 +59,24 @@ class AppState extends ChangeNotifier {
     ClassicContentController? classicContentOverride,
     ClassicDataController? classicDataOverride,
     this.classicRecoveryOverride,
+    ServiceHealthController? serviceHealthOverride,
   }) : _client = client ?? http.Client(),
        classicData = classicDataOverride ?? ClassicDataController(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
        updateController = updateController ?? UpdateController(),
        ui = UIState() {
+    serviceHealth = serviceHealthOverride ?? ServiceHealthController(client: _client);
+    serviceHealth.addListener(notifyListeners);
     _auth = auth ?? AuthService(client: _client);
     classicContent =
         classicContentOverride ??
-        ClassicContentController(source: classicSource);
+        ClassicContentController(
+          source: classicSource,
+          apiFactory: (source) => ClassicApi(
+            source,
+            healthObserverProvider: _scopedHealthObserver,
+          ),
+        );
     classicData.addListener(classicDataStateChanged);
     this.updateController.addListener(notifyListeners);
     ui.addListener(notifyListeners);
@@ -115,6 +125,31 @@ class AppState extends ChangeNotifier {
   /// Where SIGAA pages are fetched from: the live WebView, or the
   /// override supplied at construction (tests).
   ClassicHtmlSource get classicSource => classicSourceOverride ?? classicData;
+
+  /// Observed REST/SIGAA availability plus throttled backend actuator checks.
+  late final ServiceHealthController serviceHealth;
+
+  int _healthGeneration = 0;
+
+  void _resetServiceHealthTraffic() {
+    _healthGeneration++;
+    serviceHealth.resetTraffic();
+  }
+
+  /// Binds an observation to the session generation that started the request.
+  ServiceHealthObserver _scopedHealthObserver() {
+    final generation = _healthGeneration;
+    return (observation) {
+      if (_isDisposed || generation != _healthGeneration) return;
+      serviceHealth.record(observation);
+    };
+  }
+
+  /// Builds a SIGAA client that reports real operation outcomes for health.
+  ClassicApi createClassicApi() => ClassicApi(
+    classicSource,
+    healthObserver: _scopedHealthObserver(),
+  );
 
   /// UI preferences and navigation state (theme, locale, home tab).
   late final UIState ui;
@@ -664,6 +699,7 @@ class AppState extends ChangeNotifier {
     status = AppStatus.restoring;
     failure = null;
     detail = '';
+    _resetServiceHealthTraffic();
     notifyListeners();
 
     late final String? raw;
@@ -698,7 +734,12 @@ class AppState extends ChangeNotifier {
         refreshToken: parts[1],
         expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
       );
-      _api = ApiClient(auth: _auth, session: _session!, client: _client);
+      _api = ApiClient(
+        auth: _auth,
+        session: _session!,
+        client: _client,
+        healthObserver: _scopedHealthObserver(),
+      );
     } catch (e) {
       if (epoch != _sessionEpoch) return;
       appLog(
@@ -798,12 +839,18 @@ class AppState extends ChangeNotifier {
     status = AppStatus.loading;
     detail = '';
     failure = null;
+    _resetServiceHealthTraffic();
     notifyListeners();
     try {
       final authenticatedSession = await _auth.login(username, password);
       if (epoch != _sessionEpoch) return;
       _session = authenticatedSession;
-      final api = ApiClient(auth: _auth, session: _session!, client: _client);
+      final api = ApiClient(
+        auth: _auth,
+        session: _session!,
+        client: _client,
+        healthObserver: _scopedHealthObserver(),
+      );
       _api = api;
       if (await _persistIfCurrent(
             epoch: epoch,
@@ -1329,7 +1376,7 @@ class AppState extends ChangeNotifier {
     );
 
     try {
-      final api = ClassicApi(classicSource);
+      final api = createClassicApi();
 
       // Captured before loading only so a failed subject can be remembered for
       // a single-subject resume. Subject identity never depends on it.
@@ -1629,7 +1676,7 @@ class AppState extends ChangeNotifier {
 
     unawaited(() async {
       try {
-        final api = ClassicApi(classicSource);
+        final api = createClassicApi();
         final grade = await api.gradeComponentFor(
           targetSection!,
           retryPolicy: const ClassicGradeRetryPolicy(),
@@ -2058,6 +2105,7 @@ class AppState extends ChangeNotifier {
     _classicRecovery.cancel();
     _recoveryEpisodeBudget = 0;
     _failedSubjectSections.clear();
+    _resetServiceHealthTraffic();
 
     if (!checkExpectedSession) {
       widgetCleanupStatus = WidgetCleanupStatus.pending;
@@ -2141,6 +2189,8 @@ class AppState extends ChangeNotifier {
     _isDisposed = true;
     classicData.removeListener(classicDataStateChanged);
     _classicRecovery.removeListener(_onRecoveryStateChanged);
+    serviceHealth.removeListener(notifyListeners);
+    serviceHealth.dispose();
     updateController.removeListener(notifyListeners);
     updateController.dispose();
     classicContent.dispose();
