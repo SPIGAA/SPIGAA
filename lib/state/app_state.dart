@@ -1,15 +1,18 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/app/theme.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
+import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/services.dart';
 import 'package:spigaa/data/session_record_store.dart';
@@ -48,6 +51,39 @@ enum _LogoutOutcome {
   credentialRemovalFailed,
 }
 
+/// Internal cache sink that forwards classic content to the persistent cache.
+/// Only called from [ClassicContentController] when [cacheSink] is provided.
+class _ClassicContentCacheSink implements ClassicContentCacheSink {
+  _ClassicContentCacheSink(this._appState);
+
+  final AppState _appState;
+
+  @override
+  void recordCourses(List<CourseSection> courses) {
+    unawaited(_appState._recordCoursesToCache(courses));
+  }
+
+  @override
+  void recordNews(List<PortalNews> items) {
+    unawaited(_appState._recordNewsToCache(items));
+  }
+
+  @override
+  void recordActivities(List<Activity> items) {
+    unawaited(_appState._recordActivitiesToCache(items));
+  }
+
+  @override
+  void recordAcademicSummary(AcademicSummary summary) {
+    unawaited(_appState._recordAcademicSummaryToCache(summary));
+  }
+
+  @override
+  void recordAttendance(List<SubjectAttendance> items) {
+    unawaited(_appState._recordAttendanceToCache(items));
+  }
+}
+
 /// Single source of truth for the session and data loaded from both backends.
 class AppState extends ChangeNotifier {
   AppState({
@@ -60,11 +96,15 @@ class AppState extends ChangeNotifier {
     ClassicDataController? classicDataOverride,
     this.classicRecoveryOverride,
     ServiceHealthController? serviceHealthOverride,
+    ClassicAcademicCache? classicCache,
+    ClassicAcademicSyncService? classicSync,
   }) : _client = client ?? http.Client(),
        classicData = classicDataOverride ?? ClassicDataController(),
        _classicCredentials = classicCredentials ?? ClassicCredentialsStore(),
        updateController = updateController ?? UpdateController(),
        ui = UIState() {
+    _classicCache = classicCache;
+    _classicSync = classicSync;
     serviceHealth = serviceHealthOverride ?? ServiceHealthController(client: _client);
     serviceHealth.addListener(notifyListeners);
     _auth = auth ?? AuthService(client: _client);
@@ -76,11 +116,547 @@ class AppState extends ChangeNotifier {
             source,
             healthObserverProvider: _scopedHealthObserver,
           ),
+          cacheSink: _ClassicContentCacheSink(this),
         );
     classicData.addListener(classicDataStateChanged);
     this.updateController.addListener(notifyListeners);
     ui.addListener(notifyListeners);
     _initRecovery();
+  }
+
+  /// Persistent classic academic cache and sync service.
+  /// Initialized lazily when first needed (restore/login).
+  ClassicAcademicCache? _classicCache;
+  ClassicAcademicSyncService? _classicSync;
+  Future<void>? _classicCacheInitInFlight;
+  bool _classicCacheRefreshInFlight = false;
+  String? _pendingClassicCacheDeletionScope;
+  String? _classicCacheScope;
+
+  ClassicCacheStatus _classicCacheStatus = const ClassicCacheStatus(
+    phase: ClassicSyncPhase.idle,
+    hasCachedData: false,
+    stale: true,
+  );
+
+  /// User-visible state of the persistent classic cache.
+  ClassicCacheStatus get classicCacheStatus => _classicCacheStatus;
+
+  void _setClassicCacheStatus(ClassicCacheStatus status) {
+    _classicCacheStatus = status;
+    if (!_isDisposed) notifyListeners();
+  }
+
+  /// Ensures the cache and sync service are initialized.
+  Future<void> _ensureClassicCacheInitialized() async {
+    if (_classicCache != null && _classicSync != null) return;
+    final inFlight = _classicCacheInitInFlight;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    final completer = Completer<void>();
+    _classicCacheInitInFlight = completer.future;
+    try {
+      if (_classicCache == null) {
+        final supportDir = await getApplicationSupportDirectory();
+        final cacheDir = Directory('${supportDir.path}/spigaa_classic_cache/v1');
+        _classicCache = ClassicAcademicCache(rootDirectory: cacheDir);
+      }
+      _classicSync ??= ClassicAcademicSyncService(cache: _classicCache!);
+    } catch (e) {
+      appLog('cache: initialization failed (${e.runtimeType})');
+    } finally {
+      if (!completer.isCompleted) completer.complete();
+      if (identical(_classicCacheInitInFlight, completer.future)) {
+        _classicCacheInitInFlight = null;
+      }
+    }
+  }
+
+  /// Gets the classic cache scope for the current account.
+  /// Returns null if not linked, cache unavailable, or credentials missing.
+  Future<String?> _getClassicCacheScope() async {
+    if (!classicLinked || _classicCache == null || _classicSync == null) {
+      return null;
+    }
+    try {
+      final credentials = await _classicCredentials.read();
+      if (credentials == null) return null;
+      final scope = classicCacheAccountScope(credentials.username);
+      _classicCacheScope = scope;
+      return scope;
+    } catch (e) {
+      appLog('cache: credentials unavailable (${e.runtimeType})');
+      return null;
+    }
+  }
+
+  Future<void> _recordCacheSafely(
+    String label,
+    Future<void> Function() operation,
+  ) async {
+    try {
+      await operation();
+    } catch (e) {
+      appLog('cache: $label failed (${e.runtimeType})');
+    }
+  }
+
+  /// Records course sections to the persistent cache.
+  Future<void> _recordCoursesToCache(List<CourseSection> courses) async {
+    final epoch = _sessionEpoch;
+    await _recordCacheSafely('record courses', () async {
+      final scope = await _getClassicCacheScope();
+      if (scope == null || _classicSync == null) return;
+      if (epoch != _sessionEpoch || !classicLinked) return;
+      bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
+      final result = await _classicSync!.recordCourseSections(
+        scope,
+        courses,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent()) {
+        _updateClassicStatusFromSnapshot(result.snapshot, refreshing: _classicCacheRefreshInFlight);
+      }
+    });
+  }
+
+  /// Records portal news to the persistent cache.
+  Future<void> _recordNewsToCache(List<PortalNews> items) async {
+    final epoch = _sessionEpoch;
+    await _recordCacheSafely('record news', () async {
+      final scope = await _getClassicCacheScope();
+      if (scope == null || _classicSync == null) return;
+      if (epoch != _sessionEpoch || !classicLinked) return;
+      bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
+      final result = await _classicSync!.recordResource<List<PortalNews>>(
+        scope,
+        resource: ClassicCacheResource.portalNews,
+        fetch: () async => items,
+        encode: (items) => {
+          'items': [for (final item in items) encodePortalNews(item)],
+        },
+        itemCount: (items) => items.length,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent()) {
+        _updateClassicStatusFromSnapshot(result.snapshot, refreshing: _classicCacheRefreshInFlight);
+      }
+    });
+  }
+
+  /// Records activities to the persistent cache.
+  Future<void> _recordActivitiesToCache(List<Activity> items) async {
+    final epoch = _sessionEpoch;
+    await _recordCacheSafely('record activities', () async {
+      final scope = await _getClassicCacheScope();
+      if (scope == null || _classicSync == null) return;
+      if (epoch != _sessionEpoch || !classicLinked) return;
+      bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
+      final result = await _classicSync!.recordResource<List<Activity>>(
+        scope,
+        resource: ClassicCacheResource.activities,
+        fetch: () async => items,
+        encode: (items) => {
+          'items': [for (final item in items) encodeActivity(item)],
+        },
+        itemCount: (items) => items.length,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent()) {
+        _updateClassicStatusFromSnapshot(result.snapshot, refreshing: _classicCacheRefreshInFlight);
+      }
+    });
+  }
+
+  /// Records academic summary to the persistent cache.
+  Future<void> _recordAcademicSummaryToCache(AcademicSummary summary) async {
+    final epoch = _sessionEpoch;
+    await _recordCacheSafely('record academic summary', () async {
+      final scope = await _getClassicCacheScope();
+      if (scope == null || _classicSync == null) return;
+      if (epoch != _sessionEpoch || !classicLinked) return;
+      bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
+      final result = await _classicSync!.recordResource<AcademicSummary>(
+        scope,
+        resource: ClassicCacheResource.academicSummary,
+        fetch: () async => summary,
+        encode: encodeAcademicSummary,
+        itemCount: (value) => value.indices.length,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent()) {
+        _updateClassicStatusFromSnapshot(result.snapshot, refreshing: _classicCacheRefreshInFlight);
+      }
+    });
+  }
+
+  /// Records attendance to the persistent cache.
+  Future<void> _recordAttendanceToCache(List<SubjectAttendance> items) async {
+    final epoch = _sessionEpoch;
+    await _recordCacheSafely('record attendance', () async {
+      final scope = await _getClassicCacheScope();
+      if (scope == null || _classicSync == null) return;
+      if (epoch != _sessionEpoch || !classicLinked) return;
+      bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
+      for (final attendance in items) {
+        if (attendance.absences == null) continue;
+        if (!isCurrent()) return;
+        await _classicSync!.recordResource<AbsenceList>(
+          scope,
+          resource: ClassicCacheResource.attendance,
+          courseSectionId: attendance.courseSection.courseSectionId,
+          fetch: () async => attendance.absences!,
+          encode: encodeAbsenceList,
+          itemCount: (value) => value.list.length,
+          isCurrent: isCurrent,
+        );
+      }
+      if (isCurrent()) {
+        final snapshot = await _classicCache!.read(scope);
+        if (isCurrent()) {
+          _updateClassicStatusFromSnapshot(snapshot, refreshing: _classicCacheRefreshInFlight);
+        }
+      }
+    });
+  }
+
+  List<SubjectAttendance> _decodeAttendanceFromSnapshot(ClassicCacheSnapshot snapshot) {
+    const prefix = 'attendance:';
+    final attendance = <SubjectAttendance>[];
+    for (final entry in snapshot.entries.values) {
+      if (!entry.resourceKey.startsWith(prefix)) continue;
+      final absences = decodeAbsenceList(entry.data);
+      if (absences == null) continue;
+      final courseSectionId = entry.courseSectionId ?? entry.resourceKey.substring(prefix.length);
+      attendance.add(
+        SubjectAttendance(
+          courseSection: CourseSection(
+            courseSectionId: courseSectionId,
+            name: '',
+          ),
+          absences: absences,
+        ),
+      );
+    }
+    return attendance;
+  }
+
+  /// Hydrates the classic content controller from the persistent cache.
+  Future<void> _hydrateClassicContentFromCache() async {
+    final scope = await _getClassicCacheScope();
+    if (scope == null || _classicSync == null || _classicCache == null) return;
+    try {
+      final epoch = _sessionEpoch;
+      final snapshot = await _classicCache!.read(scope);
+      if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
+      _setClassicCacheStatus(_classicSync!.statusFromSnapshot(snapshot));
+      _hydrateContentFromSnapshot(snapshot);
+      _hydrateGradesFromSnapshot(snapshot);
+    } catch (e) {
+      appLog('cache: hydration failed (${e.runtimeType})');
+    }
+  }
+
+  void _hydrateContentFromSnapshot(ClassicCacheSnapshot snapshot) {
+    final courses = decodeList<CourseSection>(
+      snapshot.dataFor(ClassicCacheResource.courseSections.name)?['sections'],
+      decodeCourseSection,
+    );
+    final news = decodeList<PortalNews>(
+      snapshot.dataFor(ClassicCacheResource.portalNews.name)?['items'],
+      decodePortalNews,
+    );
+    final activities = decodeList<Activity>(
+      snapshot.dataFor(ClassicCacheResource.activities.name)?['items'],
+      decodeActivity,
+    );
+    final academicSummary = decodeAcademicSummary(
+      snapshot.dataFor(ClassicCacheResource.academicSummary.name),
+    );
+    final attendance = _decodeAttendanceFromSnapshot(snapshot);
+    classicContent.hydrateFromCache(
+      courses: courses,
+      news: news,
+      activities: activities,
+      academicSummary: academicSummary,
+      attendance: attendance.isEmpty ? null : attendance,
+    );
+  }
+
+  void _hydrateGradesFromSnapshot(ClassicCacheSnapshot snapshot) {
+    if (_gradesInFlight != null || _gradesLoaded || _gradeSubjects.isNotEmpty) {
+      return;
+    }
+    final cached = decodeGradeEntries(
+      snapshot.dataFor(ClassicCacheResource.grades.name),
+    );
+    if (cached.isEmpty) return;
+    var added = false;
+    for (final entry in cached.values) {
+      if (entry.status != GradeEntryStatus.complete) continue;
+      final component = decodeGradeComponent(entry.componentJson);
+      if (component == null) continue;
+      _gradeSubjects.add(
+        GradeSubjectState(
+          courseSectionId: entry.courseSectionId,
+          description: entry.description,
+          component: component,
+          source: GradeSource.sigaaClassic,
+        ),
+      );
+      added = true;
+    }
+    if (!added) return;
+    _syncGradesFromSubjects();
+    notifyListeners();
+  }
+
+  /// Initializes and hydrates cached classic data after a session becomes
+  /// ready. Also starts stale-while-revalidate for grades once.
+  Future<void> _restoreClassicCacheForSession({required int epoch}) async {
+    await _ensureClassicCacheInitialized();
+    if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
+    await _hydrateClassicContentFromCache();
+    if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
+    if (_classicCacheStatus.stale &&
+        classicLinked &&
+        (classicSourceOverride != null || classicData.ready)) {
+      unawaited(ensureGradesLoaded());
+    }
+  }
+
+  void _updateClassicStatusFromSnapshot(
+    ClassicCacheSnapshot snapshot, {
+    bool refreshing = false,
+  }) {
+    if (_classicSync == null) return;
+    _setClassicCacheStatus(
+      _classicSync!.statusFromSnapshot(snapshot, refreshing: refreshing),
+    );
+  }
+
+  /// Begins a cached grades refresh session (mark running under account lock).
+  Future<String?> _beginCachedGradesRefresh({
+    required bool Function() isCurrent,
+  }) async {
+    try {
+      final scope = await _getClassicCacheScope();
+      if (scope == null || _classicSync == null) return null;
+      if (!isCurrent()) return null;
+      await _classicSync!.markGradesRefreshStarted(scope, isCurrent: isCurrent);
+      if (!isCurrent()) return null;
+      _setClassicCacheStatus(
+        _classicCacheStatus.copyWith(
+          phase: ClassicSyncPhase.refreshing,
+          refreshRunning: true,
+        ),
+      );
+      return scope;
+    } catch (e) {
+      appLog('cache: mark grades refresh failed (${e.runtimeType})');
+      return null;
+    }
+  }
+
+  Future<void> _finishCachedGradesRefresh(
+    String? scope, {
+    required bool succeededAll,
+    String? errorKind,
+    bool authRequired = false,
+    required bool Function() isCurrent,
+  }) async {
+    if (scope == null || _classicSync == null) return;
+    try {
+      final result = await _classicSync!.finishGradesRefresh(
+        scope,
+        succeededAll: succeededAll,
+        errorKind: errorKind,
+        authRequired: authRequired,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent()) {
+        _updateClassicStatusFromSnapshot(result.snapshot);
+      }
+    } catch (e) {
+      appLog('cache: finish grades refresh failed (${e.runtimeType})');
+    }
+  }
+
+  /// Records a successful classic grade to the persistent cache.
+  Future<void> _recordGradeToCache(
+    String courseSectionId,
+    String description,
+    GradeComponent component, {
+    String? scope,
+    bool Function()? isCurrent,
+  }) async {
+    await _recordCacheSafely('record grade', () async {
+      final check = isCurrent ?? () => true;
+      final effectiveScope = scope ?? await _getClassicCacheScope();
+      if (effectiveScope == null || _classicSync == null) return;
+      if (!check()) return;
+      await _classicSync!.recordGradeSuccess(
+        effectiveScope,
+        courseSectionId: courseSectionId,
+        description: description,
+        component: component,
+        isCurrent: check,
+      );
+    });
+  }
+
+  /// Records an authoritatively empty classic grade to the persistent cache.
+  Future<void> _recordGradeEmptyToCache(
+    String courseSectionId,
+    String description, {
+    String? scope,
+    bool Function()? isCurrent,
+  }) async {
+    await _recordCacheSafely('record empty grade', () async {
+      final check = isCurrent ?? () => true;
+      final effectiveScope = scope ?? await _getClassicCacheScope();
+      if (effectiveScope == null || _classicSync == null) return;
+      if (!check()) return;
+      await _classicSync!.recordGradeEmpty(
+        effectiveScope,
+        courseSectionId: courseSectionId,
+        description: description,
+        isCurrent: check,
+      );
+    });
+  }
+
+  /// Triggers a full classic cache refresh (manual action and background
+  /// sync). Never throws; returns the sync result when one ran.
+  Future<ClassicSyncResult?> refreshClassicCache() async {
+    if (!classicLinked || _classicCacheRefreshInFlight) return null;
+    if (classicSourceOverride == null && !classicData.ready) return null;
+    await _ensureClassicCacheInitialized();
+    final scope = await _getClassicCacheScope();
+    if (scope == null || _classicSync == null) return null;
+    if (_classicCacheRefreshInFlight) return null;
+    _classicCacheRefreshInFlight = true;
+    final epoch = _sessionEpoch;
+    bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
+    _setClassicCacheStatus(
+      _classicCacheStatus.copyWith(
+        phase: ClassicSyncPhase.refreshing,
+        refreshRunning: true,
+      ),
+    );
+    try {
+      final result = await _classicSync!.refreshClassicCore(
+        scope: scope,
+        api: createClassicApi(),
+        isCurrent: isCurrent,
+        waitForOperationLock: false,
+      );
+      if (isCurrent() && !result.skipped) {
+        final snapshot = result.snapshot;
+        if (snapshot != null) {
+          _hydrateContentFromSnapshot(snapshot);
+          _hydrateGradesFromSnapshot(snapshot);
+        }
+        _setClassicCacheStatus(
+          result.status.copyWith(
+            refreshRunning: false,
+            errorKind: result.status.errorKind,
+          ),
+        );
+      }
+      return result;
+    } catch (e) {
+      appLog('cache: refresh failed (${e.runtimeType})');
+      if (isCurrent()) {
+        _setClassicCacheStatus(
+          _classicCacheStatus.copyWith(
+            phase: ClassicSyncPhase.failed,
+            refreshRunning: false,
+            errorKind: 'unexpected',
+          ),
+        );
+      }
+      return null;
+    } finally {
+      _classicCacheRefreshInFlight = false;
+    }
+  }
+
+  /// Clears the persistent classic cache for the currently linked account.
+  Future<void> clearClassicCache() async {
+    if (!classicLinked) return;
+    await _ensureClassicCacheInitialized();
+    final scope = await _getClassicCacheScope();
+    if (scope == null || _classicCache == null) return;
+    try {
+      await _classicCache!.deleteAccount(scope);
+      if (!_isDisposed) {
+        _setClassicCacheStatus(
+          const ClassicCacheStatus(
+            phase: ClassicSyncPhase.idle,
+            hasCachedData: false,
+            stale: true,
+          ),
+        );
+      }
+    } catch (e) {
+      appLog('cache: clear failed (${e.runtimeType})');
+      if (!_isDisposed) {
+        _setClassicCacheStatus(
+          _classicCacheStatus.copyWith(
+            phase: ClassicSyncPhase.failed,
+            refreshRunning: false,
+            errorKind: 'clearFailed',
+          ),
+        );
+      }
+    }
+  }
+
+  /// Deletes the cached classic data for the signed-out account only.
+  Future<void> _deleteClassicCacheForAccount(int epoch) async {
+    try {
+      if (_classicCache == null && _classicCacheInitInFlight == null) return;
+      await _ensureClassicCacheInitialized();
+      final cache = _classicCache;
+      if (cache == null) return;
+      var scope = _pendingClassicCacheDeletionScope ?? _classicCacheScope;
+      if (scope == null && _classicCache != null) {
+        final credentials = await _classicCredentials.read();
+        if (credentials != null) {
+          scope = classicCacheAccountScope(credentials.username);
+        }
+      }
+      if (scope == null) {
+        _pendingClassicCacheDeletionScope = null;
+        _setClassicCacheStatus(
+          const ClassicCacheStatus(
+            phase: ClassicSyncPhase.idle,
+            hasCachedData: false,
+            stale: true,
+          ),
+        );
+        return;
+      }
+      _pendingClassicCacheDeletionScope = scope;
+      _classicCacheScope = null;
+      await cache.deleteAccount(scope);
+      if (epoch == _sessionEpoch) {
+        _pendingClassicCacheDeletionScope = null;
+        _setClassicCacheStatus(
+          const ClassicCacheStatus(
+            phase: ClassicSyncPhase.idle,
+            hasCachedData: false,
+            stale: true,
+          ),
+        );
+      }
+    } catch (e) {
+      appLog('cache: account deletion failed (${e.runtimeType})');
+      rethrow;
+    }
   }
 
   bool _notificationPending = false;
@@ -410,6 +986,7 @@ class AppState extends ChangeNotifier {
         ),
       );
       unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    unawaited(synchronizeClassicCacheBackgroundRefresh());
 
       // The episode is over: a new expiry starts a new budget.
       _recoveryEpisodeBudget = 0;
@@ -509,7 +1086,7 @@ class AppState extends ChangeNotifier {
   int? get studentId => enrollment?.studentId;
 
   static const _kToken = sessionRecordKey;
-  static const _kClassicLinked = 'classic_linked';
+  static const _kClassicLinked = classicLinkedPreferenceKey;
   static const _kClassicPhoto = 'classic_photo';
 
   /// Whether the SIGAA website is linked, and the photo URL
@@ -671,6 +1248,7 @@ class AppState extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_kClassicLinked, true);
       await prefs.setString(_kClassicPhoto, photoUrl ?? '');
+      unawaited(synchronizeClassicCacheBackgroundRefresh());
     } catch (e) {
       appLog(
         'markClassicLinked: could not save link status (${e.runtimeType})',
@@ -760,6 +1338,8 @@ class AppState extends ChangeNotifier {
       if (!await _loadAll(epoch: epoch)) return;
       if (epoch != _sessionEpoch) return;
       appLog('restore: session revalidated');
+      // Initialize and hydrate the persistent classic cache.
+      unawaited(_restoreClassicCacheForSession(epoch: epoch));
     } on AuthException catch (e) {
       if (epoch != _sessionEpoch) return;
       if (e.kind == AuthFailure.sessionExpired) {
@@ -875,6 +1455,8 @@ class AppState extends ChangeNotifier {
       if (!await _loadAll(epoch: epoch, apiOverride: api)) return;
       if (epoch != _sessionEpoch) return;
       appLog('LOGIN OK — profile/enrollment/schedule data loaded');
+      // Initialize and hydrate the persistent classic cache.
+      unawaited(_restoreClassicCacheForSession(epoch: epoch));
     } on AuthException catch (e) {
       if (epoch != _sessionEpoch) return;
       appLog('LOGIN FAILED [${e.kind.name}]');
@@ -984,6 +1566,7 @@ class AppState extends ChangeNotifier {
       ),
     );
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    unawaited(synchronizeClassicCacheBackgroundRefresh());
     return true;
   }
 
@@ -1320,6 +1903,11 @@ class AppState extends ChangeNotifier {
     List<RestGradeRecord>? restRecords;
     MappedApiGrades? mappedRest;
     var restApplied = false;
+    bool cacheCurrent() => _isCurrentGradesOp(request, epoch);
+    final cacheScopeFuture = _beginCachedGradesRefresh(isCurrent: cacheCurrent);
+    var cacheSucceededAll = true;
+    String? cacheErrorKind;
+    var cacheAuthRequired = false;
 
     void applyRestGrades() {
       if (restApplied) return;
@@ -1446,6 +2034,19 @@ class AppState extends ChangeNotifier {
           );
           _syncGradesFromSubjects();
           notifyListeners();
+          // Record to persistent cache (classic scrape only).
+          unawaited(
+            cacheScopeFuture.then((scope) async {
+              if (scope == null || !cacheCurrent()) return;
+              await _recordGradeToCache(
+                courseSectionId,
+                grade.description,
+                grade,
+                scope: scope,
+                isCurrent: cacheCurrent,
+              );
+            }),
+          );
         },
         onSubjectEmpty: (courseSectionId, description) {
           if (!_isCurrentGradesOp(request, epoch)) return;
@@ -1469,9 +2070,26 @@ class AppState extends ChangeNotifier {
             changed = true;
           }
           if (changed) notifyListeners();
+          // Record empty result to persistent cache (classic scrape only).
+          unawaited(
+            cacheScopeFuture.then((scope) async {
+              if (scope == null || !cacheCurrent()) return;
+              await _recordGradeEmptyToCache(
+                courseSectionId,
+                description,
+                scope: scope,
+                isCurrent: cacheCurrent,
+              );
+            }),
+          );
         },
         onSubjectFailed: (failure) {
           if (!_isCurrentGradesOp(request, epoch)) return;
+          cacheSucceededAll = false;
+          cacheErrorKind ??= failure.kind.name;
+          if (failure.kind == ClassicGradeFailureKind.sessionExpired) {
+            cacheAuthRequired = true;
+          }
 
           // The failure already carries SIGAA's own subject id — use it
           // instead of guessing from the name.
@@ -1558,6 +2176,9 @@ class AppState extends ChangeNotifier {
       appLog('grades: loaded ${result.length} class reports');
     } on ClassicNeedsRelinkException catch (error) {
       if (!_isCurrentGradesOp(request, epoch)) return;
+      cacheSucceededAll = false;
+      cacheAuthRequired = true;
+      cacheErrorKind ??= 'authRequired';
       gradesError = error;
       _gradesLoaded = false;
       appLog('grades: SIGAA session expired');
@@ -1594,6 +2215,8 @@ class AppState extends ChangeNotifier {
       unawaited(requestSessionRecovery());
     } catch (error) {
       if (!_isCurrentGradesOp(request, epoch)) return;
+      cacheSucceededAll = false;
+      cacheErrorKind ??= error.runtimeType.toString();
       gradesError = error;
       _gradesLoaded = false;
       appLog('grades: failed (${error.runtimeType})');
@@ -1618,8 +2241,20 @@ class AppState extends ChangeNotifier {
           _reconcileGradeSubjects();
           gradesLoading = false;
           gradesProgress = null;
-          notifyListeners();
         }
+        if (cacheCurrent()) {
+          final scope = await cacheScopeFuture;
+          if (cacheCurrent()) {
+            await _finishCachedGradesRefresh(
+              scope,
+              succeededAll: cacheSucceededAll,
+              errorKind: cacheErrorKind,
+              authRequired: cacheAuthRequired,
+              isCurrent: cacheCurrent,
+            );
+          }
+        }
+        if (!_isDisposed) notifyListeners();
       }
     }
   }
@@ -1743,6 +2378,16 @@ class AppState extends ChangeNotifier {
         // Remove from failed subjects map if present
         _failedSubjectSections.remove(courseSectionId);
 
+        // A single-subject classic retry records only that subject; it never
+        // marks the whole grades resource complete.
+        unawaited(
+          _recordGradeToCache(
+            courseSectionId,
+            grade.description,
+            grade,
+            isCurrent: () => _isCurrentGradesOp(request, epoch),
+          ),
+        );
         notifyListeners();
       } catch (error) {
         if (!_isCurrentGradesOp(request, epoch)) return;
@@ -1973,6 +2618,20 @@ class AppState extends ChangeNotifier {
     try {
       if (previousOperation != null) await previousOperation;
       if (epoch != _sessionEpoch) return null;
+      // Resolve the account cache scope before credentials are cleared.
+      if (_pendingClassicCacheDeletionScope == null &&
+          _classicCacheScope == null &&
+          (_classicCache != null || _classicCacheInitInFlight != null)) {
+        try {
+          final credentials = await _classicCredentials.read();
+          if (credentials != null) {
+            _classicCacheScope = classicCacheAccountScope(credentials.username);
+          }
+        } catch (error) {
+          appLog('logout: could not resolve cache scope (${error.runtimeType})');
+        }
+      }
+      _pendingClassicCacheDeletionScope ??= _classicCacheScope;
       try {
         final prefs = await SharedPreferences.getInstance();
         final linkedRemoved = await prefs.remove(_kClassicLinked);
@@ -1992,6 +2651,14 @@ class AppState extends ChangeNotifier {
         cleanupError ??= error;
         appLog(
           'logout: could not clear portal credentials (${error.runtimeType})',
+        );
+      }
+      try {
+        await _deleteClassicCacheForAccount(epoch);
+      } catch (error) {
+        cleanupError ??= error;
+        appLog(
+          'logout: could not clear classic cache (${error.runtimeType})',
         );
       }
     } finally {
@@ -2151,6 +2818,11 @@ class AppState extends ChangeNotifier {
     schedule = const [];
     grades = const [];
     classicContent.invalidateAll();
+    _classicCacheStatus = const ClassicCacheStatus(
+      phase: ClassicSyncPhase.idle,
+      hasCachedData: false,
+      stale: true,
+    );
     _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;
@@ -2175,6 +2847,7 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     unawaited(synchronizeTodayWidgetBackgroundRefresh());
+    unawaited(synchronizeClassicCacheBackgroundRefresh());
     if (sessionClearError != null) {
       return _LogoutOutcome.sessionRemovalFailed;
     }

@@ -598,6 +598,51 @@ void main() {
     );
   });
 
+  group('cache-first stale-while-revalidate', () {
+    test('hydrated courses stay visible when revalidation fails', () async {
+      final cached = parseCourseSections(parseDocument(fixture('portal.html')));
+      final source = FlakySource()
+        ..failGets = 1
+        ..getError = const ClassicFormatException('offline');
+      source.onGet(_portalPath, fixture('portal_two_courses.html'));
+      final controller = ClassicContentController(source: source);
+      addTearDown(controller.dispose);
+
+      controller.hydrateFromCache(courses: cached);
+      expect(controller.courses, same(cached));
+
+      await controller.ensureCourses();
+
+      expect(source.log.last, 'GET $_portalPath');
+      expect(source.getCalls, 1);
+      expect(controller.courses, same(cached));
+      expect(controller.coursesError, isA<ClassicFormatException>());
+      expect(controller.coursesLoading, isFalse);
+
+      await controller.refreshCourses();
+      expect(controller.coursesError, isNull);
+      expect(controller.courses, isNot(same(cached)));
+      expect(controller.courses, isNotEmpty);
+    });
+
+    test('hydration never overwrites a live slot', () async {
+      final source = FakeClassicSource()
+        ..onGet(_portalPath, fixture('portal_two_courses.html'));
+      final controller = ClassicContentController(source: source);
+      addTearDown(controller.dispose);
+      await controller.ensureCourses();
+      final live = controller.courses;
+      final reads = source.log.length;
+
+      controller.hydrateFromCache(
+        courses: parseCourseSections(parseDocument(fixture('portal.html'))),
+      );
+
+      expect(controller.courses, same(live));
+      expect(source.log.length, reads);
+    });
+  });
+
   testWidgets('ensure called from build defers its notification', (
     tester,
   ) async {
