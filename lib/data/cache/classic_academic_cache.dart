@@ -248,16 +248,6 @@ class ClassicAcademicCache {
     }
   }
 
-  Future<void> _invalidate(String scope) async {
-    for (final file in [snapshotFile(scope), backupFile(scope), corruptFile(scope)]) {
-      try {
-        if (await file.exists()) await file.delete();
-      } on FileSystemException {
-        // Best effort; the next read will fail closed again.
-      }
-    }
-  }
-
   /// Applies [mutation] to the latest snapshot under locks.
   ///
   /// The mutation receives a freshly re-read snapshot so it can merge partial

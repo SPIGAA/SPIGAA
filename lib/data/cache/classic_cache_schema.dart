@@ -223,8 +223,8 @@ class ClassicCacheEntry {
   }
 }
 
-/// Decodes the [data] map of a [ClassicCacheEntry] into a [Map<String, CachedGradeEntry>>.
-/// Returns an empty map when [data] is null, so callers can safely iterate
+/// Decodes the [ClassicCacheEntry.data] map into a `Map<String, CachedGradeEntry>`.
+/// Returns an empty map when `data` is null, so callers can safely iterate
 /// without null checks.
 Map<String, CachedGradeEntry> decodeGradeEntries(Map<String, dynamic>? data) {
   if (data == null) return {};
@@ -238,7 +238,7 @@ Map<String, CachedGradeEntry> decodeGradeEntries(Map<String, dynamic>? data) {
   return result;
 }
 
-/// Encodes a [Map<String, CachedGradeEntry>> into the [Map<String, dynamic>> format
+/// Encodes a `Map<String, CachedGradeEntry>` into the `Map<String, dynamic>` format
 /// stored in a [ClassicCacheEntry.data] field. Each entry is serialized via [CachedGradeEntry.toJson].
 Map<String, dynamic> encodeGradeEntries(Map<String, CachedGradeEntry> subjects) {
   final result = <String, dynamic>{};
