@@ -272,6 +272,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get gradesBadgeComputed => 'calculada';
 
   @override
+  String get gradesBadgeProvisional => 'Provisória · API';
+
+  @override
+  String get gradesProvisionalUnverified => 'Não confirmada pelo SIGAA';
+
+  @override
+  String get gradesPeriodProvisional => 'inclui notas provisórias (API)';
+
+  @override
   String get gradesOutOfTen => '/10';
 
   @override

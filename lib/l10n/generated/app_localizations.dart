@@ -541,6 +541,24 @@ abstract class AppLocalizations {
   /// **'calculada'**
   String get gradesBadgeComputed;
 
+  /// No description provided for @gradesBadgeProvisional.
+  ///
+  /// In pt, this message translates to:
+  /// **'Provisória · API'**
+  String get gradesBadgeProvisional;
+
+  /// No description provided for @gradesProvisionalUnverified.
+  ///
+  /// In pt, this message translates to:
+  /// **'Não confirmada pelo SIGAA'**
+  String get gradesProvisionalUnverified;
+
+  /// No description provided for @gradesPeriodProvisional.
+  ///
+  /// In pt, this message translates to:
+  /// **'inclui notas provisórias (API)'**
+  String get gradesPeriodProvisional;
+
   /// No description provided for @gradesOutOfTen.
   ///
   /// In pt, this message translates to:

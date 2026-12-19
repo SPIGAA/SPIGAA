@@ -8,11 +8,15 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
+import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session.dart';
 import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/domain/grade_provisional.dart';
 import 'package:spigaa/features/grades/grades_screen.dart';
+import 'package:spigaa/features/grades/period_card.dart';
+import 'package:spigaa/features/grades/subject_card.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/state/classic_credentials.dart';
@@ -105,6 +109,27 @@ Future<void> _pump(WidgetTester tester, List<GradeComponent> grades) async {
   state.classicLinked = true;
   state.grades = grades;
   await pumpLocalized(tester, GradesScreen(state: state));
+}
+
+/// Minimal state that exposes a candidate-only API association to the UI.
+///
+/// The lifecycle tests own the real publication path. This subclass keeps the
+/// widget test deterministic and focused on presentation semantics.
+class _ProvisionalGradesState extends AppState {
+  _ProvisionalGradesState(
+    this.associations, {
+    this.subjectRows = const [],
+  });
+
+  final List<ProvisionalGradeAssociation> associations;
+  final List<GradeSubjectState> subjectRows;
+
+  @override
+  List<ProvisionalGradeAssociation> get provisionalGradeAssociations =>
+      List<ProvisionalGradeAssociation>.unmodifiable(associations);
+
+  @override
+  List<GradeSubjectState> get gradeSubjects => List<GradeSubjectState>.unmodifiable(subjectRows);
 }
 
 void main() {
@@ -238,6 +263,109 @@ void main() {
 
     expect(find.text('parcial (1/3)'), findsOneWidget);
   });
+
+  testWidgets('provisional API grades and period average are visibly marked', (
+    tester,
+  ) async {
+    final component = _comp('Provisional Subject', 8, [
+      GradeUnit(grade: 8, assessments: const []),
+    ]);
+    await pumpLocalized(
+      tester,
+      Scaffold(
+        body: Column(
+          children: [
+            PeriodCard(components: [component], provisionalCount: 1),
+            SubjectCard(component: component, accent: Colors.green),
+            SubjectCard(
+              component: _comp('Provisional Subject', 8, const []),
+              accent: Colors.green,
+              isProvisional: true,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('Provisória · API'), findsOneWidget);
+    expect(find.text('Não confirmada pelo SIGAA'), findsOneWidget);
+    expect(find.text('inclui notas provisórias (API)'), findsOneWidget);
+  });
+
+  testWidgets('candidate-only API grades are visibly unverified', (
+    tester,
+  ) async {
+    final component = _comp('Synthetic Course', 8, [
+      GradeUnit(grade: 8, assessments: const []),
+    ]);
+    final state = _ProvisionalGradesState([
+      ProvisionalGradeAssociation(
+        restRecordId: '501',
+        candidateSectionId: 'synthetic-section',
+        candidateDescription: 'Synthetic Course',
+        restDescription: 'Synthetic Course',
+        year: 2026,
+        term: 2,
+        record: RestGradeRecord(
+          component: component,
+          enrollmentComponentId: '501',
+        ),
+      ),
+    ])..classicLinked = true;
+    addTearDown(state.dispose);
+
+    await pumpLocalized(tester, GradesScreen(state: state));
+
+    expect(find.text('Synthetic Course'), findsOneWidget);
+    expect(find.text('Provisória · API'), findsOneWidget);
+    expect(find.text('Não confirmada pelo SIGAA'), findsOneWidget);
+    expect(find.text('inclui notas provisórias (API)'), findsOneWidget);
+  });
+
+  testWidgets(
+    'classic failure keeps the provisional card and exposes its failure',
+    (tester) async {
+      final component = _comp('Synthetic Course', 8, [
+        GradeUnit(grade: 8, assessments: const []),
+      ]);
+      const sectionId = 'synthetic-section';
+      final state = _ProvisionalGradesState(
+        [
+          ProvisionalGradeAssociation(
+            restRecordId: '501',
+            candidateSectionId: sectionId,
+            candidateDescription: 'Synthetic Course',
+            restDescription: 'Synthetic Course',
+            year: 2026,
+            term: 2,
+            record: RestGradeRecord(
+              component: component,
+              enrollmentComponentId: '501',
+            ),
+          ),
+        ],
+        subjectRows: [
+          GradeSubjectState(
+            courseSectionId: sectionId,
+            description: 'Synthetic Course',
+            error: Exception('synthetic classic failure'),
+          ),
+        ],
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+
+      await pumpLocalized(tester, GradesScreen(state: state));
+
+      expect(find.text('Synthetic Course'), findsNWidgets(2));
+      expect(find.text('Provisória · API'), findsOneWidget);
+      expect(find.text('Não confirmada pelo SIGAA'), findsOneWidget);
+      expect(
+        find.text('Não foi possível carregar do SIGAA. Tente novamente.'),
+        findsOneWidget,
+      );
+      expect(find.text('Tentar novamente'), findsOneWidget);
+    },
+  );
 
   testWidgets('empty subject says so instead of showing a number', (
     tester,

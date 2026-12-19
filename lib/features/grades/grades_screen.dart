@@ -6,6 +6,7 @@ import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/core/models/grades.dart';
 import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/domain/grade_provisional.dart';
 import 'package:spigaa/features/classic/classic_error_text.dart';
 import 'package:spigaa/features/classic/classic_link_screen.dart';
 import 'package:spigaa/features/grades/grade_failure_card.dart';
@@ -17,6 +18,29 @@ import 'package:spigaa/widgets/classic_link_prompt.dart';
 import 'package:spigaa/widgets/empty_state_card.dart';
 import 'package:spigaa/widgets/load_progress_snack_bar.dart';
 import 'package:spigaa/widgets/responsive_content.dart';
+
+/// One row presented by the grades screen.
+///
+/// Canonical classic/explicit rows keep their [GradeSubjectState]. Candidate
+/// API rows keep their [ProvisionalGradeAssociation] separately and never
+/// masquerade as a verified subject.
+class _GradeDisplayItem {
+  const _GradeDisplayItem({
+    required this.component,
+    required this.description,
+    required this.isProvisional,
+    this.subject,
+    this.provisional,
+    this.failure,
+  });
+
+  final GradeComponent? component;
+  final String description;
+  final bool isProvisional;
+  final GradeSubjectState? subject;
+  final ProvisionalGradeAssociation? provisional;
+  final GradeSubjectState? failure;
+}
 
 /// Grades: period average card + subject cards expandable into units ->
 /// evaluations.
@@ -71,9 +95,7 @@ class _GradesScreenState extends State<GradesScreen> {
   /// load ends or the grades tab is no longer selected.
   void _syncProgressSnackBar() {
     if (!mounted) return;
-    final loading =
-        widget.state.gradesLoading &&
-        widget.state.homeTabIndex == _gradesTabIndex;
+    final loading = widget.state.gradesLoading && widget.state.homeTabIndex == _gradesTabIndex;
     if (loading) {
       if (_progressSnackBar != null || _snackBarPending || _snackBarDismissed) {
         return;
@@ -170,33 +192,32 @@ class _GradesScreenState extends State<GradesScreen> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, clearance),
       itemCount: allSubjects.length + 1,
       itemBuilder: (context, i) => i == 0
-          ? PeriodCard(components: state.grades)
+          ? PeriodCard(
+              components: _periodComponents(state, allSubjects),
+              provisionalCount: allSubjects.where((s) => s.isProvisional).length,
+            )
           : _buildSubjectItem(context, state, theme, allSubjects[i - 1]),
     );
   }
 
-  /// Combines successful grades and failed subjects into a single ordered list.
+  /// Combines canonical grades, candidate-only API grades and failures into a
+  /// single ordered list.
   ///
-  /// Order: first the successful subjects (in the order their grades arrived in
-  /// `grades`), then the failed subjects that don't have a successful grade.
+  /// Canonical subjects are ordered by the grade instances in [AppState.grades].
+  /// Candidate-only API rows follow in classic-section order. Failed subjects
+  /// keep their discovery order and never produce a second card.
   ///
-  /// Identity is `courseSectionId` only. `description` is presentation data, so
-  /// it only breaks ties when picking the next subject to show — two different
-  /// sections can legitimately share a name. Each row is emitted at most once.
-  ///
-  /// Falls back to creating subject states from [state.grades] when
-  /// [state.gradeSubjects] is empty (for backward compatibility with tests
-  /// and manual grade setting).
-  List<GradeSubjectState> _buildAllSubjects(AppState state) {
+  /// A candidate section id is used only to pair the provisional value with a
+  /// possible classic failure. It is not copied into a canonical
+  /// [GradeSubjectState] and never becomes verified identity.
+  List<_GradeDisplayItem> _buildAllSubjects(AppState state) {
     // If gradeSubjects is populated (new recovery-aware flow), use it.
-    if (state.gradeSubjects.isNotEmpty) {
+    if (state.gradeSubjects.isNotEmpty || state.provisionalGradeAssociations.isNotEmpty) {
       final successful = state.gradeSubjects.where((s) => s.hasGrade).toList();
-      final failed = state.gradeSubjects
-          .where((s) => s.hasError && !s.hasGrade)
-          .toList();
+      final failed = state.gradeSubjects.where((s) => s.hasError && !s.hasGrade).toList();
 
       final emitted = <String>{};
-      final successfulOrdered = <GradeSubjectState>[];
+      final items = <_GradeDisplayItem>[];
       // Preserve the order of successful subjects as they appear in grades,
       // consuming a distinct subject per grade so a shared name cannot make the
       // same row appear twice.
@@ -204,31 +225,100 @@ class _GradesScreenState extends State<GradesScreen> {
         final match = _nextGradeSubject(successful, grade, emitted);
         if (match != null) {
           emitted.add(match.courseSectionId);
-          successfulOrdered.add(match);
+          items.add(_itemFromSubject(match));
         }
       }
-      // Add any successful subjects not in grades (shouldn't happen, but safe)
-      for (final s in successful) {
-        if (emitted.add(s.courseSectionId)) successfulOrdered.add(s);
+      // Add any successful subjects not in grades (shouldn't happen, but safe).
+      for (final subject in successful) {
+        if (emitted.add(subject.courseSectionId)) {
+          items.add(_itemFromSubject(subject));
+        }
+      }
+
+      // Candidate-only API rows stay separate from canonical grade subjects.
+      for (final association in state.provisionalGradeAssociations) {
+        final sectionId = association.candidateSectionId;
+        if (emitted.contains(sectionId)) continue;
+        final canonical = state.gradeSubjects
+            .where((subject) => subject.courseSectionId == sectionId)
+            .firstOrNull;
+        // A canonical component already owns this section (classic success or
+        // an explicitly identified REST record). Never show both.
+        if (canonical != null && canonical.component != null) continue;
+
+        emitted.add(sectionId);
+        items.add(
+          _GradeDisplayItem(
+            component: association.record.toProvisionalComponent(
+              fallbackDescription: association.candidateDescription,
+            ),
+            description: association.candidateDescription,
+            isProvisional: true,
+            provisional: association,
+            failure: canonical != null && canonical.hasError ? canonical : null,
+          ),
+        );
       }
 
       // Failed subjects: preserve the order they were discovered. Re-check the
-      // emitted ids so no subject can be rendered twice.
+      // emitted ids so no subject can be rendered twice. A candidate paired
+      // with its failure is rendered by the candidate item above.
       failed.removeWhere((s) => emitted.contains(s.courseSectionId));
+      for (final subject in failed) {
+        items.add(
+          _GradeDisplayItem(
+            component: null,
+            description: subject.description,
+            isProvisional: false,
+            subject: subject,
+          ),
+        );
+      }
 
-      return [...successfulOrdered, ...failed];
+      return items;
     }
 
-    // Backward compatibility: build subject states from the grades list directly.
+    // Backward compatibility: build display items from the grades list
+    // directly. Candidate associations cannot exist without canonical subject
+    // state in this compatibility path.
     return state.grades
         .map(
-          (grade) => GradeSubjectState(
-            courseSectionId: grade.description,
-            description: grade.description,
+          (grade) => _GradeDisplayItem(
             component: grade,
+            description: grade.description,
+            isProvisional: false,
           ),
         )
         .toList();
+  }
+
+  _GradeDisplayItem _itemFromSubject(GradeSubjectState subject) {
+    return _GradeDisplayItem(
+      component: subject.component!,
+      description: subject.description,
+      isProvisional: subject.isProvisional,
+      subject: subject,
+      failure: subject.hasError ? subject : null,
+    );
+  }
+
+  /// Components used by the explicitly provisional period summary.
+  ///
+  /// Canonical grades remain in [AppState.grades]. Candidate API components are
+  /// appended only for presentation and the period card marks the summary as
+  /// provisional.
+  List<GradeComponent> _periodComponents(
+    AppState state,
+    List<_GradeDisplayItem> items,
+  ) {
+    final components = <GradeComponent>[...state.grades];
+    for (final item in items) {
+      if (item.provisional == null) continue;
+      final component = item.component;
+      if (component == null) continue;
+      components.add(component);
+    }
+    return List<GradeComponent>.unmodifiable(components);
   }
 
   /// The next not-yet-emitted successful subject for [grade].
@@ -263,26 +353,45 @@ class _GradesScreenState extends State<GradesScreen> {
     BuildContext context,
     AppState state,
     ThemeData theme,
-    GradeSubjectState subject,
+    _GradeDisplayItem item,
   ) {
-    if (subject.hasGrade) {
-      return SubjectCard(
-        component: subject.component!,
+    final component = item.component;
+    final failure = item.failure;
+    if (component != null) {
+      final gradeCard = SubjectCard(
+        component: component,
         accent: theme.colorScheme.primary,
+        isProvisional: item.isProvisional,
+        displayDescription: item.description,
       );
-    } else {
-      return GradeFailureCard(
-        subjectState: subject,
-        state: state,
-        accent: theme.colorScheme.primary,
+      if (failure == null) return gradeCard;
+      return Column(
+        children: [
+          gradeCard,
+          GradeFailureCard(
+            subjectState: failure,
+            state: state,
+            accent: theme.colorScheme.primary,
+          ),
+        ],
       );
     }
+
+    final subject = item.subject ?? failure;
+    if (subject == null) return const SizedBox.shrink();
+    return GradeFailureCard(
+      subjectState: subject,
+      state: state,
+      accent: theme.colorScheme.primary,
+    );
   }
 
   Widget? _loadingOrError(AppState state, AppLocalizations l10n) {
     final error = state.gradesError;
     final hasSubjects =
-        state.gradeSubjects.isNotEmpty || state.grades.isNotEmpty;
+        state.gradeSubjects.isNotEmpty ||
+        state.grades.isNotEmpty ||
+        state.provisionalGradeAssociations.isNotEmpty;
 
     // If there's an error AND no subjects at all (neither successful nor failed),
     // show the full-screen error state.
@@ -314,8 +423,7 @@ class _GradesScreenState extends State<GradesScreen> {
     }
 
     // If we have a needsRelink status and no subjects at all, show link prompt
-    if (state.classicData.status == ClassicDataStatus.needsRelink &&
-        !hasSubjects) {
+    if (state.classicData.status == ClassicDataStatus.needsRelink && !hasSubjects) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -335,8 +443,7 @@ class _GradesScreenState extends State<GradesScreen> {
 
     // Loading indicator only when no subjects are visible yet
     if ((state.gradesLoading ||
-            (!state.classicData.ready &&
-                state.classicSourceOverride == null)) &&
+            (!state.classicData.ready && state.classicSourceOverride == null)) &&
         !hasSubjects) {
       return ListView(
         children: const [

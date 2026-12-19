@@ -9,10 +9,26 @@ import 'package:spigaa/models.dart';
 /// Shows SIGAA's own values where it provides them and computed ones (per
 /// docs/grade-calculations.md) where it does not, always labelled as such.
 class SubjectCard extends StatelessWidget {
-  const SubjectCard({super.key, required this.component, required this.accent});
+  const SubjectCard({
+    super.key,
+    required this.component,
+    required this.accent,
+    this.isProvisional = false,
+    this.displayDescription,
+  });
 
   final GradeComponent component;
   final Color accent;
+
+  /// True for a preliminary Meu IFSC API grade awaiting classic SIGAA
+  /// verification. Marked visibly so it never looks like a verified grade.
+  final bool isProvisional;
+
+  /// Optional title to use instead of [GradeComponent.description].
+  ///
+  /// Candidate API rows use the classic subject description while keeping
+  /// the REST description in their separate provisional association.
+  final String? displayDescription;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +55,7 @@ class SubjectCard extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                component.description,
+                displayDescription ?? component.description,
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -49,14 +65,24 @@ class SubjectCard extends StatelessWidget {
               average?.value.toStringAsFixed(1) ?? '—',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
-                color: average == null
-                    ? theme.colorScheme.onSurfaceVariant
-                    : accent,
+                color: average == null ? theme.colorScheme.onSurfaceVariant : accent,
               ),
             ),
           ],
         ),
-        subtitle: _subtitle(context, average),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _subtitle(context, average, isProvisional: isProvisional),
+            if (isProvisional)
+              Text(
+                l10n.gradesProvisionalUnverified,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.tertiary,
+                ),
+              ),
+          ],
+        ),
         children: [
           if (!hasContent)
             Padding(
@@ -71,9 +97,7 @@ class SubjectCard extends StatelessWidget {
               final label = unit.isRecovery
                   ? l10n.recoveryGradeLabel(gradeText)
                   : l10n.unitGradeLabel(numbers[entry.key], gradeText);
-              final color = unit.isRecovery
-                  ? theme.colorScheme.onSurfaceVariant
-                  : accent;
+              final color = unit.isRecovery ? theme.colorScheme.onSurfaceVariant : accent;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: Column(
@@ -110,9 +134,7 @@ class SubjectCard extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           l10n.computedUnitGrade(
-                            weightedUnitGrade(unit.assessments)
-                                    ?.toStringAsFixed(1) ??
-                                '—',
+                            weightedUnitGrade(unit.assessments)?.toStringAsFixed(1) ?? '—',
                           ),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
@@ -128,25 +150,51 @@ class SubjectCard extends StatelessWidget {
     );
   }
 
-  Widget? _subtitle(BuildContext context, SubjectAverage? average) {
+  Widget _subtitle(
+    BuildContext context,
+    SubjectAverage? average, {
+    required bool isProvisional,
+  }) {
     final l10n = context.l10n;
-    if (average == null) return Text(l10n.subjectNoGrades);
     final theme = Theme.of(context);
-    final base = Text(
-      '${component.year}.${component.term}',
-      style: theme.textTheme.bodySmall,
-    );
+    final badges = <Widget>[];
+    if (isProvisional) {
+      badges.add(
+        GradeBadge(
+          label: l10n.gradesBadgeProvisional,
+          color: theme.colorScheme.tertiary,
+        ),
+      );
+    }
 
-    if (average.official) return base;
+    final Widget base;
+    if (average == null) {
+      base = Text(l10n.subjectNoGrades);
+    } else {
+      base = Text(
+        '${component.year}.${component.term}',
+        style: theme.textTheme.bodySmall,
+      );
+      if (!average.official) {
+        badges.add(
+          GradeBadge(
+            label: average.partial
+                ? l10n.gradesBadgePartial(average.gradedUnits, average.totalUnits)
+                : l10n.gradesBadgeComputed,
+            color: theme.colorScheme.secondary,
+          ),
+        );
+      }
+    }
+
+    if (badges.isEmpty) return base;
     return Row(
       children: [
         Expanded(child: base),
-        GradeBadge(
-          label: average.partial
-              ? l10n.gradesBadgePartial(average.gradedUnits, average.totalUnits)
-              : l10n.gradesBadgeComputed,
-          color: theme.colorScheme.secondary,
-        ),
+        for (var i = 0; i < badges.length; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
+          badges[i],
+        ],
       ],
     );
   }

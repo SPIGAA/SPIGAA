@@ -180,6 +180,9 @@
     }
   },
   "gradesBadgeComputed": "calculada",
+  "gradesBadgeProvisional": "Provisória · API",
+  "gradesProvisionalUnverified": "Não confirmada pelo SIGAA",
+  "gradesPeriodProvisional": "inclui notas provisórias (API)",
   "gradesOutOfTen": "/10",
   "profileTitle": "Perfil",
   "licensesButton": "Licenças de código aberto",

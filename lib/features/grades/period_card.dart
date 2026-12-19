@@ -6,9 +6,17 @@ import 'package:spigaa/models.dart';
 
 /// Header card with the period-wide average.
 class PeriodCard extends StatelessWidget {
-  const PeriodCard({super.key, required this.components});
+  const PeriodCard({
+    super.key,
+    required this.components,
+    this.provisionalCount = 0,
+  });
 
   final List<GradeComponent> components;
+
+  /// How many visible components are provisional API values awaiting SIGAA
+  /// verification. Shown so the period average never looks fully verified.
+  final int provisionalCount;
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +75,13 @@ class PeriodCard extends StatelessWidget {
               GradeBadge(
                 label: l10n.gradesComputedSubjects(computed),
                 color: theme.colorScheme.secondary,
+              ),
+            ],
+            if (provisionalCount > 0) ...[
+              const SizedBox(height: 8),
+              GradeBadge(
+                label: l10n.gradesPeriodProvisional,
+                color: theme.colorScheme.tertiary,
               ),
             ],
           ],
