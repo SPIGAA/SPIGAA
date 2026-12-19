@@ -53,7 +53,7 @@ class CacheFileLock {
         lockFile,
         marker,
         staleTimeout: staleTimeout,
-        blocking: true,
+        blocking: false,
       );
       if (held != null) {
         try {
@@ -99,9 +99,7 @@ class CacheFileLock {
     try {
       await lockFile.parent.create(recursive: true);
       handle = await lockFile.open(mode: FileMode.append);
-      await handle.lock(
-        blocking ? FileLock.blockingExclusive : FileLock.exclusive,
-      );
+      await handle.lock(FileLock.exclusive);
     } on FileSystemException catch (_) {
       if (handle != null) {
         try {
@@ -153,18 +151,51 @@ class CacheFileLock {
     }
   }
 
-  static Future<void> _recoverStaleMarker(File marker, Duration staleTimeout) async {
+  static Future<void> _recoverStaleMarker(
+    File marker,
+    Duration staleTimeout,
+  ) async {
     try {
       final stat = marker.statSync();
       if (DateTime.now().difference(stat.modified) < staleTimeout) return;
-      final stale = File(
-        '${marker.path}.stale.$pid.${Random().nextInt(1 << 32)}',
+
+      // Atomically claim the candidate marker by renaming it to a
+      // contender-specific quarantine path. The renamer is the only code that
+      // can reclaim that exact directory entry; if a live owner replaced it,
+      // POSIX rename semantics will move the replacement, and we discard only
+      // the stale snapshot after revalidating token/time from the quarantine.
+      final quarantine = File(
+        '${marker.path}.recovery.$pid.${Random().nextInt(1 << 32)}',
       );
-      marker.renameSync(stale.path);
       try {
-        stale.deleteSync();
+        await marker.rename(quarantine.path);
       } on FileSystemException {
-        // Best effort; the renamed marker is never contended again.
+        return;
+      }
+
+      try {
+        final token = await quarantine.readAsString();
+        final quarantineStat = await quarantine.stat();
+        if (quarantineStat.modified.year < 0) return;
+        if (DateTime.now().difference(quarantineStat.modified) < staleTimeout) {
+          // The marker was refreshed between the initial check and rename.
+          // Restore it only if no replacement holder created the live marker.
+          if (!await marker.exists()) {
+            await quarantine.rename(marker.path);
+          }
+          return;
+        }
+        // token is intentionally read but never trusted as a live owner proof;
+        // stale recovery is safe only after an age revalidation under rename.
+        assert(token.isNotEmpty);
+      } catch (_) {
+        // Continue cleanup; the quarantined artifact is abandoned.
+      } finally {
+        try {
+          await quarantine.delete();
+        } on FileSystemException {
+          // Quarantine cleanup is best effort.
+        }
       }
     } on FileSystemException {
       // Marker disappeared or another contender is recovering it.
