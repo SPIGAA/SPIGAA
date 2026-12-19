@@ -14,6 +14,8 @@ const String sessionOwnerKey = 'next_class_widget_owner';
 const String sessionOwnerTransferKey = 'next_class_widget_owner_transfer';
 const String _sessionLockFileName = 'spigaa-session-record.lock';
 const String _markerGuardFileName = 'spigaa-session-record.lock.guard';
+const Duration _markerGuardStaleTimeout = Duration(seconds: 10);
+const Duration _markerGuardRetryDelay = Duration(milliseconds: 2);
 const String _markerAcquiredCommand = 'acquired';
 const String _markerReleasedCommand = 'marker-released';
 const String _recoveryClaimedCommand = 'recovery-claimed';
@@ -49,19 +51,83 @@ class _IncompleteMarkerCleanupException implements Exception {
   final Object cause;
 }
 
+int _markerGuardSequence = 0;
+
+Future<void> _recoverStaleMarkerGuard(File guardFile) async {
+  try {
+    final stat = guardFile.statSync();
+    if (DateTime.now().difference(stat.modified) < _markerGuardStaleTimeout) {
+      return;
+    }
+    final staleGuard = File(
+      '${guardFile.path}.stale.$pid.${_markerGuardSequence++}',
+    );
+    guardFile.renameSync(staleGuard.path);
+    try {
+      staleGuard.deleteSync();
+    } on PathNotFoundException {
+      // Already cleaned up.
+    }
+  } on PathNotFoundException {
+    // The guard was released while we were checking it.
+  } on FileSystemException {
+    // Keep retrying; another contender may still be releasing the guard.
+  }
+}
+
 Future<T> _withMarkerGuard<T>(Future<T> Function() operation) async {
   final guardFile = File('${Directory.systemTemp.path}/$_markerGuardFileName');
-  final handle = await guardFile.open(mode: FileMode.append);
-  var locked = false;
+  final token =
+      '$pid-${Isolate.current.hashCode}-${_markerGuardSequence++}-'
+      '${DateTime.now().microsecondsSinceEpoch}';
+  while (true) {
+    try {
+      guardFile.createSync(exclusive: true);
+      try {
+        guardFile.writeAsStringSync(token);
+      } catch (_) {
+        try {
+          if (guardFile.readAsStringSync().isEmpty) guardFile.deleteSync();
+        } on FileSystemException {
+          // Leave recovery to the stale-guard cleanup.
+        }
+        rethrow;
+      }
+      break;
+    } on PathExistsException {
+      await _recoverStaleMarkerGuard(guardFile);
+      await Future<void>.delayed(_markerGuardRetryDelay);
+    }
+  }
+  final heartbeat = Timer.periodic(const Duration(seconds: 2), (_) {
+    try {
+      if (guardFile.readAsStringSync() == token) {
+        guardFile.setLastModifiedSync(DateTime.now());
+      }
+    } on FileSystemException {
+      // The guard may have been recovered as stale while we held it.
+    }
+  });
   try {
-    await handle.lock(FileLock.blockingExclusive);
-    locked = true;
     return await operation();
   } finally {
+    heartbeat.cancel();
     try {
-      if (locked) await handle.unlock();
-    } finally {
-      await handle.close();
+      if (guardFile.readAsStringSync() == token) {
+        final releasedGuard = File(
+          '${guardFile.path}.released.$pid.${_markerGuardSequence++}',
+        );
+        guardFile.renameSync(releasedGuard.path);
+        try {
+          releasedGuard.deleteSync();
+        } on PathNotFoundException {
+          // Already cleaned up.
+        }
+      }
+    } on PathNotFoundException {
+      // The guard was already released.
+    } on FileSystemException catch (error) {
+      _logLockCleanupFailure(error);
     }
   }
 }
