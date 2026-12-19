@@ -5,6 +5,21 @@ library;
 
 import 'package:spigaa/core/models/grades.dart';
 
+/// Where a subject's currently displayed grade came from.
+enum GradeSource {
+  /// Authoritative grade parsed from SIGAA's classic "Ver Notas" report.
+  sigaaClassic,
+
+  /// Preliminary grade from the meu IFSC REST API attached through an
+  /// explicitly published, exact section id. Never presented as a verified
+  /// SIGAA grade.
+  ///
+  /// Name-matched candidate associations do not use this enum: they remain in
+  /// the separate provisional-association state and never enter a canonical
+  /// [GradeSubjectState].
+  apiProvisional,
+}
+
 /// Sentinel meaning "keep the current value" in [GradeSubjectState.copyWith]
 /// and in `AppState`'s subject-state updates: omitting the argument keeps the
 /// current value, passing `null` removes it.
@@ -17,6 +32,7 @@ class GradeSubjectState {
     required this.description,
     this.component,
     this.error,
+    this.source,
     this.retrying = false,
     this.retryAttempt = 0,
   });
@@ -33,20 +49,33 @@ class GradeSubjectState {
   /// Failure cause, if the subject failed to load.
   final Object? error;
 
-  /// Whether a retry for this subject is currently in flight.
+  /// Provenance of [component]: classic SIGAA or provisional REST API.
+  final GradeSource? source;
+
+  /// Whether a per-subject retry is currently in flight.
   final bool retrying;
 
-  /// Current retry attempt number (0 = not retrying, 1 = first retry, etc.).
+  /// Attempt number of the in-flight retry, when [retrying] is true.
   final int retryAttempt;
+
+  /// Whether the visible grade is provisional REST data awaiting verification.
+  bool get isProvisional => source == GradeSource.apiProvisional && component != null;
+
+  /// Whether this subject has a successful grade.
+  bool get hasGrade => component != null;
+
+  /// Whether this subject has a failure.
+  bool get hasError => error != null;
 
   /// Creates a copy with the given fields replaced.
   ///
-  /// `component` and `error` use a sentinel so a caller can CLEAR them:
-  /// omitting the argument keeps the current value, passing `null` removes it.
-  /// (A plain `??` would make "clear the error" impossible.)
+  /// `component`, `error`, and `source` use a sentinel so a caller can CLEAR
+  /// them: omitting the argument keeps the current value, passing `null`
+  /// removes it.
   GradeSubjectState copyWith({
     Object? component = keepGradeSubjectValue,
     Object? error = keepGradeSubjectValue,
+    Object? source = keepGradeSubjectValue,
     bool? retrying,
     int? retryAttempt,
     String? description,
@@ -58,16 +87,11 @@ class GradeSubjectState {
           ? this.component
           : component as GradeComponent?,
       error: identical(error, keepGradeSubjectValue) ? this.error : error,
+      source: identical(source, keepGradeSubjectValue) ? this.source : source as GradeSource?,
       retrying: retrying ?? this.retrying,
       retryAttempt: retryAttempt ?? this.retryAttempt,
     );
   }
-
-  /// Whether this subject has a successful grade.
-  bool get hasGrade => component != null;
-
-  /// Whether this subject has a failure.
-  bool get hasError => error != null;
 
   @override
   bool operator ==(Object other) =>
@@ -78,6 +102,7 @@ class GradeSubjectState {
           description == other.description &&
           component == other.component &&
           error == other.error &&
+          source == other.source &&
           retrying == other.retrying &&
           retryAttempt == other.retryAttempt;
 
@@ -87,6 +112,7 @@ class GradeSubjectState {
     description,
     component,
     error,
+    source,
     retrying,
     retryAttempt,
   );
@@ -94,7 +120,8 @@ class GradeSubjectState {
   @override
   String toString() =>
       'GradeSubjectState(courseSectionId: $courseSectionId, '
-      'description: $description, hasGrade: $hasGrade, hasError: $hasError, '
+      'description: $description, source: ${source?.name}, '
+      'hasGrade: $hasGrade, hasError: $hasError, '
       'retrying: $retrying, retryAttempt: $retryAttempt)';
 }
 
@@ -139,9 +166,7 @@ List<GradeSubjectState> reconcileGradeSubjectRows(
       retrying: retrying,
       retryAttempt: retrying ? row.retryAttempt : 0,
     );
-    if (normalized.component == null &&
-        normalized.error == null &&
-        !normalized.retrying) {
+    if (normalized.component == null && normalized.error == null && !normalized.retrying) {
       continue;
     }
     reconciled.add(normalized);
@@ -157,13 +182,14 @@ GradeSubjectState _mergeGradeSubjectRows(
   GradeSubjectState a,
   GradeSubjectState b,
 ) {
-  final retryAttempt = a.retryAttempt > b.retryAttempt
-      ? a.retryAttempt
-      : b.retryAttempt;
+  final retryAttempt = a.retryAttempt > b.retryAttempt ? a.retryAttempt : b.retryAttempt;
+  final component = a.component ?? b.component;
+  final source = a.component != null ? a.source : b.source;
   return a.copyWith(
     description: _displayDescription(a, b),
-    component: a.component ?? b.component,
+    component: component,
     error: a.error ?? b.error,
+    source: source,
     retrying: a.retrying || b.retrying,
     retryAttempt: retryAttempt,
   );
@@ -172,10 +198,8 @@ GradeSubjectState _mergeGradeSubjectRows(
 /// Picks the display name to keep when merging rows: prefer a real subject name
 /// over a placeholder that only repeats the id. Presentation only.
 String _displayDescription(GradeSubjectState a, GradeSubjectState b) {
-  final aIsPlaceholder =
-      a.description.isEmpty || a.description == a.courseSectionId;
-  final bIsPlaceholder =
-      b.description.isEmpty || b.description == b.courseSectionId;
+  final aIsPlaceholder = a.description.isEmpty || a.description == a.courseSectionId;
+  final bIsPlaceholder = b.description.isEmpty || b.description == b.courseSectionId;
   if (aIsPlaceholder && !bIsPlaceholder) return b.description;
   return a.description;
 }

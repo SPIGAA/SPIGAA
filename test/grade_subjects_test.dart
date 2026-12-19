@@ -161,4 +161,43 @@ void main() {
     // The display name keeps the real name, never the id placeholder.
     expect(reconciled.first.description, 'B');
   });
+  test('provenance is preserved by copyWith and row merging', () {
+    final provisionalComponent = _comp('Synthetic Course', 8);
+    final classicComponent = _comp('Synthetic Course', 3);
+    final provisional = GradeSubjectState(
+      courseSectionId: id,
+      description: 'Synthetic Course',
+      component: provisionalComponent,
+      source: GradeSource.apiProvisional,
+    );
+
+    expect(provisional.isProvisional, isTrue);
+    // Omitting source keeps it; passing null clears it explicitly.
+    expect(provisional.copyWith(retrying: true).source, GradeSource.apiProvisional);
+    expect(provisional.copyWith(source: null).source, isNull);
+    expect(
+      provisional.copyWith(source: GradeSource.sigaaClassic).source,
+      GradeSource.sigaaClassic,
+    );
+
+    final merged = reconcileGradeSubjectRows([
+      provisional,
+      GradeSubjectState(
+        courseSectionId: id,
+        description: 'Synthetic Course',
+        error: 'boom',
+      ),
+    ], activeRetries: {}).single;
+    expect(merged.source, GradeSource.apiProvisional);
+    expect(merged.error, 'boom');
+
+    final verified = GradeSubjectState(
+      courseSectionId: id,
+      description: 'Synthetic Course',
+      component: classicComponent,
+      source: GradeSource.sigaaClassic,
+    );
+    expect(verified, isNot(provisional));
+  });
+
 }

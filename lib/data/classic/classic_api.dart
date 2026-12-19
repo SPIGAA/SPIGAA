@@ -13,6 +13,7 @@ import 'package:spigaa/core/contracts/classic_exceptions.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/core/models/grade_scrape_priority.dart';
 import 'package:spigaa/core/models/grades.dart';
 import 'package:spigaa/core/models/quiz.dart';
 import 'package:spigaa/data/classic/absence_parser.dart';
@@ -38,6 +39,18 @@ typedef _GradeTarget = ({
   String periodText,
   JsfForm form,
 });
+
+/// Resolves an ordering of current sections for classic scraping, putting
+/// courses with missing/incomplete API data first.
+///
+/// [sections] carries the portal's current section identities; [scrapeSections]
+/// carries scheduling-only listing metadata (description/period/code) and must
+/// never be used to attach REST grades to a section.
+typedef GradeSectionPrioritizer =
+    Future<List<String>> Function(
+      List<CourseSection> sections,
+      List<GradeScrapeSection> scrapeSections,
+    );
 
 /// Fetches SIGAA pages through [source] and parses them into models.
 class ClassicApi {
@@ -72,6 +85,10 @@ class ClassicApi {
   /// subjects by identity instead of guessing from the display name.
   /// [onSubjectFailed] fires once per failed subject after retries are
   /// exhausted (or immediately for permanent and session failures).
+  /// [onSubjectEmpty] fires when a class has no "Ver Notas" submenu.
+  /// [prioritizeSections] resolves the order in which current sections are
+  /// scraped (for example, API-incomplete courses first). It runs after the
+  /// portal class list is known and before reports are opened.
   /// [onRetryEvent] emits sanitized retry lifecycle events for observability.
   /// [retryPolicy] controls transient/jsfState-failure retries (injectable delay for tests).
   /// [isStale] checked before every attempt; when true, stops the batch and
@@ -80,6 +97,8 @@ class ClassicApi {
     void Function(GradesLoadProgress progress)? onProgress,
     void Function(String courseSectionId, GradeComponent grade)? onGradeLoaded,
     void Function(ClassicGradeFailure failure)? onSubjectFailed,
+    void Function(String courseSectionId, String description)? onSubjectEmpty,
+    GradeSectionPrioritizer? prioritizeSections,
     void Function(GradeSubjectRetryEvent event)? onRetryEvent,
     ClassicGradeRetryPolicy? retryPolicy,
     bool Function()? isStale,
@@ -98,9 +117,38 @@ class ClassicApi {
         'one or more current classes are missing from the SIGAA class list',
       );
     }
-    final targets = currentSections
+    var targets = currentSections
         .map((section) => targetsById[section.courseSectionId]!)
-        .toList(growable: false);
+        .toList();
+    if (prioritizeSections != null) {
+      final scrapeSections = <GradeScrapeSection>[
+        for (final target in targets) _scrapeSectionFor(target),
+      ];
+      final prioritized = await prioritizeSections(
+        currentSections,
+        scrapeSections,
+      );
+      final rank = <String, int>{
+        for (var i = 0; i < prioritized.length; i++) prioritized[i]: i,
+      };
+      if (rank.isNotEmpty) {
+        final priorityTargets = <_GradeTarget>[];
+        final rest = <_GradeTarget>[];
+        for (final target in targets) {
+          if (rank.containsKey(target.courseSectionId)) {
+            priorityTargets.add(target);
+          } else {
+            rest.add(target);
+          }
+        }
+        priorityTargets.sort(
+          (a, b) => rank[a.courseSectionId]!.compareTo(
+            rank[b.courseSectionId]!,
+          ),
+        );
+        targets = [...priorityTargets, ...rest];
+      }
+    }
     final grades = <GradeComponent>[];
     final policy = retryPolicy ?? const ClassicGradeRetryPolicy();
     appLog('SIGAA grades: found ${targets.length} current-semester classes');
@@ -196,6 +244,10 @@ class ClassicApi {
           if (result == null) {
             appLog(
               'SIGAA grades: class ${target.courseSectionId} has no Ver Notas submenu',
+            );
+            onSubjectEmpty?.call(
+              target.courseSectionId,
+              target.description,
             );
             grade = null;
           } else {
@@ -859,6 +911,17 @@ class ClassicApi {
   }
 
   // ---------------------------------------------------------------- internals
+
+  static GradeScrapeSection _scrapeSectionFor(_GradeTarget target) {
+    final period = parsePeriodText(target.periodText);
+    return GradeScrapeSection(
+      courseSectionId: target.courseSectionId,
+      description: target.description,
+      courseCode: target.courseCode,
+      year: period.$1 == 0 ? null : period.$1,
+      term: period.$2 == 0 ? null : period.$2,
+    );
+  }
 
   Future<String> _get(String path) async {
     final html = await source.get(path);

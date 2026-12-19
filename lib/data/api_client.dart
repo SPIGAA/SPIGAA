@@ -103,6 +103,11 @@ class ApiClient {
           .map((e) => Enrollment.fromJson(e as Map<String, dynamic>))
           .toList();
 
+  Future<List<RestGradeRecord>> getGrades(int studentId) async =>
+      (await _get(Uri.parse('${AppConfig.apiBase}/v1/notas/$studentId')) as List)
+          .map((e) => RestGradeRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+
   Future<List<ScheduleDay>> getSchedule(int studentId) async =>
       (await _get(Uri.parse('${AppConfig.apiBase}/v1/horarios/$studentId'))
               as List)

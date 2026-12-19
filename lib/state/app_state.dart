@@ -13,6 +13,9 @@ import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/services.dart';
 import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/domain/grade_identity.dart';
+import 'package:spigaa/domain/grade_provisional.dart';
+import 'package:spigaa/domain/grade_scrape_priority.dart';
 import 'package:spigaa/integration/classic/classic_content_controller.dart';
 import 'package:spigaa/integration/classic/classic_data_controller.dart';
 import 'package:spigaa/integration/classic/classic_session_recovery.dart';
@@ -79,8 +82,7 @@ class AppState extends ChangeNotifier {
   /// widget tree is locked.
   @override
   void notifyListeners() {
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
       if (_notificationPending || _isDisposed) return;
       _notificationPending = true;
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -164,8 +166,7 @@ class AppState extends ChangeNotifier {
     final current = classicData.status;
     _lastClassicDataStatus = current;
 
-    if (current == ClassicDataStatus.needsRelink &&
-        previous != ClassicDataStatus.needsRelink) {
+    if (current == ClassicDataStatus.needsRelink && previous != ClassicDataStatus.needsRelink) {
       _needsRelinkSeen = true;
       // The session died: recover it automatically. Concurrent detections
       // (this transition + a grade failure) join the same cycle.
@@ -336,18 +337,14 @@ class AppState extends ChangeNotifier {
       final pending = _failedSubjectSections.entries
           .where(
             (entry) =>
-                _gradeSubjects
-                    .where((s) => s.courseSectionId == entry.key)
-                    .firstOrNull
-                    ?.hasError ==
+                _gradeSubjects.where((s) => s.courseSectionId == entry.key).firstOrNull?.hasError ==
                 true,
           )
           .toList();
       _failedSubjectSections.clear();
       if (pending.isNotEmpty) {
         await Future.wait([
-          for (final entry in pending)
-            retryGradeSubject(entry.key, section: entry.value),
+          for (final entry in pending) retryGradeSubject(entry.key, section: entry.value),
         ]);
       } else {
         // Fallback: full reload.
@@ -459,6 +456,14 @@ class AppState extends ChangeNotifier {
   /// Per-subject grade states for the recovery/retry UI.
   final List<GradeSubjectState> _gradeSubjects = [];
 
+  /// Candidate-only REST grade associations shown while classic SIGAA is
+  /// still loading.
+  ///
+  /// These entries are deliberately separate from [_gradeSubjects]: a
+  /// candidate section id is not verified identity and must never enter the
+  /// canonical subject-scoped grade state or the exact identity resolver.
+  final List<ProvisionalGradeAssociation> _provisionalGradeAssociations = [];
+
   /// Subjects with a retry in flight.
   final Set<String> _gradesRetrying = {};
 
@@ -487,16 +492,23 @@ class AppState extends ChangeNotifier {
   Locale? get localePreference => ui.localePreference;
 
   /// Preference persistence errors, keyed by the operation that failed.
-  Map<UIPreferenceOperation, Object> get preferenceErrors =>
-      ui.preferenceErrors;
+  Map<UIPreferenceOperation, Object> get preferenceErrors => ui.preferenceErrors;
 
   set localePreference(Locale? locale) {
     ui.localePreference = locale;
   }
 
   /// Per-subject grade states exposed to the UI.
-  List<GradeSubjectState> get gradeSubjects =>
-      List<GradeSubjectState>.unmodifiable(_gradeSubjects);
+  List<GradeSubjectState> get gradeSubjects => List<GradeSubjectState>.unmodifiable(_gradeSubjects);
+
+  /// Candidate-only REST grade associations exposed to the UI.
+  ///
+  /// The returned list is session-scoped and unmodifiable. Its candidate
+  /// section references are presentation hints, never verified identities.
+  List<ProvisionalGradeAssociation> get provisionalGradeAssociations =>
+      List<ProvisionalGradeAssociation>.unmodifiable(
+        _provisionalGradeAssociations,
+      );
 
   /// Subjects currently being retried.
   Set<String> get gradesRetrying => Set<String>.unmodifiable(_gradesRetrying);
@@ -645,6 +657,10 @@ class AppState extends ChangeNotifier {
     }
 
     final epoch = ++_sessionEpoch;
+    // A restore may attach a different account than the one that populated
+    // any in-memory academic state. Invalidate it before starting the new
+    // session's requests.
+    _invalidateGrades(clearGrades: true);
     status = AppStatus.restoring;
     failure = null;
     detail = '';
@@ -771,6 +787,9 @@ class AppState extends ChangeNotifier {
 
     final epoch = ++_sessionEpoch;
     _api = null;
+    // A new sign-in may be a different account. Invalidate all grade work and
+    // candidate associations from the previous session before authenticating.
+    _invalidateGrades(clearGrades: true);
     widgetCleanupStatus = WidgetCleanupStatus.idle;
     widgetCleanupError = null;
     _widgetCleanupNeedsSessionRemoval = false;
@@ -921,10 +940,12 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
-  /// Refreshes grades from the linked SIGAA WebView. Meu IFSC's
-  /// `/v1/notas` endpoint is deliberately not used because it omits some grades.
-  /// Grade errors stay local to the grades screen and do not fail sign-in or
-  /// the other Meu IFSC datasets.
+  /// Refreshes grades. Meu IFSC's `/v1/notas` endpoint is queried in parallel
+  /// as a fast provisional source; the linked SIGAA WebView stays authoritative
+  /// and completes/verifies every subject. REST records are only attached when
+  /// their section identity is verified against the current SIGAA sections
+  /// (see `lib/domain/grade_identity.dart`); API failures/empty data never block
+  /// or misrepresent the classic load.
   ///
   /// This is the explicit/forced path: it always starts a new logical
   /// operation, even when grades are loaded or another load is in flight. The
@@ -954,9 +975,7 @@ class AppState extends ChangeNotifier {
 
   /// Same readiness rules [refreshGrades] has always used.
   bool get _canLoadGrades =>
-      _api != null &&
-      classicLinked &&
-      (classicSourceOverride != null || classicData.ready);
+      _api != null && classicLinked && (classicSourceOverride != null || classicData.ready);
 
   /// Drops any loaded grades and invalidates every in-flight operation.
   ///
@@ -979,6 +998,10 @@ class AppState extends ChangeNotifier {
     }
     _gradeRetryCompleters.clear();
     _gradesRetrying.clear();
+    // Candidate associations belong to the invalidated grade operation/session.
+    // Classic verified grades may remain visible during recovery, but an
+    // unverified candidate must never survive that boundary.
+    _provisionalGradeAssociations.clear();
     if (clearGrades) {
       grades = const [];
       _gradeSubjects.clear();
@@ -1008,12 +1031,13 @@ class AppState extends ChangeNotifier {
   /// else. [description] is presentation data: two sections may share a name, so
   /// it must never be used to match rows.
   ///
-  /// `component` and `error` use the [keepGradeSubjectValue] sentinel: omitting
-  /// them keeps the current value, passing `null` clears it.
+  /// `component`, `error`, and `source` use the [keepGradeSubjectValue]
+  /// sentinel: omitting them keeps the current value, passing `null` clears it.
   void _updateSubjectState(
     String courseSectionId, {
     Object? component = keepGradeSubjectValue,
     Object? error = keepGradeSubjectValue,
+    Object? source = keepGradeSubjectValue,
     bool? retrying,
     int? retryAttempt,
     String? description,
@@ -1026,6 +1050,7 @@ class AppState extends ChangeNotifier {
       final updated = current.copyWith(
         component: component,
         error: error,
+        source: source,
         retrying: retrying,
         retryAttempt: retryAttempt,
         description: description,
@@ -1041,7 +1066,8 @@ class AppState extends ChangeNotifier {
       // the name-keyed row that existed at the time).
       if (description == null &&
           identical(component, keepGradeSubjectValue) &&
-          identical(error, keepGradeSubjectValue)) {
+          identical(error, keepGradeSubjectValue) &&
+          identical(source, keepGradeSubjectValue)) {
         return;
       }
       // Create new subject state
@@ -1052,12 +1078,32 @@ class AppState extends ChangeNotifier {
             ? null
             : component as GradeComponent?,
         error: identical(error, keepGradeSubjectValue) ? null : error,
+        source: identical(source, keepGradeSubjectValue) ? null : source as GradeSource?,
         retrying: retrying ?? false,
         retryAttempt: retryAttempt ?? 0,
       );
       _gradeSubjects.add(newState);
       notifyListeners();
     }
+  }
+
+  /// Rebuilds [grades] from the successful rows in [_gradeSubjects], preserving
+  /// each subject's own component instance and row order. Failed rows and
+  /// provisional/classic provenance stay attached to their subject identity.
+  void _syncGradesFromSubjects() {
+    final visible = <GradeComponent>[];
+    for (final subject in _gradeSubjects) {
+      final component = subject.component;
+      if (component != null) visible.add(component);
+    }
+    grades = List<GradeComponent>.unmodifiable(visible);
+  }
+
+  GradeSubjectState? _gradeSubjectFor(String courseSectionId) {
+    for (final subject in _gradeSubjects) {
+      if (subject.courseSectionId == courseSectionId) return subject;
+    }
+    return null;
   }
 
   /// Collapses [_gradeSubjects] to exactly one row per `courseSectionId`.
@@ -1099,11 +1145,189 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// Fetches `/v1/notas` for the current session. Returns null on any failure
+  /// so the classic path continues untouched and no grade state is reported as
+  /// empty. Results from a superseded operation/session are discarded.
+  Future<List<RestGradeRecord>?> _fetchRestGradeRecords(
+    ApiClient api,
+    int studentId, {
+    required int request,
+    required int epoch,
+  }) async {
+    try {
+      final records = await api.getGrades(studentId);
+      if (!_isCurrentGradesOp(request, epoch) || !identical(_api, api)) {
+        return null;
+      }
+      return records;
+    } catch (error) {
+      if (_isCurrentGradesOp(request, epoch) && identical(_api, api)) {
+        appLog(
+          'grades: Meu IFSC API unavailable (${error.runtimeType}); '
+          'continuing with SIGAA',
+        );
+      }
+      return null;
+    }
+  }
+
+  /// Publishes usable verified REST records as provisional subjects.
+  ///
+  /// A record only reaches this method through [mapRestGradesToSections], so
+  /// its [courseSectionId] is already uniquely verified against the current
+  /// SIGAA section list. Records without any grade value are never displayed
+  /// as missing/empty grades. Classic results (loaded before or afterward)
+  /// always win and are never replaced by provisional data.
+  void _publishProvisionalGrades({
+    required MappedApiGrades mapped,
+    required List<CourseSection> sections,
+    required Set<String> classicResolved,
+    required int request,
+    required int epoch,
+  }) {
+    if (!_isCurrentGradesOp(request, epoch)) return;
+    var changed = false;
+    for (final section in sections) {
+      final sectionId = section.courseSectionId;
+      if (classicResolved.contains(sectionId)) continue;
+      final record = mapped.bySectionId[sectionId];
+      if (record == null || !record.hasUsableGrades) continue;
+      final existing = _gradeSubjectFor(sectionId);
+      // Classic (or any already-confirmed component) is authoritative and is
+      // never replaced by provisional API data.
+      if (existing != null &&
+          existing.component != null &&
+          existing.source != GradeSource.apiProvisional) {
+        continue;
+      }
+      final component = record.toProvisionalComponent(
+        fallbackDescription: section.name,
+      );
+      _updateSubjectState(
+        sectionId,
+        component: component,
+        source: GradeSource.apiProvisional,
+        description: component.description,
+      );
+      changed = true;
+    }
+    if (!changed) return;
+    _syncGradesFromSubjects();
+    notifyListeners();
+  }
+
+  /// Publishes candidate-only REST grade associations for provisional display.
+  ///
+  /// The association resolver applies the conservative name/period rules. Its
+  /// candidate section id is kept outside [_gradeSubjects] and outside the
+  /// exact identity resolver. Empty REST records and sections already resolved
+  /// by classic SIGAA are never published.
+  void _publishProvisionalAssociations({
+    required List<RestGradeRecord> records,
+    required List<GradeScrapeSection> sections,
+    required Set<String> classicResolved,
+    required int request,
+    required int epoch,
+  }) {
+    if (!_isCurrentGradesOp(request, epoch)) return;
+    final associations = matchRestGradesToProvisionalCandidates(
+      records: records,
+      sections: sections,
+    );
+    final publishable = <ProvisionalGradeAssociation>[];
+    for (final association in associations) {
+      final sectionId = association.candidateSectionId;
+      if (classicResolved.contains(sectionId)) continue;
+      final existing = _gradeSubjectFor(sectionId);
+      // A canonical component (classic or explicitly identified REST data)
+      // already owns this section. A failure-only row does not: the candidate
+      // remains visible beside that failure until classic succeeds.
+      if (existing != null && existing.component != null) continue;
+      publishable.add(association);
+    }
+
+    _provisionalGradeAssociations
+      ..clear()
+      ..addAll(publishable);
+    notifyListeners();
+  }
+
+  /// Removes the candidate presentation for a section resolved by classic
+  /// SIGAA. The caller owns notification so the replacement can be published
+  /// atomically with the canonical classic row.
+  bool _removeProvisionalAssociation(String courseSectionId) {
+    final before = _provisionalGradeAssociations.length;
+    _provisionalGradeAssociations.removeWhere(
+      (association) => association.candidateSectionId == courseSectionId,
+    );
+    return _provisionalGradeAssociations.length != before;
+  }
+
   Future<void> _runGradesLoad({
     required int request,
     required int epoch,
   }) async {
-    final loaded = <GradeComponent>[];
+    final classicResolved = <String>{};
+    List<CourseSection>? mappedSections;
+    List<GradeScrapeSection>? candidateSections;
+    List<RestGradeRecord>? restRecords;
+    MappedApiGrades? mappedRest;
+    var restApplied = false;
+
+    void applyRestGrades() {
+      if (restApplied) return;
+      final sections = mappedSections;
+      final candidateSectionList = candidateSections;
+      final records = restRecords;
+      if (sections == null || candidateSectionList == null || records == null) {
+        return;
+      }
+      if (!_isCurrentGradesOp(request, epoch)) return;
+      restApplied = true;
+      final mapped = mapRestGradesToSections(
+        records: records,
+        sections: sections,
+      );
+      mappedRest = mapped;
+      _publishProvisionalGrades(
+        mapped: mapped,
+        sections: sections,
+        classicResolved: classicResolved,
+        request: request,
+        epoch: epoch,
+      );
+      _publishProvisionalAssociations(
+        records: records,
+        sections: candidateSectionList,
+        classicResolved: classicResolved,
+        request: request,
+        epoch: epoch,
+      );
+    }
+
+    // Start the REST request immediately so it runs alongside classic listing
+    // and report scraping, never behind the slowest source.
+    final restApi = _api;
+    final restStudentId = studentId;
+    final restFuture = restApi != null && restStudentId != null
+        ? _fetchRestGradeRecords(
+            restApi,
+            restStudentId,
+            request: request,
+            epoch: epoch,
+          )
+        : Future<List<RestGradeRecord>?>.value(null);
+    unawaited(
+      restFuture.then((records) {
+        if (records == null) return;
+        if (!_isCurrentGradesOp(request, epoch) || !identical(_api, restApi)) {
+          return;
+        }
+        restRecords = records;
+        applyRestGrades();
+      }),
+    );
+
     try {
       final api = ClassicApi(classicSource);
 
@@ -1115,6 +1339,39 @@ class AppState extends ChangeNotifier {
       }
 
       final result = await api.gradeComponents(
+        prioritizeSections: (sections, scrapeSections) async {
+          if (!_isCurrentGradesOp(request, epoch)) {
+            return sections.map((s) => s.courseSectionId).toList();
+          }
+          // Classic has just published the complete current section list and
+          // its period metadata. Publish exact REST records and conservative
+          // candidate-only associations now if REST is already available, then
+          // prioritize courses whose API data is missing/incomplete. Never
+          // wait on REST here, so a slow API cannot delay classic scraping.
+          if (mappedSections == null) {
+            mappedSections = sections;
+            candidateSections = scrapeSections;
+            applyRestGrades();
+          }
+          if (!_isCurrentGradesOp(request, epoch)) {
+            return sections.map((s) => s.courseSectionId).toList();
+          }
+          final records = restRecords;
+          if (records == null) {
+            return sections.map((s) => s.courseSectionId).toList();
+          }
+          final mapped =
+              mappedRest ?? mapRestGradesToSections(records: records, sections: sections);
+          final hints = matchRestGradesToScrapeCandidates(
+            records: records,
+            sections: scrapeSections,
+          );
+          return prioritizeClassicSections(
+            sections: scrapeSections,
+            mapped: mapped,
+            hints: hints,
+          );
+        },
         onProgress: (progress) {
           if (!_isCurrentGradesOp(request, epoch)) return;
           gradesProgress = progress;
@@ -1122,21 +1379,49 @@ class AppState extends ChangeNotifier {
         },
         onGradeLoaded: (courseSectionId, grade) {
           if (!_isCurrentGradesOp(request, epoch)) return;
-          loaded.add(grade);
+          classicResolved.add(courseSectionId);
+          // A successful classic report is authoritative. Remove the candidate
+          // presentation before publishing the canonical row so no duplicate or
+          // mixed-provenance card can appear.
+          _removeProvisionalAssociation(courseSectionId);
 
           // The API delivers SIGAA's own idTurma, so the subject is keyed by
           // identity even when the course list has not been loaded yet.
+          // Classic data supersedes any provisional REST row in place.
           _updateSubjectState(
             courseSectionId,
             component: grade,
             error: null,
+            source: GradeSource.sigaaClassic,
             retrying: false,
             retryAttempt: 0,
             description: grade.description,
           );
-
-          grades = List<GradeComponent>.unmodifiable(loaded);
+          _syncGradesFromSubjects();
           notifyListeners();
+        },
+        onSubjectEmpty: (courseSectionId, description) {
+          if (!_isCurrentGradesOp(request, epoch)) return;
+          classicResolved.add(courseSectionId);
+          var changed = _removeProvisionalAssociation(courseSectionId);
+          final existing = _gradeSubjectFor(courseSectionId);
+          // Classic has authoritatively confirmed there is no grade report for
+          // this section. Drop an unverified provisional value, but keep a
+          // previously classic-verified fallback untouched (recovery contract).
+          if (existing != null &&
+              existing.source == GradeSource.apiProvisional &&
+              existing.component != null) {
+            _updateSubjectState(
+              courseSectionId,
+              component: null,
+              error: null,
+              source: null,
+              description: description,
+            );
+            _syncGradesFromSubjects();
+            changed = true;
+          }
+          if (changed) notifyListeners();
         },
         onSubjectFailed: (failure) {
           if (!_isCurrentGradesOp(request, epoch)) return;
@@ -1154,7 +1439,7 @@ class AppState extends ChangeNotifier {
           }
 
           // Keep any grade this subject already has: a failed reload must not
-          // destroy valid cached data.
+          // destroy valid cached/provisional data.
           _updateSubjectState(
             courseSectionId,
             error: failure.error,
@@ -1164,8 +1449,7 @@ class AppState extends ChangeNotifier {
           );
 
           // If sessionExpired, trigger session recovery
-          if (failure.kind == ClassicGradeFailureKind.sessionExpired &&
-              !failure.cancelled) {
+          if (failure.kind == ClassicGradeFailureKind.sessionExpired && !failure.cancelled) {
             appLog(
               'grades: sessionExpired on subject ${failure.courseSectionId}; requesting recovery',
             );
@@ -1222,7 +1506,7 @@ class AppState extends ChangeNotifier {
       );
 
       if (!_isCurrentGradesOp(request, epoch)) return;
-      grades = result;
+      _syncGradesFromSubjects();
       _gradesLoaded = true;
       appLog('grades: loaded ${result.length} class reports');
     } on ClassicNeedsRelinkException catch (error) {
@@ -1241,6 +1525,22 @@ class AppState extends ChangeNotifier {
             retryAttempt: 0,
           );
         }
+      }
+      // Candidate-only rows have no canonical component yet. Attach the classic
+      // failure to their candidate subject so the UI can show both the
+      // provisional API value and the authoritative scrape failure.
+      for (final association in _provisionalGradeAssociations) {
+        final subject = _gradeSubjectFor(association.candidateSectionId);
+        if (subject != null && (subject.component != null || subject.error != null)) {
+          continue;
+        }
+        _updateSubjectState(
+          association.candidateSectionId,
+          error: error,
+          retrying: false,
+          retryAttempt: 0,
+          description: association.candidateDescription,
+        );
       }
 
       // Trigger session recovery
@@ -1364,6 +1664,10 @@ class AppState extends ChangeNotifier {
 
         if (!_isCurrentGradesOp(request, epoch)) return;
 
+        // A successful single-subject classic retry is authoritative and
+        // replaces any candidate-only presentation for the same section.
+        _removeProvisionalAssociation(courseSectionId);
+
         // Success: update subject state and grades list. The previous component
         // is captured first so the aggregated list is updated in place by
         // identity — never by display name, which another section may share.
@@ -1372,6 +1676,7 @@ class AppState extends ChangeNotifier {
           courseSectionId,
           component: grade,
           error: null,
+          source: GradeSource.sigaaClassic,
           retrying: false,
           retryAttempt: 0,
         );

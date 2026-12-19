@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session.dart';
@@ -35,7 +36,9 @@ class _StubCredentials extends ClassicCredentialsStore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('loads grades from SIGAA and never calls Meu IFSC /v1/notas', () async {
+  test(
+    'requests Meu IFSC /v1/notas and still verifies grades with SIGAA',
+    () async {
     SharedPreferences.setMockInitialValues({});
     final requestedPaths = <String>[];
     final client = MockClient((request) async {
@@ -65,6 +68,8 @@ void main() {
             200,
           );
         case '/v1/horarios/$_syntheticStudentId':
+          return http.Response('[]', 200);
+        case '/v1/notas/$_syntheticStudentId':
           return http.Response('[]', 200);
         default:
           return http.Response('Unexpected Meu IFSC request', 500);
@@ -96,9 +101,11 @@ void main() {
       state.grades.every((grade) => grade.description.trim().isNotEmpty),
       isTrue,
     );
+    expect(state.gradesError, isNull);
+    expect(state.gradeSubjects.single.source, GradeSource.sigaaClassic);
     expect(
-      requestedPaths.where((path) => path.startsWith('/v1/notas/')),
-      isEmpty,
+      requestedPaths.where((path) => path == '/v1/notas/$_syntheticStudentId'),
+      hasLength(1),
     );
 
     await state.logout();
