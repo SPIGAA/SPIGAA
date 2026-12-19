@@ -2,6 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Persisted classic-link flag (SharedPreferences bool). Shared with the
+/// background classic-cache worker, which only schedules/runs while linked.
+const String classicLinkedPreferenceKey = 'classic_linked';
+
 /// Username/password pair for the SIGAA website login.
 ///
 /// Same credentials as the auth server (confirmed with the account holder),

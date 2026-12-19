@@ -27,13 +27,25 @@ import 'package:spigaa/data/classic/classic_api.dart';
 /// gate individual calls without touching the real transport.
 typedef ClassicApiFactory = ClassicApi Function(ClassicHtmlSource source);
 
+/// Persistence seam for the persistent classic cache. Implementations store
+/// only validated classic results; the controller never passes REST data.
+abstract interface class ClassicContentCacheSink {
+  void recordCourses(List<CourseSection> courses);
+  void recordNews(List<PortalNews> items);
+  void recordActivities(List<Activity> items);
+  void recordAcademicSummary(AcademicSummary summary);
+  void recordAttendance(List<SubjectAttendance> items);
+}
+
 class ClassicContentController extends ChangeNotifier {
   ClassicContentController({
     required ClassicHtmlSource source,
     ClassicApiFactory? apiFactory,
+    this.cacheSink,
   }) : _api = (apiFactory ?? (source) => ClassicApi(source))(source);
 
   final ClassicApi _api;
+  final ClassicContentCacheSink? cacheSink;
 
   final _courses = _Slot<List<CourseSection>>();
   final _news = _Slot<List<PortalNews>>();
@@ -96,7 +108,11 @@ class ClassicContentController extends ChangeNotifier {
 
   Future<void> refreshCourses() {
     if (_disposed) return Future<void>.value();
-    return _begin(_courses, _api.courseSections);
+    return _begin(
+      _courses,
+      _api.courseSections,
+      onSuccess: (v) => cacheSink?.recordCourses(v),
+    );
   }
 
   // ------------------------------------------------------------------- news
@@ -108,7 +124,11 @@ class ClassicContentController extends ChangeNotifier {
 
   Future<void> refreshNews() {
     if (_disposed) return Future<void>.value();
-    return _begin(_news, _api.portalNews);
+    return _begin(
+      _news,
+      _api.portalNews,
+      onSuccess: (v) => cacheSink?.recordNews(v),
+    );
   }
 
   // ------------------------------------------------------------- activities
@@ -120,7 +140,11 @@ class ClassicContentController extends ChangeNotifier {
 
   Future<void> refreshActivities() {
     if (_disposed) return Future<void>.value();
-    return _begin(_activities, _api.activities);
+    return _begin(
+      _activities,
+      _api.activities,
+      onSuccess: (v) => cacheSink?.recordActivities(v),
+    );
   }
 
   // ------------------------------------------------------- academic summary
@@ -132,7 +156,11 @@ class ClassicContentController extends ChangeNotifier {
 
   Future<void> refreshAcademicSummary() {
     if (_disposed) return Future<void>.value();
-    return _begin(_academicSummary, _api.academicSummary);
+    return _begin(
+      _academicSummary,
+      _api.academicSummary,
+      onSuccess: (v) => cacheSink?.recordAcademicSummary(v),
+    );
   }
 
   // ------------------------------------------------------------- attendance
@@ -209,6 +237,9 @@ class ClassicContentController extends ChangeNotifier {
         }
         _attendanceRetrying.remove(id);
         _notify();
+        if (result.absences != null) {
+          cacheSink?.recordAttendance([result]);
+        }
       }
 
       if (identical(_attendanceRetries[id], completer)) {
@@ -224,10 +255,12 @@ class ClassicContentController extends ChangeNotifier {
     final slot = _attendance;
     final epoch = _epoch;
     final generation = ++slot.generation;
+    final preserveOnFailure = slot.preserveOnFailure;
+    slot.preserveOnFailure = false;
     slot
-      ..value = null
       ..error = null
       ..loading = true;
+    if (!preserveOnFailure) slot.value = null;
     _attendanceProgress = null;
     _invalidateAttendanceRetries();
 
@@ -285,11 +318,13 @@ class ClassicContentController extends ChangeNotifier {
         _attendanceProgress = null;
         _attendanceRetryOverrides.clear();
         _notify();
+        cacheSink?.recordAttendance(slot.value!);
       } catch (error) {
         if (!_isCurrent(slot, epoch, generation)) return;
         slot
           ..error = error
           ..loading = false;
+        if (!preserveOnFailure) slot.value = null;
         _attendanceProgress = null;
         _notify();
       } finally {
@@ -314,6 +349,56 @@ class ClassicContentController extends ChangeNotifier {
     _attendanceRetryOverrides.clear();
   }
 
+  /// Seeds slots from the persistent classic cache so data is visible before
+  /// any network round-trip. Existing live values/errors are never overwritten.
+  void hydrateFromCache({
+    List<CourseSection>? courses,
+    List<PortalNews>? news,
+    List<Activity>? activities,
+    AcademicSummary? academicSummary,
+    List<SubjectAttendance>? attendance,
+  }) {
+    if (_disposed) return;
+    var changed = false;
+    if (courses != null && _courses.value == null && _courses.error == null) {
+      _courses
+        ..value = courses
+        ..fromCache = true;
+      changed = true;
+    }
+    if (news != null && _news.value == null && _news.error == null) {
+      _news
+        ..value = news
+        ..fromCache = true;
+      changed = true;
+    }
+    if (activities != null &&
+        _activities.value == null &&
+        _activities.error == null) {
+      _activities
+        ..value = activities
+        ..fromCache = true;
+      changed = true;
+    }
+    if (academicSummary != null &&
+        _academicSummary.value == null &&
+        _academicSummary.error == null) {
+      _academicSummary
+        ..value = academicSummary
+        ..fromCache = true;
+      changed = true;
+    }
+    if (attendance != null &&
+        _attendance.value == null &&
+        _attendance.error == null) {
+      _attendance
+        ..value = attendance
+        ..fromCache = true;
+      changed = true;
+    }
+    if (changed) _notify();
+  }
+
   // ------------------------------------------------------------------ shared
 
   /// Returns the existing data immediately, joins an operation already in
@@ -322,16 +407,32 @@ class ClassicContentController extends ChangeNotifier {
   Future<void> _ensure<T>(_Slot<T> slot, Future<void> Function() refresh) {
     final inFlight = slot.inFlight;
     if (inFlight != null) return inFlight.future;
-    if (slot.value != null || slot.error != null) return Future<void>.value();
+    if (slot.value != null) {
+      // Cache-first: the first ensure after hydration validates it in the
+      // background while keeping the cached data visible if that fails.
+      if (slot.fromCache) {
+        slot.fromCache = false;
+        slot.preserveOnFailure = true;
+        return refresh();
+      }
+      return Future<void>.value();
+    }
+    if (slot.error != null) return Future<void>.value();
     return refresh();
   }
 
   /// Starts one logical load for [slot]. Starting a newer operation bumps the
   /// slot generation, so the previous one can no longer write anything.
-  Future<void> _begin<T>(_Slot<T> slot, Future<T> Function() fetch) {
+  Future<void> _begin<T>(
+    _Slot<T> slot,
+    Future<T> Function() fetch, {
+    void Function(T value)? onSuccess,
+  }) {
     final epoch = _epoch;
     final generation = ++slot.generation;
+    final preserveOnFailure = slot.preserveOnFailure;
     slot
+      ..preserveOnFailure = false
       ..loading = true
       ..error = null;
 
@@ -345,14 +446,17 @@ class ClassicContentController extends ChangeNotifier {
         if (!_isCurrent(slot, epoch, generation)) return;
         slot
           ..value = value
+          ..fromCache = false
           ..loading = false;
+        onSuccess?.call(value);
         _notify();
       } catch (error) {
         if (!_isCurrent(slot, epoch, generation)) return;
         // Drop stale data on failure so the error (and retry affordance) is
-        // visible instead of being hidden behind the old list.
+        // visible instead of being hidden behind the old list. A hydrated
+        // cache value is kept as known-good fallback when validation fails.
+        if (!preserveOnFailure) slot.value = null;
         slot
-          ..value = null
           ..error = error
           ..loading = false;
         _notify();
@@ -422,6 +526,8 @@ class _Slot<T> {
   T? value;
   Object? error;
   bool loading = false;
+  bool fromCache = false;
+  bool preserveOnFailure = false;
   Completer<void>? inFlight;
   int generation = 0;
 
@@ -431,6 +537,8 @@ class _Slot<T> {
     value = null;
     error = null;
     loading = false;
+    fromCache = false;
+    preserveOnFailure = false;
     // Release awaiters of an operation whose result is now guaranteed to be
     // discarded, instead of making them wait for the transport to return.
     if (pending != null && !pending.isCompleted) pending.complete();
