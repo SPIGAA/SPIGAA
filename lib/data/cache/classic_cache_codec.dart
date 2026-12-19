@@ -7,7 +7,7 @@ library;
 
 import 'package:spigaa/core/models/classic.dart';
 import 'package:spigaa/core/models/grades.dart';
-import 'package:spigaa/data/cache/classic_cache_schema.dart';
+
 
 Map<String, dynamic> encodeCourseSection(CourseSection section) => {
   'courseSectionId': section.courseSectionId,
@@ -56,12 +56,13 @@ Map<String, dynamic> encodeGradeComponent(GradeComponent component) => {
 GradeComponent? decodeGradeComponent(Object? raw) {
   if (raw is! Map) return null;
   final description = raw['description'];
+  if (description is! String) return null;
   final year = raw['year'];
+  if (year is! int) return null;
   final term = raw['term'];
+  if (term is! int) return null;
   final unitsRaw = raw['units'];
-  if (description is! String || year is! int || term is! int || unitsRaw is! List) {
-    return null;
-  }
+  if (unitsRaw is! List) return null;
   final units = <GradeUnit>[];
   for (final unitRaw in unitsRaw) {
     if (unitRaw is! Map) return null;
@@ -92,7 +93,9 @@ GradeComponent? decodeGradeComponent(Object? raw) {
     );
   }
   final average = raw['officialAverage'];
+  if (average != null && average is! num) return null;
   final finalResult = raw['finalResult'];
+  if (finalResult != null && finalResult is! num) return null;
   return GradeComponent(
     description: description,
     officialAverage: average is num ? average : null,
@@ -135,12 +138,12 @@ AcademicSummary? decodeAcademicSummary(Object? raw) {
   CourseIntegralization? integralization;
   final integralizationRaw = raw['integralization'];
   if (integralizationRaw is Map) {
-    final percent = integralizationRaw['percentComplete'];
+    final percentRaw = integralizationRaw['percentComplete'];
     integralization = CourseIntegralization(
       pendingRequiredHours: integralizationRaw['pendingRequiredHours'] as String?,
       pendingElectiveHours: integralizationRaw['pendingElectiveHours'] as String?,
       totalCurriculumHours: integralizationRaw['totalCurriculumHours'] as String?,
-      percentComplete: percent is num ? percent.toDouble() : null,
+      percentComplete: percentRaw is num ? percentRaw.toDouble() : null,
       percentText: integralizationRaw['percentText'] as String?,
     );
   }
@@ -421,36 +424,4 @@ List<T>? decodeList<T>(Object? raw, T? Function(Object?) decodeItem) {
     result.add(decoded);
   }
   return result;
-}
-
-/// Decodes the per-subject grade map stored under the `grades` resource.
-/// Entries whose key does not match their `courseSectionId` are discarded:
-/// subject identity is always the exact classic `courseSectionId`.
-Map<String, CachedGradeEntry> decodeGradeEntries(Object? raw) {
-  if (raw is! Map) return const {};
-  final subjectsRaw = raw['subjects'];
-  if (subjectsRaw is! Map) return const {};
-  final result = <String, CachedGradeEntry>{};
-  for (final entry in subjectsRaw.entries) {
-    final key = entry.key;
-    if (key is! String) continue;
-    final decoded = CachedGradeEntry.fromJson(entry.value);
-    if (decoded == null || decoded.courseSectionId != key) continue;
-    result[key] = decoded;
-  }
-  return result;
-}
-
-/// Encodes the per-subject grade map. Component payloads are validated with
-/// the decoder so malformed data can never be written as a complete grade.
-Map<String, dynamic> encodeGradeEntries(Map<String, CachedGradeEntry> entries) {
-  final subjects = <String, dynamic>{};
-  for (final entry in entries.values) {
-    if (entry.status == GradeEntryStatus.complete &&
-        decodeGradeComponent(entry.componentJson) == null) {
-      continue;
-    }
-    subjects[entry.courseSectionId] = entry.toJson();
-  }
-  return {'subjects': subjects};
 }
