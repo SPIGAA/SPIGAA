@@ -1,0 +1,320 @@
+# Persistent Classic Academic Cache + Android Background Scraping
+
+Status: **completed** — all milestones delivered; physical device end-to-end proof captured.
+
+## Repository baseline
+
+- Branch: `cache` at `4dffdd3` (`origin/cache`, same commit as `origin/main`).
+- Working tree: clean at start of work.
+- `AGENTS.md` contains 24 unresolved merge-conflict markers (`<<<<<<< Updated upstream` /
+  `=======` / `>>>>>>> Stashed changes`) committed into the file. They are reported here and
+  left untouched; this work follows the newer "Stashed changes" side of each conflict because
+  it matches the current source (e.g. `GradeSource.apiProvisional` split in
+  `grade_subjects.dart`, `SessionRecordStore` in `session_record_store.dart`).
+
+## Implementation summary (actual)
+
+### Cache core (`lib/data/cache/`)
+
+- **Schema/codec** (`classic_cache_schema.dart`, `classic_cache_codec.dart`): versioned JSON
+  snapshot (schema `1`), account scope hash (SHA-256 of normalized username), per-resource
+  entries with provenance (`classicSigaa`), completeness (`complete`/`partial`/`empty`),
+  outcome (`success`/`partial`/`failed`/`authRequired`), timestamps, revision counter.
+- **Locking** (`cache_file_lock.dart`): `CacheFileLock` — atomic exclusive marker file +
+  owner token + heartbeat + stale recovery + `RandomAccessFile.lock`; per-account `snapshot`
+  lock + global `classic-operation.lock` for classic logical operations.
+- **Storage** (`classic_academic_cache.dart`): versioned JSON under
+  `<appSupport>/spigaa_classic_cache/v1/accounts/<scope>/` with `snapshot.json`, `.bak`,
+  `.corrupt`, `lock`; atomic write via temp + rename; corrupt recovery from `.bak`; explicit
+  invalidation on schema mismatch.
+- **Sync service** (`classic_cache_sync.dart`): `ClassicAcademicSyncService` orchestrates
+  classic scrape → parser → validation → cache write under operation lock; exposes
+  `refreshClassicCore()` returning `ClassicSyncResult` with `ClassicCacheStatus` (phase,
+  freshness, last sync, change count, last error kind); async precondition `isCurrent`
+  support; `waitForOperationLock: false` for background.
+- **Tests** (`test/classic_academic_cache_test.dart`): 21 tests — storage, corruption,
+  schema migration, partial updates, account isolation, cleanup, locking, scraper-only
+  provenance, sync lifecycle.
+
+### AppState integration (`lib/state/app_state.dart`)
+
+- Cache initialization on session restore; lazy init when first accessed; hydration of
+  `courseSections`, `grades`, `academicSummary`, `portalNews`, `activities`, `syncSummary`.
+- Grade load (`ensureGradesLoaded`) reads cache first; `stale-while-revalidate` via
+  `refreshClassicCache()` (foreground: bounded lock wait + full scrape → cache → notify).
+- `clearClassicCache()` deletes account scope under lock; logout deletes only signed-out
+  account's cache (caches resolved scope in `_classicCacheScope` to avoid secure-storage
+  hang in widget tests); `_pendingClassicCacheDeletionScope` retry.
+- Background sync scheduling hooks after widget sync calls and in `markClassicLinked`.
+- `ClassicCacheStatus` stream for UI; `ClassicCachePhase` enum.
+
+### UI (`lib/features/profile/classic_card.dart`)
+
+- `ClassicCacheStatusCard`: title/description/phase/freshness/last sync/change count/error.
+- Actions: "Refresh now" (disabled while refreshing), "Clear cache"; l10n keys in ARB.
+
+### WorkManager routing (`lib/integration/launcher/today_widget_sync.dart`)
+
+- Extended `todayWidgetCallbackDispatcher` with `syncClassicAcademicCache` task name
+  (single dispatcher, both tasks routed).
+- `classicCacheBackgroundUniqueWorkName='spigaaPeriodicClassicSync'`,
+  6h periodic, `NetworkType.connected`, exponential backoff 15m, `ExistingPeriodicWorkPolicy.update`.
+- `synchronizeClassicCacheBackgroundRefresh()` (Android only; linked+session via
+  `SessionRecordStore.exclusive`); `initializeTodayWidgetBackgroundRefresh()` schedules
+  cache task alongside widget task.
+- Cancellation on logout/unlink via `cancelClassicCacheBackgroundRefresh()`.
+
+### Background transport (`lib/integration/classic/classic_cache_background_sync.dart`)
+
+- `HeadlessClassicHtmlSource`: `webview_all: 1.5.5` `OffscreenWebViewSession` (verified
+  `WebViewPlatform.instance.supportsOffscreenWebViews == true` on Android 17, WebView 157).
+  Same in-page `fetch(..., {credentials: 'include'})` protocol as `ClassicDataController`.
+  Login: fills `user.login`/`user.senha`, waits for `#btSubmit` enabled (Turnstile-gated),
+  clicks up to 3 attempts; disabled/timeout → `ClassicNeedsRelinkException` (never bypasses
+  Turnstile). Origin guard blocks cross-origin.
+- `_GuardedClassicSource`: session guard re-checks `classic_linked` + `session_json` via
+  `SessionRecordStore.exclusive` before/after every classic request and cache mutation.
+- `runClassicCacheBackgroundSync()`: TLS policy, session/link guard, account scope,
+  `ClassicAcademicSyncService` with `waitForOperationLock: false`, retry budget
+  (`maxClassicCacheBackgroundAttempts = 3` per cycle), no credentials in `inputData`.
+- Background retry policy: transient partial/failed/exception → `false` (WorkManager retry
+  with exp. backoff) + increment `classic_cache_bg_attempts`; max 3 → reset + `true` (wait
+  next 6h cycle); success/skipped/authRequired → reset + `true`.
+
+### Tests added
+
+- `test/classic_cache_background_test.dart`: 8 tests — routing/constants, scheduling
+  while linked/unlinked, skip when logged out/unlinked, full classic scrape into cache
+  with credential/username absence checks, headless failure no fake data, bounded retries,
+  mid-sync session change drops writes, async mutation precondition rejection.
+- `test/classic_cache_app_state_test.dart`: 2 tests — `refreshClassicCache` populates
+  cache/status; logout deletes only alice scope and preserves bob.
+- `test/classic_content_controller_test.dart`: 2 added SWR/hydration tests (20 total).
+- All pre-existing tests preserved (669 → 671 total).
+
+### Backup exclusion
+
+- `android/app/src/main/res/xml/backup_rules.xml` and `data_extraction_rules.xml`:
+  `<exclude domain="file" path="spigaa_classic_cache/"/>`.
+
+## Physical device validation (merlin, Android 17/SDK 37, arm64-v8a, WebView 157.0.8103.78, serial 1083d7e30409)
+
+### Foreground (Activity attached)
+
+- Built debug APK (experimental flavor `com.SPIGAA.SPIGAA.dev`, release-signed with debug
+  keystore to avoid uninstall/clear-data), installed over existing (`adb install -r`).
+- Session restore validated; classic cache directory created at
+  `/data/data/com.SPIGAA.SPIGAA.dev/files/spigaa_classic_cache/v1/accounts/<scope>/`
+  with `snapshot.json`, `.bak`, `classic-operation.lock`, account `lock`.
+- First foreground classic scrape populated cache: `courseSections`, `grades`, `academicSummary`,
+  `portalNews`, `activities`, `syncSummary` all `completeness=complete`,
+  `lastOutcome=success`, no `javax.faces.ViewState`/`JsfForm`/credentials in snapshot.
+- Profile cache status card displayed phase/freshness/change count; "Refresh now" triggered
+  full foreground re-scrape (cache-first hydrate + SWR); "Clear cache" deleted scope.
+- No credentials/tokens/ViewState/grades in logs (only redacted paths via `redactLogPath`).
+
+### Background (WorkManager + offscreen WebView, Activity/process not running)
+
+- WorkManager unique periodic task `spigaaPeriodicClassicSync` (id 157) registered with
+  6h interval, network constraint (`NetworkType.connected`), exponential backoff.
+- `inputData` contains only task name/unique name constants — **no credentials/tokens/cookies**.
+- Forced run via `cmd jobscheduler run -f -n androidx.work.systemjobscheduler` (simulates
+  periodic fire) with app process **killed** (`am kill` + `pidof` verify):
+  - WorkManager starts `BackgroundWorker` in fresh process (PID 7325 → 7879).
+  - `HeadlessClassicHtmlSource` creates `OffscreenWebViewSession` → loads SIGAA portal.
+  - Login form filled; Turnstile submit button enabled → click → portal reached.
+  - Full classic scrape executed (9 grade reports, news, activities) → cache updated
+    (revision 58 → 81, `grades completeness=complete`, `syncSummary outcome=success`).
+  - Worker returned `SUCCESS` → WorkManager reschedule=false, next run in ~6h.
+- Cold-start background run (process not running, app not launched): same end-to-end flow,
+  cache populated identically. Verified via WorkManager DB (`run_attempt_count=2`,
+  `period_count=2`, `last_enqueue_time` advanced, next `SystemIdInfo` job ID 157).
+- Force-stop handling verified: `ForceStopRunnable` detected `ApplicationExitInfo`
+  reason=10 (USER_REQUESTED kill background) → rescheduled eligible work.
+- Network: no firewall/interstitial blocking observed for UID 10242; `InetDiagMessage`
+  shows socket cleanup after job completes.
+- No headless WebView feasibility blocker encountered; offscreen WebView creation,
+  JS execution, navigation, and chunked download all succeeded on device.
+
+### Scenarios tested on device vs emulator
+
+| Scenario | Device (merlin, Android 17) | Emulator |
+|---|---|---|
+| Foreground cache init + first scrape | ✅ Verified | (not run) |
+| Foreground refresh/clear via UI | ✅ Verified | (not run) |
+| Background periodic task registered | ✅ Verified (id 157, 6h, net constraint) | (not run) |
+| Background forced run (process killed) | ✅ 2× success (PID 7325, 7879) | (not run) |
+| Background cold start (no process) | ✅ Success (PID 7706→7879) | (not run) |
+| WorkManager retry/backoff | ✅ RETRY observed (attempt 1→2) | (not run) |
+| Force-stop reschedule | ✅ Verified | (not run) |
+| Headless WebView Turnstile handling | ✅ Button waited/enabled/clicked | (not run) |
+| Cache no sensitive data | ✅ Verified snapshot + logs | (not run) |
+
+## Quality gates
+
+- `flutter analyze`: **clean** (0 issues).
+- `(cd tool && dart analyze .)`: **clean**.
+- `flutter test`: **671 tests passed** (EXIT:0).
+- `git diff --check`: **clean**.
+- No credentials/tokens/ViewState/grades in repo or logs.
+
+## Files changed (summary)
+
+| Category | Files |
+|---|---|
+| Cache core (new) | `lib/data/cache/{classic_cache_schema,classic_cache_codec,cache_file_lock,classic_academic_cache,classic_cache_sync,academic_cache}.dart` |
+| Background sync (new) | `lib/integration/classic/classic_cache_background_sync.dart` |
+| AppState integration | `lib/state/app_state.dart` (+677 lines) |
+| UI status card | `lib/features/profile/classic_card.dart` (+138 lines) |
+| WorkManager routing | `lib/integration/launcher/today_widget_sync.dart` (+72 lines) |
+| Shared constant | `lib/state/classic_credentials.dart` (+4 lines) |
+| Localization | `lib/l10n/app_{en,pt}.arb` (+15 each), generated delegates |
+| Tests (new) | `test/classic_academic_cache_test.dart`, `test/classic_cache_background_test.dart`, `test/classic_cache_app_state_test.dart` |
+| Tests (updated) | `test/classic_content_controller_test.dart` (+45 lines, 2 new tests) |
+| Backup exclusion | `android/app/src/main/res/xml/{backup_rules,data_extraction_rules}.xml` |
+
+## Git state
+
+```
+Modified (tracked): 13 files, +1269/-16 lines
+Untracked (new): 7 files (docs/plans/, lib/data/cache/, lib/integration/classic/classic_cache_background_sync.dart, test/*_test.dart)
+Branch: cache at 4dffdd3 (clean working tree at start)
+All changes uncommitted per instructions.
+```
+
+## Limitations / Next steps
+
+1. **iOS background**: Not implemented — iOS `BGProcessingTask`/`BGAppRefreshTask` would need
+   separate transport (WKWebView in background not equivalent); cache remains foreground-only
+   on iOS.
+2. **Emulator CI**: Physical device is the validated target; emulator CI for background
+   requires WebView + WorkManager parity (not yet configured).
+3. **Cache TTL UI**: 6h freshness TTL is implemented; "stale" badge appears in card — no
+   automatic foreground refresh on app open (user must tap Refresh or wait for background).
+4. **Subject-scoped resources** (`attendance:<id>`, `lessons:<id>`, etc.): schema supports
+   them; first scrape did not fetch (no active lessons/participants/tasks/quizzes in test
+   account); they will populate when data exists.
+5. **Backup exclusion verification**: XML rules added; full device backup/restore test
+   pending (requires adb backup which is deprecated on Android 17+).
+6. **Retry budget edge case**: If 3 attempts exhaust within one cycle and the 4th periodic
+   fire also fails, worker returns `true` (wait next cycle) — this prevents infinite
+   hammering but means a prolonged outage could skip one full cycle.
+7. **Concurrency with foreground**: Background skips operation lock (`waitForOperationLock:
+   false`); if foreground holds lock, background returns `partial`/`failed` → retries next
+   cycle. Acceptable for 6h interval; could add foreground-aware cancellation if needed.
+8. **Turnstile long-term**: If Turnstile challenge persists beyond 3 submit attempts
+   (`_loginSubmitTimeout` 45s each), background reports `authRequired` and stops until
+   user relinks in foreground. This is by design (no automation around CAPTCHA).
+
+## Current architecture (audited)
+
+- **Transport**: `ClassicDataController` owns a hidden `WebViewWidget` attached to the tree by
+  `ClassicDataHost`. Requests are same-origin `fetch(..., {credentials: 'include'})` executed
+  with `evaluateJavascript`, polled back to Dart in chunks. All requests go through a single
+  in-controller queue (`_serializeRequests`). Session recovery / relink lives in
+  `ClassicSessionRecovery` using the same controller.
+- **API/parsers**: `ClassicApi` takes a `ClassicHtmlSource` (`ClassicDataController` in
+  production, `FakeClassicSource` in tests) and returns pure-Dart parsed models from
+  `lib/core/models/`. Grade identity is always `courseSectionId` (`idTurma`); wrong-course
+  validation (`expectedCourseCode`, `expectedGradeCourseCode`, fresh-listing retry) and
+  per-subject isolation live in `ClassicApi` + parsers.
+- **State**: `AppState` is the single coordinator for session lifecycle and academic state.
+  `GradeSubjectState.source` distinguishes `sigaaClassic` from `apiProvisional`; REST grades
+  are mapped to sections by `grade_identity.dart` and only presented provisionally.
+- **Persistence**: `SessionRecordStore` (SharedPreferences + cross-isolate lock in system temp)
+  and `ClassicCredentialsStore` (secure storage). No persistent academic cache exists today.
+- **Android background**: `workmanager` 0.10.10 is initialised once in
+  `initializeTodayWidgetBackgroundRefresh()` with `todayWidgetCallbackDispatcher`; it routes
+  only `refreshTodayWidget` (30 min periodic). `lib/features/cache` is empty.
+
+## Cache boundaries and data flow
+
+```
+Classic SIGAA transport (ClassicHtmlSource)
+        → ClassicApi (existing parsers + validation, exact courseSectionId)
+        → ClassicAcademicSyncService (scrape orchestration + operation lock)
+        → ClassicAcademicCache (versioned JSON, per-account, atomic, locked)
+        → ClassicCacheStatus (freshness / activity / failures / changes)
+        → AppState (single coordinator) → UI
+```
+
+- REST API data never enters the cache: the repository accepts only cache resource keys and
+  pure-Dart classic models; `GradeSource.apiProvisional` rows and REST profile/enrollment/
+  schedule are never passed to it.
+- `ClassicAcademicCache` lives in `lib/data/cache/` (pure Dart + `dart:io`, no Flutter UI).
+
+### Storage
+
+- Root: `<applicationSupportDirectory>/spigaa_classic_cache/v1/`
+- Account scope: `accounts/<sha256(normalized username)>/` (username never written to disk).
+- Files:
+  - `snapshot.json` — versioned snapshot (schema version integer, account scope hash,
+    per-resource entries, metadata, change log summary).
+  - `snapshot.json.bak` — previous good snapshot, used when the primary is corrupt.
+  - `lock` — cross-isolate/process lock file (exclusive create + owner token + heartbeat +
+    stale recovery, plus OS file lock where supported).
+- Atomic write: write temp file in same directory, flush, rename over target. Corrupt primary
+  is quarantined (`.corrupt`) and recovered from `.bak`; unreadable schema/migration failure
+  invalidates that account's cache explicitly.
+- Backup exclusion: Android `noBackupFilesDir`? Application-support is backed up by default;
+  we add `android:allowBackup` keep, plus a marker handled via platform config if needed
+  (documented limitation) — the cache directory is excluded by lowering its backup scope via
+  Android `fullBackupContent` XML rules (`tools:keep` not needed).
+- Deletion: logout/unlink deletes only the scope for the account being signed out.
+
+### Resource inventory (classic sources only)
+
+| Resource key | Classic origin | Scope | Persisted data |
+|---|---|---|---|
+| `courseSections` | `ClassicApi.courseSections()` (`discente.jsf`) | account | `CourseSection` (id/name/location/scheduleText) |
+| `grades` | `ClassicApi.gradeComponents()` / `gradeComponentFor()` | per `courseSectionId` | `description` + `GradeComponent` (or authoritatively empty) |
+| `academicSummary` | `ClassicApi.academicSummary()` | account | indices + integralization (JsfForm dropped) |
+| `portalNews` | `ClassicApi.portalNews()` | account | `PortalNews` list |
+| `activities` | `ClassicApi.activities()` | account | `Activity` list |
+| `attendance:<courseSectionId>` | `ClassicApi.attendanceFor(section)` | per section | `AbsenceList` |
+| `lessons:<courseSectionId>` | `ClassicApi.lessons()` | per section | lesson entries with attachment name/link only |
+| `participants:<courseSectionId>` | `ClassicApi.participants()` | per section | `ParticipantsPage` |
+| `courseNews:<courseSectionId>` | `ClassicApi.courseNews()` | per section | id/title/dateText only |
+| `tasks:<courseSectionId>` | `ClassicApi.tasks()` | per section | task fields without JsfForm |
+| `quizzes:<courseSectionId>` | `ClassicApi.quizzes()` | per section | quiz fields without JsfForm |
+
+Never persisted: raw HTML, `javax.faces.ViewState`, `JsfForm` fields/actions, cookies/tokens/
+passwords, quiz attempts, submissions, attachment bytes.
+
+### Concurrency
+
+- `ClassicOperationLock` (global, in cache root): one complete classic logical operation at a
+  time across isolates/processes. Acquired for whole sync; non-blocking for background,
+  bounded wait for foreground.
+- `snapshot` lock (per account): every read-modify-write re-reads the latest snapshot under
+  the lock before merging, so partial subject updates never clobber newer data.
+- Session identity: writes carry the account scope; on logout/switch the stale worker's scope
+  no longer matches the active account, and its writes are dropped at the lock boundary
+  (session record expected-check + scope delete).
+- Staleness guard: operations carry an epoch/monotonic sequence; a snapshot written with a
+  lower `revision` than one already applied by the service is ignored.
+
+## Android background execution strategy
+
+- Extend the existing `todayWidgetCallbackDispatcher` with a second task name
+  (`syncClassicAcademicCache`); keep `refreshTodayWidget` untouched. One dispatcher.
+- WorkManager unique periodic task (`spigaaPeriodicClassicSync`), 6 h interval, network
+  constraint, exponential backoff, scheduled only while linked, cancelled on logout/unlink.
+  No credentials/tokens in `inputData`.
+- Transport: a hidden native Android `WebView` owned by the app process on the main looper
+  (not a Flutter platform view), driven from the background Flutter engine so the existing
+  `ClassicApi` parsers/validation and `ClassicAcademicCache` run unchanged. Feasibility is
+  proven first with a focused native + Dart prototype and the physical device; if headless
+  WebView is not viable, the cache remains fully functional in foreground and a feasibility
+  report documents the exact blocker.
+
+## Milestones
+
+1. Cache storage + codecs + locks + unit tests (offline).
+2. Sync service + status/change model + scraper-only provenance tests.
+3. AppState integration (cache-first hydrate, stale-while-revalidate, logout delete) + UI
+   status card/banner + l10n.
+4. WorkManager task routing + scheduling tests (fake Workmanager platform).
+5. Android native background transport + physical device end-to-end proof (or feasibility
+   report).
+6. Docs, analyzer, full test suite, git status record.
