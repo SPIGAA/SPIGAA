@@ -470,6 +470,56 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classicFetchError => 'Não foi possível carregar do SIGAA. Tente novamente.';
 
   @override
+  String get classicCacheTitle => 'Cache local (SIGAA)';
+
+  @override
+  String get classicCacheDescription =>
+      'Dados acadêmicos salvos do SIGAA para acesso offline e sincronização em segundo plano.';
+
+  @override
+  String get classicCacheStatusIdle => 'Nenhum cache';
+
+  @override
+  String get classicCacheStatusRefreshing => 'Atualizando...';
+
+  @override
+  String get classicCacheStatusSuccess => 'Atualizado';
+
+  @override
+  String get classicCacheStatusPartial => 'Parcial';
+
+  @override
+  String get classicCacheStatusFailed => 'Falhou';
+
+  @override
+  String get classicCacheStatusAuthRequired => 'Requer login no SIGAA';
+
+  @override
+  String get classicCacheStatusStale => 'Desatualizado';
+
+  @override
+  String get classicCacheStatusFresh => 'Atual';
+
+  @override
+  String classicCacheLastSync(Object time) {
+    return 'Última sincronização: $time';
+  }
+
+  @override
+  String get classicCacheNeverSynced => 'Nunca sincronizado';
+
+  @override
+  String get classicCacheRefreshButton => 'Atualizar agora';
+
+  @override
+  String classicCacheChangesDetected(Object count) {
+    return '$count mudança(s) detectada(s)';
+  }
+
+  @override
+  String get classicCacheClearButton => 'Limpar cache';
+
+  @override
   String get retryButton => 'Tentar novamente';
 
   @override

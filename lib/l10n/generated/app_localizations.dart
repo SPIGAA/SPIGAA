@@ -925,6 +925,96 @@ abstract class AppLocalizations {
   /// **'Não foi possível carregar do SIGAA. Tente novamente.'**
   String get classicFetchError;
 
+  /// No description provided for @classicCacheTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Cache local (SIGAA)'**
+  String get classicCacheTitle;
+
+  /// No description provided for @classicCacheDescription.
+  ///
+  /// In pt, this message translates to:
+  /// **'Dados acadêmicos salvos do SIGAA para acesso offline e sincronização em segundo plano.'**
+  String get classicCacheDescription;
+
+  /// No description provided for @classicCacheStatusIdle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nenhum cache'**
+  String get classicCacheStatusIdle;
+
+  /// No description provided for @classicCacheStatusRefreshing.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizando...'**
+  String get classicCacheStatusRefreshing;
+
+  /// No description provided for @classicCacheStatusSuccess.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizado'**
+  String get classicCacheStatusSuccess;
+
+  /// No description provided for @classicCacheStatusPartial.
+  ///
+  /// In pt, this message translates to:
+  /// **'Parcial'**
+  String get classicCacheStatusPartial;
+
+  /// No description provided for @classicCacheStatusFailed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Falhou'**
+  String get classicCacheStatusFailed;
+
+  /// No description provided for @classicCacheStatusAuthRequired.
+  ///
+  /// In pt, this message translates to:
+  /// **'Requer login no SIGAA'**
+  String get classicCacheStatusAuthRequired;
+
+  /// No description provided for @classicCacheStatusStale.
+  ///
+  /// In pt, this message translates to:
+  /// **'Desatualizado'**
+  String get classicCacheStatusStale;
+
+  /// No description provided for @classicCacheStatusFresh.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atual'**
+  String get classicCacheStatusFresh;
+
+  /// No description provided for @classicCacheLastSync.
+  ///
+  /// In pt, this message translates to:
+  /// **'Última sincronização: {time}'**
+  String classicCacheLastSync(Object time);
+
+  /// No description provided for @classicCacheNeverSynced.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nunca sincronizado'**
+  String get classicCacheNeverSynced;
+
+  /// No description provided for @classicCacheRefreshButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizar agora'**
+  String get classicCacheRefreshButton;
+
+  /// No description provided for @classicCacheChangesDetected.
+  ///
+  /// In pt, this message translates to:
+  /// **'{count} mudança(s) detectada(s)'**
+  String classicCacheChangesDetected(Object count);
+
+  /// No description provided for @classicCacheClearButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Limpar cache'**
+  String get classicCacheClearButton;
+
   /// No description provided for @retryButton.
   ///
   /// In pt, this message translates to:
