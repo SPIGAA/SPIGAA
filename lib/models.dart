@@ -5,7 +5,9 @@
 library;
 
 export 'core/models/classic.dart';
+export 'core/models/grade_scrape_priority.dart';
 export 'core/models/grades.dart';
 export 'core/models/quiz.dart';
+export 'core/models/rest_grades.dart';
 export 'core/models/schedule.dart';
 export 'core/models/user.dart';
