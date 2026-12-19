@@ -66,27 +66,33 @@ class ClassicCacheSnapshot {
     final version = raw['schemaVersion'];
     final scope = raw['accountScope'];
     final revision = raw['revision'];
-    final savedAt = DateTime.tryParse(raw['savedAt'] as String? ?? '');
-    if (version is! int || scope is! String || revision is! int || savedAt == null) {
+    final savedAtRaw = raw['savedAt'];
+    if (version is! int || scope is! String || scope.isEmpty || revision is! int || revision < 0) {
       return null;
     }
+    if (savedAtRaw is! String) return null;
+    final savedAt = DateTime.tryParse(savedAtRaw);
+    if (savedAt == null) return null;
+
     final entriesRaw = raw['entries'];
+    if (entriesRaw is! Map) return null;
     final entries = <String, ClassicCacheEntry>{};
-    if (entriesRaw is Map) {
-      for (final value in entriesRaw.values) {
-        final entry = ClassicCacheEntry.fromJson(value);
-        if (entry == null) continue;
-        entries[entry.resourceKey] = entry;
-      }
+    for (final item in entriesRaw.entries) {
+      if (item.key is! String) return null;
+      final entry = ClassicCacheEntry.fromJson(item.value);
+      if (entry == null || entry.resourceKey != item.key) return null;
+      entries[entry.resourceKey] = entry;
     }
+
     final changesRaw = raw['recentChanges'];
+    if (changesRaw is! List) return null;
     final changes = <ClassicCacheChange>[];
-    if (changesRaw is List) {
-      for (final value in changesRaw) {
-        final change = ClassicCacheChange.fromJson(value);
-        if (change != null) changes.add(change);
-      }
+    for (final value in changesRaw) {
+      final change = ClassicCacheChange.fromJson(value);
+      if (change == null) return null;
+      changes.add(change);
     }
+
     return ClassicCacheSnapshot(
       schemaVersion: version,
       accountScope: scope,
@@ -127,6 +133,16 @@ class ClassicCacheWriteResult {
 
   /// Meaningful data changes detected in this update.
   final List<ClassicCacheChange> changes;
+}
+
+class CacheDeletionException implements Exception {
+  const CacheDeletionException(this.scope, this.remainingPaths);
+
+  final String scope;
+  final List<String> remainingPaths;
+
+  @override
+  String toString() => 'CacheDeletionException(scope=$scope, remaining=${remainingPaths.length})';
 }
 
 class ClassicAcademicCache {
@@ -176,43 +192,43 @@ class ClassicAcademicCache {
   /// account lock.
   Future<ClassicCacheSnapshot> _readUnlocked(String scope) async {
     final primary = snapshotFile(scope);
-    final parsedPrimary = await _parseSnapshotFile(primary);
-    if (parsedPrimary != null) {
-      if (parsedPrimary.schemaVersion == classicCacheSchemaVersion &&
-          parsedPrimary.accountScope == scope) {
-        return parsedPrimary;
-      }
-      // Unknown schema version or a snapshot copied from another account:
-      // invalidate explicitly rather than guessing a migration.
-      await _invalidate(scope);
-      return ClassicCacheSnapshot.empty(scope);
-    }
-    final primaryExists = await primary.exists();
-    if (!primaryExists) return ClassicCacheSnapshot.empty(scope);
+    final parsedPrimary = await _parseSnapshotFile(primary, expectedScope: scope);
+    if (parsedPrimary != null) return parsedPrimary;
 
-    // Primary exists but is unreadable or malformed: try the backup.
+    // A missing or corrupt primary is recoverable from a valid backup. Do not
+    // return an empty snapshot merely because the primary pathname disappeared.
     final backup = backupFile(scope);
-    final parsedBackup = await _parseSnapshotFile(backup);
-    if (parsedBackup != null &&
-        parsedBackup.schemaVersion == classicCacheSchemaVersion &&
-        parsedBackup.accountScope == scope) {
+    final parsedBackup = await _parseSnapshotFile(backup, expectedScope: scope);
+    if (parsedBackup != null) {
       await _quarantinePrimary(scope);
       await _writeAtomic(scope, parsedBackup);
       return parsedBackup;
     }
+
     await _quarantinePrimary(scope);
     return ClassicCacheSnapshot.empty(scope);
   }
 
-  Future<ClassicCacheSnapshot?> _parseSnapshotFile(File file) async {
+  Future<ClassicCacheSnapshot?> _parseSnapshotFile(
+    File file, {
+    String? expectedScope,
+  }) async {
     try {
       if (!await file.exists()) return null;
       final raw = await file.readAsString();
       if (raw.trim().isEmpty) return null;
-      return ClassicCacheSnapshot.fromJson(jsonDecode(raw));
+      final snapshot = ClassicCacheSnapshot.fromJson(jsonDecode(raw));
+      if (snapshot == null) return null;
+      if (snapshot.schemaVersion != classicCacheSchemaVersion) return null;
+      if (expectedScope != null && snapshot.accountScope != expectedScope) return null;
+      return snapshot;
     } on FormatException {
       return null;
     } on FileSystemException {
+      return null;
+    } on Object {
+      // Wrong JSON metadata types must be classified as corruption, not as a
+      // partially populated snapshot. The caller can then try its backup.
       return null;
     }
   }
@@ -353,39 +369,97 @@ class ClassicAcademicCache {
       final dir = accountDirectory(scope);
       if (!await dir.exists()) return;
       final lock = accountLockFile(scope);
+      await lock.parent.create(recursive: true);
+
       await CacheFileLock.exclusive(lock, () async {
+        Object? firstFailure;
+        StackTrace? firstStack;
+
+        Future<void> deleteIfPresent(File file) async {
+          try {
+            if (await file.exists()) await file.delete();
+          } catch (error, stack) {
+            firstFailure ??= error;
+            firstStack ??= stack;
+          }
+        }
+
         for (final file in [
           snapshotFile(scope),
           backupFile(scope),
           corruptFile(scope),
         ]) {
-          try {
-            if (await file.exists()) await file.delete();
-          } on FileSystemException {
-            // Continue deleting the remaining files.
+          await deleteIfPresent(file);
+        }
+
+        try {
+          await for (final entity in dir.list()) {
+            if (entity is! File) continue;
+            final name = entity.uri.pathSegments.last;
+            if (name.startsWith('$snapshotFileName.tmp.') ||
+                name.startsWith('$snapshotFileName.bak.tmp.') ||
+                name.startsWith('$snapshotFileName.corrupt.tmp.') ||
+                name.startsWith('$snapshotFileName.tmp.') && name.contains('.bak')) {
+              await deleteIfPresent(File(entity.path));
+            }
           }
+        } catch (error, stack) {
+          firstFailure ??= error;
+          firstStack ??= stack;
+        }
+
+        final remaining = <String>[];
+        for (final file in [
+          snapshotFile(scope),
+          backupFile(scope),
+          corruptFile(scope),
+        ]) {
+          if (await file.exists()) remaining.add(file.path);
+        }
+        try {
+          await for (final entity in dir.list()) {
+            if (entity is! File) continue;
+            final name = entity.uri.pathSegments.last;
+            if (name.startsWith('$snapshotFileName.tmp.') ||
+                name.startsWith('$snapshotFileName.bak.tmp.') ||
+                name.startsWith('$snapshotFileName.corrupt.tmp.')) {
+              remaining.add(entity.path);
+            }
+          }
+        } catch (_) {}
+
+        if (remaining.isNotEmpty) {
+          final error = firstFailure ??
+              CacheDeletionException(scope, remaining);
+          Error.throwWithStackTrace(error, firstStack ?? StackTrace.current);
         }
       });
-      // Remove leftover temp files and the directory when possible.
+
+      // The account lock and marker remain intact. Remove an otherwise empty
+      // data directory, but never remove lock/lock.marker or successor markers.
       try {
+        var onlyLockArtifacts = true;
         await for (final entity in dir.list()) {
           if (entity is File) {
             final name = entity.uri.pathSegments.last;
-            if (name.startsWith('$snapshotFileName.tmp.') ||
-                name == 'lock' ||
-                name == 'lock.marker' ||
-                name.contains('.stale.')) {
-              try {
-                await entity.delete();
-              } on FileSystemException {
-                // Best effort.
-              }
+            if (name != 'lock' && name != 'lock.marker') {
+              onlyLockArtifacts = false;
+              break;
             }
+          } else {
+            onlyLockArtifacts = false;
           }
         }
-        if (await dir.list().isEmpty) await dir.delete();
+        if (onlyLockArtifacts) {
+          try {
+            await dir.delete();
+          } on FileSystemException {
+            // Lock identity remains stable; a later attempt may retry.
+          }
+        }
       } on FileSystemException {
-        // Best effort cleanup.
+        // Lock identity remains stable; cleanup failure is best-effort only
+        // after required account data files and temp artifacts were verified.
       }
     });
   }
