@@ -136,13 +136,22 @@ class ClassicCacheWriteResult {
 }
 
 class CacheDeletionException implements Exception {
-  const CacheDeletionException(this.scope, this.remainingPaths);
+  const CacheDeletionException(
+    this.scope,
+    this.remainingPaths, {
+    this.cause,
+  });
 
   final String scope;
   final List<String> remainingPaths;
 
+  /// Original deletion/enumeration failure, when one occurred.
+  final Object? cause;
+
   @override
-  String toString() => 'CacheDeletionException(scope=$scope, remaining=${remainingPaths.length})';
+  String toString() =>
+      'CacheDeletionException(scope=$scope, remaining=${remainingPaths.length}'
+      '${cause == null ? '' : ', cause=${cause.runtimeType}'})';
 }
 
 class ClassicAcademicCache {
@@ -381,80 +390,108 @@ class ClassicAcademicCache {
 
   /// Deletes one account's cache (logout / unlink). Other accounts are never
   /// touched.
-  Future<void> deleteAccount(String scope) {
+  ///
+  /// [whileLocked] runs under the account lock and receives the deletion
+  /// callback. Callers that must serialize the deletion with another store
+  /// (for example the durable deletion ledger) use it so the outer lock order
+  /// is always account lock -> cross-store lock, matching cache mutation
+  /// preconditions and avoiding lock-order deadlocks.
+  Future<void> deleteAccount(
+    String scope, {
+    Future<void> Function(Future<void> Function() deleteLocked)? whileLocked,
+  }) {
     return _serialize(scope, () async {
       final dir = accountDirectory(scope);
-      if (!await dir.exists()) return;
+      if (!await dir.exists()) {
+        if (whileLocked != null) {
+          await whileLocked(() async {});
+        }
+        return;
+      }
       final lock = accountLockFile(scope);
       await lock.parent.create(recursive: true);
 
       await CacheFileLock.exclusive(lock, () async {
-        Object? firstFailure;
-        StackTrace? firstStack;
+        Future<void> deleteLocked() async {
+          Object? firstFailure;
+          StackTrace? firstStack;
 
-        Future<void> deleteIfPresent(File file) async {
+          Future<void> deleteIfPresent(File file) async {
+            try {
+              if (await file.exists()) await file.delete();
+            } catch (error, stack) {
+              firstFailure ??= error;
+              firstStack ??= stack;
+            }
+          }
+
+          for (final file in [
+            snapshotFile(scope),
+            backupFile(scope),
+            corruptFile(scope),
+          ]) {
+            await deleteIfPresent(file);
+          }
+
           try {
-            if (await file.exists()) await file.delete();
+            await for (final entity in dir.list()) {
+              if (entity is! File) continue;
+              final name = entity.uri.pathSegments.last;
+              if (name.startsWith('$snapshotFileName.tmp.') ||
+                  name.startsWith('$snapshotFileName.bak.tmp.') ||
+                  name.startsWith('$snapshotFileName.corrupt.tmp.') ||
+                  name.startsWith('$snapshotFileName.tmp.') && name.contains('.bak')) {
+                await deleteIfPresent(File(entity.path));
+              }
+            }
           } catch (error, stack) {
             firstFailure ??= error;
             firstStack ??= stack;
           }
-        }
 
-        for (final file in [
-          snapshotFile(scope),
-          backupFile(scope),
-          corruptFile(scope),
-        ]) {
-          await deleteIfPresent(file);
-        }
-
-        try {
-          await for (final entity in dir.list()) {
-            if (entity is! File) continue;
-            final name = entity.uri.pathSegments.last;
-            if (name.startsWith('$snapshotFileName.tmp.') ||
-                name.startsWith('$snapshotFileName.bak.tmp.') ||
-                name.startsWith('$snapshotFileName.corrupt.tmp.') ||
-                name.startsWith('$snapshotFileName.tmp.') && name.contains('.bak')) {
-              await deleteIfPresent(File(entity.path));
-            }
+          final remaining = <String>[];
+          for (final file in [
+            snapshotFile(scope),
+            backupFile(scope),
+            corruptFile(scope),
+          ]) {
+            if (await file.exists()) remaining.add(file.path);
           }
-        } catch (error, stack) {
-          firstFailure ??= error;
-          firstStack ??= stack;
-        }
-
-        final remaining = <String>[];
-        for (final file in [
-          snapshotFile(scope),
-          backupFile(scope),
-          corruptFile(scope),
-        ]) {
-          if (await file.exists()) remaining.add(file.path);
-        }
-        try {
-          await for (final entity in dir.list()) {
-            if (entity is! File) continue;
-            final name = entity.uri.pathSegments.last;
-            if (name.startsWith('$snapshotFileName.tmp.') ||
-                name.startsWith('$snapshotFileName.bak.tmp.') ||
-                name.startsWith('$snapshotFileName.corrupt.tmp.')) {
-              remaining.add(entity.path);
+          try {
+            await for (final entity in dir.list()) {
+              if (entity is! File) continue;
+              final name = entity.uri.pathSegments.last;
+              if (name.startsWith('$snapshotFileName.tmp.') ||
+                  name.startsWith('$snapshotFileName.bak.tmp.') ||
+                  name.startsWith('$snapshotFileName.corrupt.tmp.')) {
+                remaining.add(entity.path);
+              }
             }
+          } catch (error, stack) {
+            // Verification could not complete: never acknowledge success when
+            // the account directory could not be fully enumerated.
+            firstFailure ??= error;
+            firstStack ??= stack;
+            remaining.add('${dir.path}/<enumeration failed>');
           }
-        } catch (error, stack) {
-          // Verification could not complete: never acknowledge success when
-          // the account directory could not be fully enumerated.
-          firstFailure ??= error;
-          firstStack ??= stack;
-          remaining.add('${dir.path}/<enumeration failed>');
+
+          if (remaining.isNotEmpty) {
+            // Required account data still exists: always report the structured
+            // deletion failure with the remaining paths, keeping the original
+            // failure alongside it as the cause.
+            final error = CacheDeletionException(
+              scope,
+              remaining,
+              cause: firstFailure,
+            );
+            Error.throwWithStackTrace(error, firstStack ?? StackTrace.current);
+          }
         }
 
-        if (remaining.isNotEmpty) {
-          final error = firstFailure ??
-              CacheDeletionException(scope, remaining);
-          Error.throwWithStackTrace(error, firstStack ?? StackTrace.current);
+        if (whileLocked != null) {
+          await whileLocked(deleteLocked);
+        } else {
+          await deleteLocked();
         }
       });
 

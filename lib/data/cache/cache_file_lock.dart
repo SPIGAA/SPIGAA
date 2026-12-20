@@ -5,6 +5,15 @@
 /// created atomically (`createSync(exclusive: true)`) is layered on top to
 /// serialize isolates in the same process; a heartbeat keeps a live holder's
 /// marker fresh and an abandoned marker is recovered after [staleTimeout].
+///
+/// Known residual limitation (no ownership-safe primitive is available in
+/// `dart:io`): marker recovery reads/renames by pathname, and release reads the
+/// token then deletes the pathname, so two contenders that both act during the
+/// same stale-recovery window can, in principle, overlap. The protocol narrows
+/// that window as far as plain files allow, and the OS lock still excludes a
+/// second *process*. A fully ownership-safe protocol would need conditional
+/// unlink/compare-and-swap (or `flock`, which Dart does not expose); see
+/// `docs/research/classic-cache-cumulative-coderabbit-audit.md` (A2/A8).
 library;
 
 import 'dart:async';
@@ -155,9 +164,12 @@ class CacheFileLock {
   ///
   /// The ownership decision completes SYNCHRONOUSLY while this caller owns
   /// the vacated canonical pathname: between the atomic claim rename and the
-  /// final create/rename there is no await, so another contender cannot
-  /// acquire the pathname mid-decision and pair it with a same-process OS
-  /// lock (which does not serialize isolates on every platform).
+  /// final create/rename there is no await, so a contender cannot acquire the
+  /// pathname mid-decision and pair it with a same-process OS lock (which does
+  /// not serialize isolates on every platform). The restore branch can still
+  /// replace a marker created during that same vacated window; that residual
+  /// overlap is documented on the library and cannot be closed with pathname
+  /// operations alone.
   static bool _recoverOrClaimMarker(
     File marker,
     String token,
@@ -244,6 +256,10 @@ class CacheFileLock {
   }
 
   static Future<void> _releaseMarker(File marker, String token) async {
+    // Token-checked, but the read and the delete are separate pathname
+    // operations: a stalled holder whose marker was recovered between them
+    // could delete a replacement marker. No conditional unlink exists in
+    // `dart:io`; see the library-level residual-risk note.
     try {
       if (marker.readAsStringSync() == token) {
         marker.deleteSync();

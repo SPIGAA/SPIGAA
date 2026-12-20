@@ -114,7 +114,7 @@ class TwoSectionGradeSource extends FakeClassicSource {
   TwoSectionGradeSource({
     Set<String> failingSubjects = const {},
     Map<String, int> maxFailuresBySubject = const {},
-    this._failure = const ClassicNeedsRelinkException(),
+    this.failure = const ClassicNeedsRelinkException(),
     List<String> gradeReports = const [
       'grades.html',
       'grades_same_name_b.html',
@@ -131,7 +131,7 @@ class TwoSectionGradeSource extends FakeClassicSource {
 
   final Set<String> _failing;
   final Map<String, int> _maxFailures;
-  final Object _failure;
+  final Object failure;
   final List<String> _reports;
   final Map<String, int> _attempts = {};
 
@@ -148,7 +148,7 @@ class TwoSectionGradeSource extends FakeClassicSource {
         final attempts = (_attempts[idTurma] ?? 0) + 1;
         _attempts[idTurma] = attempts;
         if (_failing.contains(idTurma) && attempts <= (_maxFailures[idTurma] ?? 0)) {
-          throw _failure;
+          throw failure;
         }
       }
       if (idTurma == sectionA) return sameNameCoursePage('TEST101');

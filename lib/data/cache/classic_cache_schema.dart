@@ -22,7 +22,19 @@ const String classicCacheSource = 'classicSigaa';
 
 /// Cacheable resources. Each resource has its own entry in the snapshot so a
 /// refresh of one never overwrites another.
-enum ClassicCacheResource { courseSections, grades, academicSummary, portalNews, activities, attendance, lessons, participants, courseNews, tasks, quizzes }
+enum ClassicCacheResource {
+  courseSections,
+  grades,
+  academicSummary,
+  portalNews,
+  activities,
+  attendance,
+  lessons,
+  participants,
+  courseNews,
+  tasks,
+  quizzes,
+}
 
 extension ClassicCacheResourceKey on ClassicCacheResource {
   /// Stable key; subject-scoped resources append `:<courseSectionId>`.
@@ -75,7 +87,11 @@ class CachedGradeEntry {
         .where((value) => value.name == raw['status'])
         .firstOrNull;
     final scrapedAt = DateTime.tryParse(raw['scrapedAt'] as String? ?? '');
-    if (id is! String || id.isEmpty || description is! String || status == null || scrapedAt == null) {
+    if (id is! String ||
+        id.isEmpty ||
+        description is! String ||
+        status == null ||
+        scrapedAt == null) {
       return null;
     }
     final component = raw['component'];
@@ -101,6 +117,7 @@ class ClassicCacheEntry {
     required this.completeness,
     required this.refreshRunning,
     this.refreshStartedAt,
+    this.refreshPasses = 0,
     this.lastErrorKind,
     this.data,
   });
@@ -114,6 +131,10 @@ class ClassicCacheEntry {
   final ClassicCacheCompleteness completeness;
   final bool refreshRunning;
   final DateTime? refreshStartedAt;
+
+  /// Number of grade passes currently running for this resource. A finishing
+  /// pass only clears the persisted running marker when this reaches zero.
+  final int refreshPasses;
   final String? lastErrorKind;
 
   /// Resource payload. Only parsed, safe domain models (JSON) are stored.
@@ -128,6 +149,7 @@ class ClassicCacheEntry {
     ClassicCacheCompleteness? completeness,
     bool? refreshRunning,
     Object? refreshStartedAt = _keep,
+    Object? refreshPasses = _keep,
     Object? lastErrorKind = _keep,
     Object? data = _keep,
   }) => ClassicCacheEntry(
@@ -146,9 +168,8 @@ class ClassicCacheEntry {
     refreshStartedAt: identical(refreshStartedAt, _keep)
         ? this.refreshStartedAt
         : refreshStartedAt as DateTime?,
-    lastErrorKind: identical(lastErrorKind, _keep)
-        ? this.lastErrorKind
-        : lastErrorKind as String?,
+    refreshPasses: identical(refreshPasses, _keep) ? this.refreshPasses : refreshPasses as int,
+    lastErrorKind: identical(lastErrorKind, _keep) ? this.lastErrorKind : lastErrorKind as String?,
     data: identical(data, _keep) ? this.data : data as Map<String, dynamic>?,
   );
 
@@ -162,6 +183,7 @@ class ClassicCacheEntry {
     'completeness': completeness.name,
     'refreshRunning': refreshRunning,
     'refreshStartedAt': refreshStartedAt?.toUtc().toIso8601String(),
+    'refreshPasses': refreshPasses,
     'lastErrorKind': lastErrorKind,
     'data': data,
   };
@@ -208,6 +230,14 @@ class ClassicCacheEntry {
     final refreshRunning = raw['refreshRunning'];
     if (refreshRunning is! bool) return null;
 
+    final refreshPassesRaw = raw['refreshPasses'];
+    if (refreshPassesRaw != null && (refreshPassesRaw is! int || refreshPassesRaw < 0)) {
+      return null;
+    }
+    // Legacy snapshots predate the active-pass count; a running marker
+    // without one represents a single pass.
+    final refreshPasses = refreshPassesRaw as int? ?? (refreshRunning ? 1 : 0);
+
     final lastErrorKind = raw['lastErrorKind'];
     if (lastErrorKind != null && lastErrorKind is! String) return null;
 
@@ -224,6 +254,7 @@ class ClassicCacheEntry {
       completeness: completeness,
       refreshRunning: refreshRunning,
       refreshStartedAt: refreshStartedAt,
+      refreshPasses: refreshPasses,
       lastErrorKind: lastErrorKind as String?,
       data: data is Map ? Map<String, dynamic>.from(data) : null,
     );
@@ -238,7 +269,10 @@ Map<String, CachedGradeEntry> decodeGradeEntries(Map<String, dynamic>? data) {
   final result = <String, CachedGradeEntry>{};
   data.forEach((courseSectionId, rawEntry) {
     final entry = CachedGradeEntry.fromJson(rawEntry);
-    if (entry != null) {
+    // Subject identity is the entry's own courseSectionId; a corrupted map key
+    // that disagrees with it must never re-home one subject's grades under
+    // another subject's identity.
+    if (entry != null && entry.courseSectionId == courseSectionId) {
       result[courseSectionId] = entry;
     }
   });

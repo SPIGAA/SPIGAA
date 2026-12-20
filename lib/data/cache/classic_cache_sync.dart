@@ -147,8 +147,7 @@ class ClassicAcademicSyncService {
 
   DateTime get now => _clock().toUtc();
 
-  Future<bool> _isCurrent(FutureOr<bool> Function()? check) async =>
-      await check?.call() ?? true;
+  Future<bool> _isCurrent(FutureOr<bool> Function()? check) async => await check?.call() ?? true;
 
   /// Whether [entry]'s persisted running marker still counts as live: a
   /// running marker without a lease start is trusted (legacy data), and a
@@ -186,7 +185,11 @@ class ClassicAcademicSyncService {
       return ClassicCacheUpdate(
         entries: _withEntry(
           current,
-          existing.copyWith(refreshRunning: false, refreshStartedAt: null),
+          existing.copyWith(
+            refreshRunning: false,
+            refreshStartedAt: null,
+            refreshPasses: 0,
+          ),
         ),
       );
     }, precondition: (latest) => isCurrent?.call() ?? true);
@@ -194,6 +197,12 @@ class ClassicAcademicSyncService {
 
   /// Loads cached data for [scope] without touching the network.
   Future<ClassicCacheSnapshot> hydrate(String scope) => cache.read(scope);
+
+  List<String>? _summaryFailedResources(ClassicCacheEntry? summary) {
+    final raw = summary?.data?['failedResources'];
+    if (raw is! List) return null;
+    return raw.whereType<String>().toList(growable: false);
+  }
 
   ClassicCacheStatus statusFromSnapshot(
     ClassicCacheSnapshot? snapshot, {
@@ -230,42 +239,102 @@ class ClassicAcademicSyncService {
     final running = refreshing || entries.any(_refreshRunningWithinLease);
     final stale = lastSuccess == null || now.difference(lastSuccess) > freshnessTtl;
     final gradesSuccess = grades?.lastSuccessAt;
-    final gradesStale =
-        gradesSuccess == null || now.difference(gradesSuccess) > freshnessTtl;
+    final gradesStale = gradesSuccess == null || now.difference(gradesSuccess) > freshnessTtl;
+    // Current resource health comes from each resource's own latest outcome.
+    // The run summary is historical and may describe a failure that a later
+    // direct refresh already resolved; it is only a fallback for snapshots
+    // that have no per-resource entries.
+    final summaryOnly = entries.isEmpty;
+    // The run summary is historical once the resources it failed were later
+    // refreshed successfully. New summaries record which resources failed;
+    // those keys stay authoritative until a healthy later write supersedes
+    // them. Legacy summaries without that list remain fallback-only for
+    // entry-less snapshots.
+    final summaryFailedResources = _summaryFailedResources(summary);
+    bool summaryFailureUnresolved() {
+      if (summary == null) return false;
+      if (summaryOnly) return true;
+      final failedKeys = summaryFailedResources;
+      if (failedKeys == null || failedKeys.isEmpty) return false;
+      final summaryAttempt = summary.lastAttemptAt;
+      return failedKeys.any((key) {
+        final entry = snapshot.entry(key);
+        if (entry == null) return true;
+        final healthy =
+            entry.lastOutcome == ClassicCacheOutcome.success ||
+            entry.lastOutcome == ClassicCacheOutcome.empty;
+        final attempt = entry.lastAttemptAt;
+        final superseded =
+            attempt != null &&
+            summaryAttempt != null &&
+            !attempt.isBefore(summaryAttempt);
+        return !(healthy && superseded);
+      });
+    }
+
+    final summaryFailureActive = summaryFailureUnresolved();
+    final hasAuthRequired =
+        entries.any(
+          (entry) => entry.lastOutcome == ClassicCacheOutcome.authRequired,
+        ) ||
+        (summaryFailureActive &&
+            summary?.lastOutcome == ClassicCacheOutcome.authRequired);
+    final hasFailed =
+        entries.any(
+          (entry) => entry.lastOutcome == ClassicCacheOutcome.failed,
+        ) ||
+        (summaryFailureActive &&
+            summary?.lastOutcome == ClassicCacheOutcome.failed);
+    final hasPartial =
+        entries.any(
+          (entry) => entry.lastOutcome == ClassicCacheOutcome.partial,
+        ) ||
+        grades?.completeness == ClassicCacheCompleteness.partial ||
+        (summaryFailureActive &&
+            summary?.lastOutcome == ClassicCacheOutcome.partial);
+    final latestEntryOutcome = entries.isEmpty
+        ? null
+        : entries.reduce((a, b) {
+            final aTime = a.lastAttemptAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+            final bTime = b.lastAttemptAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+            return aTime.isAfter(bTime) ? a : b;
+          }).lastOutcome;
+    final ClassicCacheOutcome? currentOutcome;
+    if (hasAuthRequired) {
+      currentOutcome = ClassicCacheOutcome.authRequired;
+    } else if (hasFailed) {
+      currentOutcome = ClassicCacheOutcome.failed;
+    } else if (hasPartial) {
+      currentOutcome = ClassicCacheOutcome.partial;
+    } else {
+      currentOutcome = latestEntryOutcome ?? summary?.lastOutcome;
+    }
     ClassicSyncPhase phase;
     if (running) {
       phase = ClassicSyncPhase.refreshing;
-    } else if (summary?.lastOutcome == ClassicCacheOutcome.authRequired ||
-        entries.any(
-          (entry) => entry.lastOutcome == ClassicCacheOutcome.authRequired,
-        )) {
+    } else if (hasAuthRequired) {
       phase = ClassicSyncPhase.authRequired;
-    } else if (summary?.lastOutcome == ClassicCacheOutcome.partial) {
-      phase = ClassicSyncPhase.partial;
-    } else if (entries.any(
-      (entry) => entry.lastOutcome == ClassicCacheOutcome.failed,
-    )) {
+    } else if (hasFailed) {
       phase = ClassicSyncPhase.failed;
-    } else if (entries.any(
-          (entry) => entry.lastOutcome == ClassicCacheOutcome.partial,
-        ) ||
-        grades?.completeness == ClassicCacheCompleteness.partial) {
+    } else if (hasPartial) {
       phase = ClassicSyncPhase.partial;
     } else if (lastSuccess != null) {
       phase = ClassicSyncPhase.success;
     } else {
       phase = ClassicSyncPhase.idle;
     }
-    final errorSource = [
-      if (summary?.lastErrorKind != null) summary!,
-      ...entries.where((entry) => entry.lastErrorKind != null),
-    ];
+    final errorSource = entries.where((entry) => entry.lastErrorKind != null).toList();
+    if (errorSource.isEmpty &&
+        summaryFailureActive &&
+        summary?.lastErrorKind != null) {
+      errorSource.add(summary!);
+    }
     for (var i = 0; i + 1 < errorSource.length; i++) {
       for (var j = 0; j + 1 < errorSource.length - i; j++) {
-        final a = errorSource[j].lastAttemptAt ??
-            DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-        final b = errorSource[j + 1].lastAttemptAt ??
-            DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+        final a =
+            errorSource[j].lastAttemptAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+        final b =
+            errorSource[j + 1].lastAttemptAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
         if (a.isBefore(b)) {
           final tmp = errorSource[j];
           errorSource[j] = errorSource[j + 1];
@@ -280,19 +349,9 @@ class ClassicAcademicSyncService {
       gradesStale: gradesStale,
       lastAttemptAt: lastAttempt,
       lastSuccessAt: lastSuccess,
-      lastOutcome: summary?.lastOutcome ??
-          (entries.isEmpty
-              ? null
-              : entries.reduce((a, b) {
-                  final aTime = a.lastAttemptAt ??
-                      DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-                  final bTime = b.lastAttemptAt ??
-                      DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-                  return aTime.isAfter(bTime) ? a : b;
-                }).lastOutcome),
+      lastOutcome: currentOutcome,
       refreshRunning: running,
-      errorKind: errorKind ??
-          (errorSource.isEmpty ? null : errorSource.first.lastErrorKind),
+      errorKind: errorKind ?? (errorSource.isEmpty ? null : errorSource.first.lastErrorKind),
       recentChanges: snapshot.recentChanges,
     );
   }
@@ -302,22 +361,20 @@ class ClassicAcademicSyncService {
     ClassicCacheEntry entry,
   ) => {
     for (final existing in current.entries.values)
-      if (existing.resourceKey != entry.resourceKey)
-        existing.resourceKey: existing,
+      if (existing.resourceKey != entry.resourceKey) existing.resourceKey: existing,
     entry.resourceKey: entry,
   };
 
-  ClassicCacheEntry _emptyEntry(String resourceKey, {String? courseSectionId}) =>
-      ClassicCacheEntry(
-        resourceKey: resourceKey,
-        courseSectionId: courseSectionId,
-        source: classicCacheSource,
-        lastAttemptAt: null,
-        lastSuccessAt: null,
-        lastOutcome: null,
-        completeness: ClassicCacheCompleteness.unknown,
-        refreshRunning: false,
-      );
+  ClassicCacheEntry _emptyEntry(String resourceKey, {String? courseSectionId}) => ClassicCacheEntry(
+    resourceKey: resourceKey,
+    courseSectionId: courseSectionId,
+    source: classicCacheSource,
+    lastAttemptAt: null,
+    lastSuccessAt: null,
+    lastOutcome: null,
+    completeness: ClassicCacheCompleteness.unknown,
+    refreshRunning: false,
+  );
 
   /// Records the classic course/section listing (portal "Componente
   /// Curricular" table via `ClassicApi.courseSections()`).
@@ -357,9 +414,7 @@ class ClassicAcademicSyncService {
         source: classicCacheSource,
         lastAttemptAt: timestamp,
         lastSuccessAt: timestamp,
-        lastOutcome: sections.isEmpty
-            ? ClassicCacheOutcome.empty
-            : ClassicCacheOutcome.success,
+        lastOutcome: sections.isEmpty ? ClassicCacheOutcome.empty : ClassicCacheOutcome.success,
         completeness: ClassicCacheCompleteness.complete,
         refreshRunning: false,
         data: {'sections': encoded},
@@ -385,6 +440,13 @@ class ClassicAcademicSyncService {
           current.entry(ClassicCacheResource.grades.name) ??
           _emptyEntry(ClassicCacheResource.grades.name);
       final timestamp = now;
+      // An expired marker belongs to an abandoned pass, not an active one.
+      // Counting it would keep the marker alive for another lease after the
+      // only live pass finishes.
+      final activePasses = existing.refreshRunning &&
+              !_isAbandonedRefreshMarker(existing)
+          ? (existing.refreshPasses < 1 ? 1 : existing.refreshPasses)
+          : 0;
       return ClassicCacheUpdate(
         entries: _withEntry(
           current,
@@ -392,6 +454,7 @@ class ClassicAcademicSyncService {
             lastAttemptAt: timestamp,
             refreshRunning: true,
             refreshStartedAt: timestamp,
+            refreshPasses: activePasses + 1,
           ),
         ),
       );
@@ -472,19 +535,20 @@ class ClassicAcademicSyncService {
         // pass finishes (see [finishGradesRefresh]).
         lastSuccessAt: existingEntry?.lastSuccessAt,
         lastOutcome: existingEntry?.lastOutcome,
-        completeness:
-            existingEntry?.completeness == ClassicCacheCompleteness.complete
+        completeness: existingEntry?.completeness == ClassicCacheCompleteness.complete
             ? ClassicCacheCompleteness.complete
             : ClassicCacheCompleteness.partial,
         refreshRunning: existingEntry?.refreshRunning ?? false,
         refreshStartedAt: existingEntry?.refreshStartedAt,
+        refreshPasses: existingEntry?.refreshPasses ?? 0,
         lastErrorKind: existingEntry?.lastErrorKind,
         data: encodeGradeEntries(subjects),
       );
       // Change detection compares subject status and grade content, never the
       // encoded payload: re-scraping identical grades still refreshes
       // `scrapedAt` but must not report a change.
-      final contentChanged = previous == null ||
+      final contentChanged =
+          previous == null ||
           previous.status != next.status ||
           previous.description != next.description ||
           !_sameJson(previous.componentJson, next.componentJson);
@@ -515,6 +579,7 @@ class ClassicAcademicSyncService {
     required bool succeededAll,
     String? errorKind,
     bool authRequired = false,
+    bool? anySucceeded,
     FutureOr<bool> Function()? isCurrent,
   }) {
     return cache.mutate(scope, (current) {
@@ -522,24 +587,27 @@ class ClassicAcademicSyncService {
           current.entry(ClassicCacheResource.grades.name) ??
           _emptyEntry(ClassicCacheResource.grades.name);
       final timestamp = now;
+      // Retained data from an earlier run is not success for this pass.
+      final hadSuccess = anySucceeded ?? existing.hasData;
       final outcome = authRequired
           ? ClassicCacheOutcome.authRequired
           : succeededAll
           ? ClassicCacheOutcome.success
-          : (existing.hasData
-                ? ClassicCacheOutcome.partial
-                : ClassicCacheOutcome.failed);
+          : (hadSuccess ? ClassicCacheOutcome.partial : ClassicCacheOutcome.failed);
+      final activePasses = existing.refreshRunning
+          ? (existing.refreshPasses > 1 ? existing.refreshPasses - 1 : 0)
+          : 0;
+      final stillRunning = activePasses > 0;
       final entry = existing.copyWith(
         lastAttemptAt: timestamp,
         lastSuccessAt: succeededAll ? timestamp : existing.lastSuccessAt,
         lastOutcome: outcome,
         completeness: succeededAll
             ? ClassicCacheCompleteness.complete
-            : (existing.hasData
-                  ? ClassicCacheCompleteness.partial
-                  : existing.completeness),
-        refreshRunning: false,
-        refreshStartedAt: null,
+            : (hadSuccess ? ClassicCacheCompleteness.partial : existing.completeness),
+        refreshRunning: stillRunning,
+        refreshStartedAt: stillRunning ? existing.refreshStartedAt : null,
+        refreshPasses: activePasses,
         lastErrorKind: errorKind,
       );
       return ClassicCacheUpdate(
@@ -574,9 +642,7 @@ class ClassicAcademicSyncService {
           source: classicCacheSource,
           lastAttemptAt: timestamp,
           lastSuccessAt: timestamp,
-          lastOutcome: count == 0
-              ? ClassicCacheOutcome.empty
-              : ClassicCacheOutcome.success,
+          lastOutcome: count == 0 ? ClassicCacheOutcome.empty : ClassicCacheOutcome.success,
           completeness: ClassicCacheCompleteness.complete,
           refreshRunning: false,
           data: data,
@@ -654,9 +720,13 @@ class ClassicAcademicSyncService {
     Future<ClassicSyncResult> execute() async {
       final changed = <String>[];
       final failures = <String>[];
+      final failedResources = <String>{};
       final validatedResources = <String>{};
       final validatedGradeSubjectIds = <String>{};
       var authRequired = false;
+      // Whether any requested work succeeded in THIS run (authoritative empty
+      // results count; retained data from earlier runs does not).
+      var anySuccess = false;
       // Only a run whose authoritative sections listing succeeded this run may
       // reconcile cached grades against the roster (D12).
       var sectionsFreshThisRun = false;
@@ -671,6 +741,7 @@ class ClassicAcademicSyncService {
             isCurrent: isCurrent,
           );
           validatedResources.add(ClassicCacheResource.courseSections.name);
+          anySuccess = true;
           if (result.changed) {
             changed.add(ClassicCacheResource.courseSections.name);
           }
@@ -678,6 +749,7 @@ class ClassicAcademicSyncService {
         } catch (error) {
           if (error is ClassicNeedsRelinkException) authRequired = true;
           failures.add(_errorKind(error));
+          failedResources.add(ClassicCacheResource.courseSections.name);
           try {
             await _recordFailureOnly(
               scope,
@@ -705,26 +777,35 @@ class ClassicAcademicSyncService {
         var failedSubjects = 0;
         var cancelled = false;
         var writeFailures = 0;
+        var successfulSubjectWrites = 0;
         String? gradeErrorKind;
         final pending = <Future<void>>[];
         // Each subject write carries its failure handler from creation: an
         // error must never sit on a success-only future while
         // [ClassicApi.gradeComponents] is still loading other subjects.
-        void trackWrite(Future<ClassicCacheWriteResult> write) {
+        void trackWrite(
+          Future<ClassicCacheWriteResult> write, {
+          required String courseSectionId,
+        }) {
           pending.add(
-            write.then((_) {}, onError: (Object error, StackTrace stackTrace) {
-              writeFailures++;
-              appLog('cache: grade write failed (${error.runtimeType})');
-            }),
+            write.then(
+              (_) {
+                successfulSubjectWrites++;
+                // Only a subject whose cache write actually succeeded may be
+                // published as validated by this run.
+                validatedGradeSubjectIds.add(courseSectionId);
+              },
+              onError: (Object error, StackTrace stackTrace) {
+                writeFailures++;
+                appLog('cache: grade write failed (${error.runtimeType})');
+              },
+            ),
           );
         }
 
         try {
           await api.gradeComponents(
             onGradeLoaded: (courseSectionId, grade) {
-              // The scrape itself validated this subject's content against
-              // classic SIGAA; the write outcome is tracked separately.
-              validatedGradeSubjectIds.add(courseSectionId);
               trackWrite(
                 recordGradeSuccess(
                   scope,
@@ -733,10 +814,10 @@ class ClassicAcademicSyncService {
                   component: grade,
                   isCurrent: isCurrent,
                 ),
+                courseSectionId: courseSectionId,
               );
             },
             onSubjectEmpty: (courseSectionId, description) {
-              validatedGradeSubjectIds.add(courseSectionId);
               trackWrite(
                 recordGradeEmpty(
                   scope,
@@ -744,6 +825,7 @@ class ClassicAcademicSyncService {
                   description: description,
                   isCurrent: isCurrent,
                 ),
+                courseSectionId: courseSectionId,
               );
             },
             onSubjectFailed: (failure) {
@@ -800,14 +882,19 @@ class ClassicAcademicSyncService {
           succeededAll: succeededAll,
           errorKind: gradeErrorKind,
           authRequired: authRequired,
+          anySucceeded: successfulSubjectWrites > 0,
           isCurrent: isCurrent,
         );
-        if (succeededAll && result.changed) {
-          changed.add(ClassicCacheResource.grades.name);
-        } else if (!succeededAll) {
+        if (succeededAll) {
+          anySuccess = true;
+          if (result.changed) changed.add(ClassicCacheResource.grades.name);
+        } else {
+          if (successfulSubjectWrites > 0) anySuccess = true;
           failures.add(gradeErrorKind ?? 'partial');
+          failedResources.add(ClassicCacheResource.grades.name);
         }
       } else if (includeGrades && await stillCurrent()) {
+        failedResources.add(ClassicCacheResource.grades.name);
         await finishGradesRefresh(
           scope,
           succeededAll: false,
@@ -838,10 +925,12 @@ class ClassicAcademicSyncService {
             isCurrent: isCurrent,
           );
           validatedResources.add(resource.name);
+          anySuccess = true;
           if (result.changed) changed.add(resource.name);
         } catch (error) {
           if (error is ClassicNeedsRelinkException) authRequired = true;
           failures.add(_errorKind(error));
+          failedResources.add(resource.name);
         }
       }
 
@@ -878,7 +967,9 @@ class ClassicAcademicSyncService {
         await _recordSyncSummary(
           scope,
           failures: failures,
+          failedResources: failedResources,
           authRequired: authRequired,
+          anySuccess: anySuccess,
           isCurrent: isCurrent,
         );
       }
@@ -895,8 +986,7 @@ class ClassicAcademicSyncService {
         snapshot: snapshot,
         changedResources: changed,
         validatedResources: Set<String>.unmodifiable(validatedResources),
-        validatedGradeSubjectIds:
-            Set<String>.unmodifiable(validatedGradeSubjectIds),
+        validatedGradeSubjectIds: Set<String>.unmodifiable(validatedGradeSubjectIds),
       );
     }
 
@@ -967,9 +1057,7 @@ class ClassicAcademicSyncService {
           entries: Map<String, ClassicCacheEntry>.of(current.entries),
         );
       }
-      final currentRosterIds = currentRoster
-          .map((section) => section.courseSectionId)
-          .toSet();
+      final currentRosterIds = currentRoster.map((section) => section.courseSectionId).toSet();
       final currentSubjects = decodeGradeEntries(entry.data);
       final kept = currentSubjects.values.where(
         (subject) => currentRosterIds.contains(subject.courseSectionId),
@@ -1007,9 +1095,7 @@ class ClassicAcademicSyncService {
       final timestamp = now;
       final entry = existing.copyWith(
         lastAttemptAt: timestamp,
-        lastOutcome: authRequired
-            ? ClassicCacheOutcome.authRequired
-            : ClassicCacheOutcome.failed,
+        lastOutcome: authRequired ? ClassicCacheOutcome.authRequired : ClassicCacheOutcome.failed,
         lastErrorKind: errorKind,
         refreshRunning: false,
         refreshStartedAt: null,
@@ -1021,30 +1107,34 @@ class ClassicAcademicSyncService {
   Future<void> _recordSyncSummary(
     String scope, {
     required List<String> failures,
+    required Set<String> failedResources,
     required bool authRequired,
+    required bool anySuccess,
     FutureOr<bool> Function()? isCurrent,
   }) {
     return cache.mutate(scope, (current) {
       final existing = current.entry(classicCacheSummaryKey);
       final timestamp = now;
+      final sortedFailedResources = failedResources.toList()..sort();
       final entry = ClassicCacheEntry(
         resourceKey: classicCacheSummaryKey,
         courseSectionId: null,
         source: classicCacheSource,
         lastAttemptAt: timestamp,
-        lastSuccessAt: authRequired || failures.isNotEmpty
-            ? existing?.lastSuccessAt
-            : timestamp,
+        lastSuccessAt: authRequired || failures.isNotEmpty ? existing?.lastSuccessAt : timestamp,
         lastOutcome: authRequired
             ? ClassicCacheOutcome.authRequired
             : failures.isEmpty
             ? ClassicCacheOutcome.success
-            : ClassicCacheOutcome.partial,
+            : anySuccess
+            ? ClassicCacheOutcome.partial
+            : ClassicCacheOutcome.failed,
         completeness: authRequired || failures.isNotEmpty
             ? ClassicCacheCompleteness.partial
             : ClassicCacheCompleteness.complete,
         refreshRunning: false,
         lastErrorKind: failures.isEmpty ? null : failures.first,
+        data: {'failedResources': sortedFailedResources},
       );
       return ClassicCacheUpdate(entries: _withEntry(current, entry));
     }, precondition: (latest) => isCurrent?.call() ?? true);
