@@ -253,6 +253,12 @@ class ClassicAcademicCache {
   /// The mutation receives a freshly re-read snapshot so it can merge partial
   /// updates without losing unrelated resources. Resulting data that is
   /// unchanged does not create a change notification.
+  ///
+  /// `mutate` does not itself verify the origin of the returned entries: it
+  /// persists whatever map the callback supplies. Provenance is enforced in
+  /// the checked producer paths, which set [classicCacheSource] explicitly,
+  /// and on read by [ClassicCacheEntry.fromJson] (non-classic sources are
+  /// rejected as corruption).
   Future<ClassicCacheWriteResult> mutate(
     String scope,
     FutureOr<ClassicCacheUpdate> Function(ClassicCacheSnapshot current) mutation, {
@@ -332,8 +338,18 @@ class ClassicAcademicCache {
           final backupTmp = File(
             '${backupFile(scope).path}.tmp.$pid.${_tempSequence++}',
           );
-          await backupTmp.writeAsString(await primary.readAsString(), flush: true);
-          await backupTmp.rename(backupFile(scope).path);
+          try {
+            await backupTmp.writeAsString(await primary.readAsString(), flush: true);
+            await backupTmp.rename(backupFile(scope).path);
+          } on FileSystemException {
+            // A failed backup refresh must not block the primary write; drop
+            // the leftover temp artifact so it cannot accumulate.
+            try {
+              if (await backupTmp.exists()) await backupTmp.delete();
+            } on FileSystemException {
+              // Account deletion also removes leftover temp files.
+            }
+          }
         }
       }
     } on FileSystemException {
@@ -346,10 +362,21 @@ class ClassicAcademicCache {
     final dir = accountDirectory(scope);
     await dir.create(recursive: true);
     final tmp = File('${snapshotFile(scope).path}.tmp.$pid.${_tempSequence++}');
-    await tmp.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
-    final hook = beforeAtomicRenameForTesting;
-    if (hook != null) await hook();
-    await tmp.rename(snapshotFile(scope).path);
+    try {
+      await tmp.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
+      final hook = beforeAtomicRenameForTesting;
+      if (hook != null) await hook();
+      await tmp.rename(snapshotFile(scope).path);
+    } on Object {
+      // Never leave a half-written temp artifact behind on a failed write or
+      // rename; the previous primary stays authoritative either way.
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } on FileSystemException {
+        // Account deletion also removes leftover temp files.
+      }
+      rethrow;
+    }
   }
 
   /// Deletes one account's cache (logout / unlink). Other accounts are never
@@ -416,7 +443,13 @@ class ClassicAcademicCache {
               remaining.add(entity.path);
             }
           }
-        } catch (_) {}
+        } catch (error, stack) {
+          // Verification could not complete: never acknowledge success when
+          // the account directory could not be fully enumerated.
+          firstFailure ??= error;
+          firstStack ??= stack;
+          remaining.add('${dir.path}/<enumeration failed>');
+        }
 
         if (remaining.isNotEmpty) {
           final error = firstFailure ??

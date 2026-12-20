@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session_record_store.dart';
@@ -23,6 +24,44 @@ class _FakeCredentialsStore extends ClassicCredentialsStore {
 
   @override
   Future<ClassicCredentials?> read() async => credentials;
+}
+
+/// Transport whose every request fails, for deterministic offline retry
+/// tests that never depend on platform WebView availability.
+class _FailingClassicSource implements ClassicHtmlSource {
+  @override
+  Future<String> get(String path) async =>
+      throw const ClassicException('injected transport failure');
+
+  @override
+  Future<Uint8List> getBytes(Uri url) async =>
+      throw const ClassicException('injected transport failure');
+
+  @override
+  Future<String> post(Uri action, Map<String, String> fields) async =>
+      throw const ClassicException('injected transport failure');
+
+  @override
+  Future<String> postFields(
+    Uri action,
+    List<MapEntry<String, String>> fields,
+  ) async => throw const ClassicException('injected transport failure');
+
+  @override
+  Future<Uint8List> postBytes(Uri action, Map<String, String> fields) async =>
+      throw const ClassicException('injected transport failure');
+
+  @override
+  Future<String> postMultipart(
+    Uri action,
+    Map<String, String> fields, {
+    required String fileField,
+    required String fileName,
+    required Uint8List fileBytes,
+  }) async => throw const ClassicException('injected transport failure');
+
+  @override
+  void invalidateCache(String path) {}
 }
 
 class _SwitchingSource extends FakeClassicSource {
@@ -287,11 +326,17 @@ void main() {
     final store = _FakeCredentialsStore(
       const ClassicCredentials(username: 'alice', password: 'secret'),
     );
+    // Injected failing transport: the retry budget must be exercised
+    // deterministically and offline, never via platform-specific
+    // MissingPluginException behavior of the default headless WebView.
+    ClassicHtmlSource sourceFactory(ClassicCredentials _, Uri _) =>
+        _FailingClassicSource();
 
     for (var attempt = 1; attempt <= maxClassicCacheBackgroundAttempts; attempt++) {
       final ok = await runClassicCacheBackgroundSync(
         cache: cache,
         credentialsStore: store,
+        sourceFactory: sourceFactory,
       );
       expect(ok, attempt == maxClassicCacheBackgroundAttempts);
     }

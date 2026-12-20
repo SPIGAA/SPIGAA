@@ -50,13 +50,11 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
   static const Duration _loginPollInterval = Duration(milliseconds: 400);
   static const int _chunkChars = 512 * 1000;
 
-  static const String _htmlPollJs =
-      '(function(){'
-      'if (window.__sigE) return "@@ERR@" + window.__sigE;'
-      'if (window.__sigR === null || window.__sigR === undefined)'
-      ' return "@@WAIT@";'
-      'return window.__sigR;'
-      '})()';
+  /// Monotonic per-request completion token sequence. Every in-page request
+  /// embeds its own token so a late callback from a timed-out request can
+  /// neither publish results into a newer request's slots nor be read by its
+  /// poller (the poller also verifies the token before trusting the slots).
+  int _requestSequence = 0;
 
   final ClassicCredentials credentials;
   final Uri origin;
@@ -144,6 +142,20 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
     await controller.setNavigationDelegate(
       NavigationDelegate(
         onPageFinished: _completePage,
+        onNavigationRequest: (request) {
+          // The headless session is single-origin by construction: block
+          // main-frame navigation away from the approved origin so a later
+          // redirect can never put another page in control of the credentials
+          // this session holds.
+          if (request.isMainFrame && !_isSameOrigin(request.url)) {
+            appLog(
+              'classicBg: blocked off-origin navigation '
+              '(${redactLogPath(Uri.tryParse(request.url)?.path ?? '?')})',
+            );
+            return NavigationDecision.prevent;
+          }
+          return NavigationDecision.navigate;
+        },
         onWebResourceError: (error) {
           if (error.isForMainFrame ?? true) {
             appLog('classicBg: main frame load error code=${error.errorCode}');
@@ -184,6 +196,13 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
 
       // Fill the real login form and wait for the page's own Turnstile-gated
       // submit button to become enabled. Never solve/bypass the challenge.
+      // Credentials are only injected on a page whose origin matches the
+      // approved one; anything else aborts with auth-required.
+      if (!_isSameOrigin(url)) {
+        appLog('classicBg: login page is off-origin; refusing to fill');
+        _needsRelink = true;
+        throw const ClassicNeedsRelinkException();
+      }
       await controller.runJavaScript(
         fillCredentialsJs(credentials.username, credentials.password),
       );
@@ -254,17 +273,29 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
         if (_needsRelink) throw const ClassicNeedsRelinkException();
         final controller = _controller;
         if (controller == null) throw const ClassicException('closed');
+        // Request-specific completion token: a fetch whose Dart operation
+        // already timed out may still complete later in the page; its callback
+        // must never publish into a subsequent request's state.
+        final token = 'r${_requestSequence++}';
         await controller.runJavaScript(
           '(function(){'
-          'window.__sigR = null; window.__sigE = null;'
+          'window.__sigR = null; window.__sigE = null; window.__sigT = "$token";'
           '($expr)'
-          '.then(function(t){ window.__sigR = t; })'
-          '.catch(function(e){ window.__sigE = String(e); });'
+          '.then(function(t){ if (window.__sigT === "$token") window.__sigR = t; })'
+          '.catch(function(e){ if (window.__sigT === "$token") window.__sigE = String(e); });'
           'return true;'
           '})()',
         );
+        final pollJs =
+            '(function(){'
+            'if (window.__sigT !== "$token") return "@@WAIT@";'
+            'if (window.__sigE) return "@@ERR@" + window.__sigE;'
+            'if (window.__sigR === null || window.__sigR === undefined)'
+            ' return "@@WAIT@";'
+            'return window.__sigR;'
+            '})()';
         final result = await _signal(
-          _htmlPollJs,
+          pollJs,
           DateTime.now().add(_requestTimeout),
         );
         if (result.startsWith('@@ERR@')) {
@@ -285,23 +316,29 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
         if (_needsRelink) throw const ClassicNeedsRelinkException();
         final controller = _controller;
         if (controller == null) throw const ClassicException('closed');
+        // Same request-specific ownership guard as the HTML channel, applied
+        // to the binary result/error slots and the chunk cursor.
+        final token = 'b${_requestSequence++}';
         await controller.runJavaScript(
           '(function(){'
           'window.__sigBR = null; window.__sigBE = null; window.__sigBO = null;'
+          'window.__sigBT = "$token";'
           '$fetchRequest'
           '.then(function(r){ return r.arrayBuffer(); })'
           '.then(function(buf){'
+          ' if (window.__sigBT !== "$token") return;'
           ' var b = new Uint8Array(buf); var s = "";'
           ' for (var i = 0; i < b.length; i += 32768)'
           '  s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));'
           ' window.__sigBR = btoa(s);'
           '})'
-          '.catch(function(e){ window.__sigBE = String(e); });'
+          '.catch(function(e){ if (window.__sigBT === "$token") window.__sigBE = String(e); });'
           'return true;'
           '})()',
         );
-        const pollJs =
+        final pollJs =
             '(function(){'
+            ' if (window.__sigBT !== "$token") return "@@WAIT@";'
             ' if (window.__sigBE) return "@@ERR@" + window.__sigBE;'
             ' if (window.__sigBR === null || window.__sigBR === undefined)'
             '  return "@@WAIT@";'
@@ -364,6 +401,17 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
 
   String _safePath(String url) =>
       redactLogPath(Uri.tryParse(url)?.path ?? '(unknown path)');
+
+  /// Whether [url] points at the approved scheme and host. Substring URL
+  /// checks alone are not an origin check: credentials must only ever be
+  /// filled on a page of this session's own origin.
+  bool _isSameOrigin(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    return uri.scheme == origin.scheme &&
+        uri.host == origin.host &&
+        (uri.port == 0 || uri.port == origin.port);
+  }
 
   bool _containsExpiredSessionMarker(String html) =>
       html.contains('expirada.jsp') || html.contains('user.login');

@@ -7,14 +7,17 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:spigaa/core/contracts/classic_exceptions.dart';
+import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/classic.dart';
 import 'package:spigaa/core/models/grades.dart';
 import 'package:spigaa/data/cache/classic_academic_cache.dart';
 import 'package:spigaa/data/cache/classic_cache_codec.dart';
 import 'package:spigaa/data/cache/classic_cache_schema.dart';
 import 'package:spigaa/data/classic/classic_api.dart';
+import 'package:spigaa/data/logging.dart';
 
 /// Synthetic account-level entry key holding the overall last sync outcome.
 const String classicCacheSummaryKey = 'syncSummary';
@@ -45,6 +48,7 @@ class ClassicCacheStatus {
     required this.phase,
     required this.hasCachedData,
     required this.stale,
+    this.gradesStale = true,
     this.lastAttemptAt,
     this.lastSuccessAt,
     this.lastOutcome,
@@ -55,7 +59,16 @@ class ClassicCacheStatus {
 
   final ClassicSyncPhase phase;
   final bool hasCachedData;
+
+  /// Account-level freshness: no resource has succeeded within [freshnessTtl].
   final bool stale;
+
+  /// Grade-specific freshness: the last COMPLETE grade pass (the grades
+  /// resource `lastSuccessAt`) is older than [freshnessTtl] or never happened.
+  /// Kept separate from [stale] so a recent non-grade refresh cannot mask a
+  /// stale grade pass (stale-while-revalidate keys off this).
+  final bool gradesStale;
+
   final DateTime? lastAttemptAt;
   final DateTime? lastSuccessAt;
   final ClassicCacheOutcome? lastOutcome;
@@ -67,6 +80,7 @@ class ClassicCacheStatus {
     ClassicSyncPhase? phase,
     bool? hasCachedData,
     bool? stale,
+    bool? gradesStale,
     DateTime? lastAttemptAt,
     DateTime? lastSuccessAt,
     ClassicCacheOutcome? lastOutcome,
@@ -77,6 +91,7 @@ class ClassicCacheStatus {
     phase: phase ?? this.phase,
     hasCachedData: hasCachedData ?? this.hasCachedData,
     stale: stale ?? this.stale,
+    gradesStale: gradesStale ?? this.gradesStale,
     lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
     lastSuccessAt: lastSuccessAt ?? this.lastSuccessAt,
     lastOutcome: lastOutcome ?? this.lastOutcome,
@@ -92,12 +107,25 @@ class ClassicSyncResult {
     required this.status,
     required this.snapshot,
     required this.changedResources,
+    this.validatedResources = const <String>{},
+    this.validatedGradeSubjectIds = const <String>{},
   });
 
   final bool skipped;
   final ClassicCacheStatus status;
   final ClassicCacheSnapshot? snapshot;
   final List<String> changedResources;
+
+  /// Resources whose values this run re-fetched from classic SIGAA and
+  /// successfully persisted — independent of whether the value changed. A
+  /// resource retained from an older run (its refresh failed this run) is NOT
+  /// validated by this run and must not be published as if it were fresh.
+  final Set<String> validatedResources;
+
+  /// Subjects whose grade content this run scraped from classic SIGAA
+  /// (regardless of whether the value changed), so publishers can ignore
+  /// cached subjects the run never touched.
+  final Set<String> validatedGradeSubjectIds;
 }
 
 class ClassicAcademicSyncService {
@@ -111,10 +139,58 @@ class ClassicAcademicSyncService {
   final DateTime Function() _clock;
   final Duration freshnessTtl;
 
+  /// How long a persisted `refreshRunning` marker is trusted without the
+  /// owning operation finishing. A marker older than this lease is treated as
+  /// abandoned (and can be recovered); a fresh lease never blocks recovery of
+  /// active refreshes.
+  static const Duration refreshLease = Duration(minutes: 30);
+
   DateTime get now => _clock().toUtc();
 
   Future<bool> _isCurrent(FutureOr<bool> Function()? check) async =>
       await check?.call() ?? true;
+
+  /// Whether [entry]'s persisted running marker still counts as live: a
+  /// running marker without a lease start is trusted (legacy data), and a
+  /// marker whose lease expired is reported as not running so a process death
+  /// mid-refresh cannot pin the UI in `refreshing` forever.
+  bool _refreshRunningWithinLease(ClassicCacheEntry entry) {
+    if (!entry.refreshRunning) return false;
+    final started = entry.refreshStartedAt;
+    if (started == null) return true;
+    return now.difference(started) <= refreshLease;
+  }
+
+  bool _isAbandonedRefreshMarker(ClassicCacheEntry entry) {
+    if (!entry.refreshRunning) return false;
+    final started = entry.refreshStartedAt;
+    if (started == null) return false;
+    return now.difference(started) > refreshLease;
+  }
+
+  /// Recovers a grades refresh marker abandoned by a dead process: the
+  /// persisted `refreshRunning` flag is cleared only when its lease expired.
+  /// An active refresh (fresh lease) is never touched.
+  Future<void> recoverAbandonedGradesRefresh(
+    String scope, {
+    FutureOr<bool> Function()? isCurrent,
+  }) async {
+    final snapshot = await cache.read(scope);
+    final entry = snapshot.entry(ClassicCacheResource.grades.name);
+    if (entry == null || !_isAbandonedRefreshMarker(entry)) return;
+    await cache.mutate(scope, (current) {
+      final existing = current.entry(ClassicCacheResource.grades.name);
+      if (existing == null || !_isAbandonedRefreshMarker(existing)) {
+        return ClassicCacheUpdate(entries: Map<String, ClassicCacheEntry>.of(current.entries));
+      }
+      return ClassicCacheUpdate(
+        entries: _withEntry(
+          current,
+          existing.copyWith(refreshRunning: false, refreshStartedAt: null),
+        ),
+      );
+    }, precondition: (latest) => isCurrent?.call() ?? true);
+  }
 
   /// Loads cached data for [scope] without touching the network.
   Future<ClassicCacheSnapshot> hydrate(String scope) => cache.read(scope);
@@ -151,8 +227,11 @@ class ClassicAcademicSyncService {
       }
     }
     final grades = snapshot.entry(ClassicCacheResource.grades.name);
-    final running = refreshing || entries.any((entry) => entry.refreshRunning);
+    final running = refreshing || entries.any(_refreshRunningWithinLease);
     final stale = lastSuccess == null || now.difference(lastSuccess) > freshnessTtl;
+    final gradesSuccess = grades?.lastSuccessAt;
+    final gradesStale =
+        gradesSuccess == null || now.difference(gradesSuccess) > freshnessTtl;
     ClassicSyncPhase phase;
     if (running) {
       phase = ClassicSyncPhase.refreshing;
@@ -198,6 +277,7 @@ class ClassicAcademicSyncService {
       phase: phase,
       hasCachedData: hasData,
       stale: stale,
+      gradesStale: gradesStale,
       lastAttemptAt: lastAttempt,
       lastSuccessAt: lastSuccess,
       lastOutcome: summary?.lastOutcome ??
@@ -373,13 +453,15 @@ class ClassicAcademicSyncService {
         decodeGradeEntries(existingEntry?.data),
       );
       final timestamp = now;
-      subjects[courseSectionId] = CachedGradeEntry(
+      final next = CachedGradeEntry(
         courseSectionId: courseSectionId,
         description: description,
         status: status,
         scrapedAt: timestamp,
         componentJson: componentJson,
       );
+      final previous = subjects[courseSectionId];
+      subjects[courseSectionId] = next;
       final entry = ClassicCacheEntry(
         resourceKey: ClassicCacheResource.grades.name,
         courseSectionId: null,
@@ -399,11 +481,30 @@ class ClassicAcademicSyncService {
         lastErrorKind: existingEntry?.lastErrorKind,
         data: encodeGradeEntries(subjects),
       );
+      // Change detection compares subject status and grade content, never the
+      // encoded payload: re-scraping identical grades still refreshes
+      // `scrapedAt` but must not report a change.
+      final contentChanged = previous == null ||
+          previous.status != next.status ||
+          previous.description != next.description ||
+          !_sameJson(previous.componentJson, next.componentJson);
       return ClassicCacheUpdate(
         entries: _withEntry(current, entry),
-        changeDescriptions: {entry.resourceKey: 'Grades changed for a subject'},
+        changeDescriptions: contentChanged
+            ? {entry.resourceKey: 'Grades changed for a subject'}
+            : const {},
       );
     }, precondition: (latest) => isCurrent?.call() ?? true);
+  }
+
+  bool _sameJson(Object? before, Object? after) {
+    if (before == null && after == null) return true;
+    if (before == null || after == null) return false;
+    try {
+      return jsonEncode(before) == jsonEncode(after);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Finishes a grades pass. Only a pass where every current subject succeeded
@@ -490,19 +591,29 @@ class ClassicAcademicSyncService {
     } catch (error) {
       final errorKind = _errorKind(error);
       final authRequired = error is ClassicNeedsRelinkException;
-      await cache.mutate(scope, (current) {
-        final existing = current.entry(key) ?? _emptyEntry(key, courseSectionId: courseSectionId);
-        final entry = existing.copyWith(
-          lastAttemptAt: timestamp,
-          lastOutcome: authRequired
-              ? ClassicCacheOutcome.authRequired
-              : ClassicCacheOutcome.failed,
-          lastErrorKind: errorKind,
-          refreshRunning: false,
-          refreshStartedAt: null,
+      try {
+        await cache.mutate(scope, (current) {
+          final existing = current.entry(key) ?? _emptyEntry(key, courseSectionId: courseSectionId);
+          final entry = existing.copyWith(
+            lastAttemptAt: timestamp,
+            lastOutcome: authRequired
+                ? ClassicCacheOutcome.authRequired
+                : ClassicCacheOutcome.failed,
+            lastErrorKind: errorKind,
+            refreshRunning: false,
+            refreshStartedAt: null,
+          );
+          return ClassicCacheUpdate(entries: _withEntry(current, entry));
+        }, precondition: (latest) => isCurrent?.call() ?? true);
+      } on Object catch (metadataError) {
+        // The metadata write must not replace the original fetch error or its
+        // classified outcome; both failures stay observable (the original is
+        // rethrown below, the metadata one is logged).
+        appLog(
+          'cache: failure metadata write failed '
+          '(${metadataError.runtimeType}; original ${error.runtimeType})',
         );
-        return ClassicCacheUpdate(entries: _withEntry(current, entry));
-      }, precondition: (latest) => isCurrent?.call() ?? true);
+      }
       rethrow;
     }
   }
@@ -543,9 +654,15 @@ class ClassicAcademicSyncService {
     Future<ClassicSyncResult> execute() async {
       final changed = <String>[];
       final failures = <String>[];
+      final validatedResources = <String>{};
+      final validatedGradeSubjectIds = <String>{};
       var authRequired = false;
+      // Only a run whose authoritative sections listing succeeded this run may
+      // reconcile cached grades against the roster (D12).
+      var sectionsFreshThisRun = false;
 
       if (includeSections && await stillCurrent()) {
+        var sectionsFresh = false;
         try {
           final sections = await api.courseSections();
           final result = await recordCourseSections(
@@ -553,55 +670,92 @@ class ClassicAcademicSyncService {
             sections,
             isCurrent: isCurrent,
           );
+          validatedResources.add(ClassicCacheResource.courseSections.name);
           if (result.changed) {
             changed.add(ClassicCacheResource.courseSections.name);
           }
+          sectionsFresh = true;
         } catch (error) {
           if (error is ClassicNeedsRelinkException) authRequired = true;
           failures.add(_errorKind(error));
-          await _recordFailureOnly(
-            scope,
-            ClassicCacheResource.courseSections.name,
-            errorKind: _errorKind(error),
-            authRequired: error is ClassicNeedsRelinkException,
-            isCurrent: isCurrent,
-          );
+          try {
+            await _recordFailureOnly(
+              scope,
+              ClassicCacheResource.courseSections.name,
+              errorKind: _errorKind(error),
+              authRequired: error is ClassicNeedsRelinkException,
+              isCurrent: isCurrent,
+            );
+          } on Object catch (metadataError) {
+            // A secondary metadata write failure must not prevent the section
+            // refresh handler from reporting its aggregate status, and neither
+            // failure may be swallowed or reported as success.
+            failures.add('metaWrite:${_errorKind(metadataError)}');
+            appLog(
+              'cache: section failure metadata write failed '
+              '(${metadataError.runtimeType})',
+            );
+          }
         }
+        sectionsFreshThisRun = sectionsFresh;
       }
 
       if (includeGrades && await stillCurrent() && !authRequired) {
         await markGradesRefreshStarted(scope, isCurrent: isCurrent);
         var failedSubjects = 0;
         var cancelled = false;
+        var writeFailures = 0;
         String? gradeErrorKind;
         final pending = <Future<void>>[];
+        // Each subject write carries its failure handler from creation: an
+        // error must never sit on a success-only future while
+        // [ClassicApi.gradeComponents] is still loading other subjects.
+        void trackWrite(Future<ClassicCacheWriteResult> write) {
+          pending.add(
+            write.then((_) {}, onError: (Object error, StackTrace stackTrace) {
+              writeFailures++;
+              appLog('cache: grade write failed (${error.runtimeType})');
+            }),
+          );
+        }
+
         try {
           await api.gradeComponents(
             onGradeLoaded: (courseSectionId, grade) {
-              pending.add(
+              // The scrape itself validated this subject's content against
+              // classic SIGAA; the write outcome is tracked separately.
+              validatedGradeSubjectIds.add(courseSectionId);
+              trackWrite(
                 recordGradeSuccess(
                   scope,
                   courseSectionId: courseSectionId,
                   description: grade.description,
                   component: grade,
                   isCurrent: isCurrent,
-                ).then((_) {}),
+                ),
               );
             },
             onSubjectEmpty: (courseSectionId, description) {
-              pending.add(
+              validatedGradeSubjectIds.add(courseSectionId);
+              trackWrite(
                 recordGradeEmpty(
                   scope,
                   courseSectionId: courseSectionId,
                   description: description,
                   isCurrent: isCurrent,
-                ).then((_) {}),
+                ),
               );
             },
             onSubjectFailed: (failure) {
               failedSubjects++;
               if (failure.cancelled) cancelled = true;
               gradeErrorKind ??= failure.kind.name;
+              // An expired classic session is an auth condition, not an
+              // ordinary partial result: surface it so the UI offers a
+              // re-link. Ordinary timeouts keep the partial-result behavior.
+              if (failure.kind == ClassicGradeFailureKind.sessionExpired) {
+                authRequired = true;
+              }
             },
             isStale: () => !currentSnapshot,
           );
@@ -612,12 +766,35 @@ class ClassicAcademicSyncService {
           gradeErrorKind = _errorKind(error);
           failedSubjects++;
         }
+        // Drain every subject write: failures were already captured at
+        // creation, so one failed write still lets the others settle, the
+        // running marker clear, and the complete-pass timestamp stay put.
         await Future.wait(pending);
+        if (writeFailures > 0) {
+          failedSubjects += writeFailures;
+          gradeErrorKind ??= 'writeFailed';
+        }
         if (!await stillCurrent()) {
           // Operation superseded (logout/account switch): the precondition in
           // finishGradesRefresh drops this write.
         }
-        final succeededAll = !authRequired && !cancelled && failedSubjects == 0;
+        var succeededAll = !authRequired && !cancelled && failedSubjects == 0;
+        // Reconcile BEFORE the complete-pass marker goes fresh: grades may
+        // only count as fresh once the snapshot reflects the authoritative
+        // roster. A failed reconciliation keeps the successful subject writes
+        // but leaves the pass partial.
+        if (succeededAll && sectionsFreshThisRun) {
+          try {
+            await _reconcileGradesWithRoster(scope, isCurrent: isCurrent);
+          } on Object catch (reconcileError) {
+            succeededAll = false;
+            gradeErrorKind ??= 'reconcile:${_errorKind(reconcileError)}';
+            appLog(
+              'cache: grade roster reconciliation failed '
+              '(${reconcileError.runtimeType})',
+            );
+          }
+        }
         final result = await finishGradesRefresh(
           scope,
           succeededAll: succeededAll,
@@ -641,12 +818,7 @@ class ClassicAcademicSyncService {
       }
 
       if (!await stillCurrent()) {
-        return ClassicSyncResult(
-          skipped: true,
-          status: statusFromSnapshot(await cache.read(scope)),
-          snapshot: null,
-          changedResources: const [],
-        );
+        return _skippedResult(scope);
       }
 
       Future<void> refreshSimple<T>({
@@ -665,6 +837,7 @@ class ClassicAcademicSyncService {
             itemCount: itemCount,
             isCurrent: isCurrent,
           );
+          validatedResources.add(resource.name);
           if (result.changed) changed.add(resource.name);
         } catch (error) {
           if (error is ClassicNeedsRelinkException) authRequired = true;
@@ -709,21 +882,32 @@ class ClassicAcademicSyncService {
           isCurrent: isCurrent,
         );
       }
+      // Recheck session currentness after the final awaited operation and
+      // before reading or returning the normal snapshot: a stale session
+      // returns the established skipped result.
+      if (!await stillCurrent()) {
+        return _skippedResult(scope);
+      }
       final snapshot = await cache.read(scope);
       return ClassicSyncResult(
         skipped: false,
         status: statusFromSnapshot(snapshot),
         snapshot: snapshot,
         changedResources: changed,
+        validatedResources: Set<String>.unmodifiable(validatedResources),
+        validatedGradeSubjectIds:
+            Set<String>.unmodifiable(validatedGradeSubjectIds),
       );
     }
 
     if (!waitForOperationLock) {
       final lock = await cache.tryAcquireOperationLock();
       if (lock == null) {
+        // Busy: skip without reading the account cache, which would take the
+        // account lock another classic operation already holds.
         return ClassicSyncResult(
           skipped: true,
-          status: statusFromSnapshot(await cache.read(scope)),
+          status: statusFromSnapshot(null),
           snapshot: null,
           changedResources: const [],
         );
@@ -735,6 +919,80 @@ class ClassicAcademicSyncService {
       }
     }
     return cache.withOperationLock(execute, timeout: operationLockTimeout);
+  }
+
+  /// The established skipped result for a superseded run. Reads the account
+  /// snapshot only for status reporting (never publishes it as fresh work).
+  Future<ClassicSyncResult> _skippedResult(String scope) async {
+    return ClassicSyncResult(
+      skipped: true,
+      status: statusFromSnapshot(await cache.read(scope)),
+      snapshot: null,
+      changedResources: const [],
+    );
+  }
+
+  /// Removes cached grade subjects that are no longer members of the
+  /// authoritative current sections listing (roster membership), so grades of
+  /// dropped courses stop hydrating as current. Only called after a complete
+  /// grade pass whose sections listing also succeeded this run.
+  Future<void> _reconcileGradesWithRoster(
+    String scope, {
+    FutureOr<bool> Function()? isCurrent,
+  }) async {
+    final snapshot = await cache.read(scope);
+    final rosterRaw = snapshot.dataFor(
+      ClassicCacheResource.courseSections.name,
+    )?['sections'];
+    final roster = decodeList<CourseSection>(rosterRaw, decodeCourseSection);
+    final gradesEntry = snapshot.entry(ClassicCacheResource.grades.name);
+    if (roster == null || gradesEntry == null) return;
+    final rosterIds = roster.map((section) => section.courseSectionId).toSet();
+    final subjects = decodeGradeEntries(gradesEntry.data);
+    final stale = subjects.values
+        .where((subject) => !rosterIds.contains(subject.courseSectionId))
+        .length;
+    if (stale == 0) return;
+    await cache.mutate(scope, (current) {
+      final entry = current.entry(ClassicCacheResource.grades.name);
+      final currentRosterRaw = current.dataFor(
+        ClassicCacheResource.courseSections.name,
+      )?['sections'];
+      final currentRoster = decodeList<CourseSection>(
+        currentRosterRaw,
+        decodeCourseSection,
+      );
+      if (entry == null || currentRoster == null) {
+        return ClassicCacheUpdate(
+          entries: Map<String, ClassicCacheEntry>.of(current.entries),
+        );
+      }
+      final currentRosterIds = currentRoster
+          .map((section) => section.courseSectionId)
+          .toSet();
+      final currentSubjects = decodeGradeEntries(entry.data);
+      final kept = currentSubjects.values.where(
+        (subject) => currentRosterIds.contains(subject.courseSectionId),
+      );
+      if (kept.length == currentSubjects.length) {
+        return ClassicCacheUpdate(
+          entries: Map<String, ClassicCacheEntry>.of(current.entries),
+        );
+      }
+      final updated = entry.copyWith(
+        data: encodeGradeEntries({
+          for (final subject in kept) subject.courseSectionId: subject,
+        }),
+      );
+      return ClassicCacheUpdate(
+        entries: _withEntry(current, updated),
+        changeDescriptions: {
+          updated.resourceKey:
+              'Grades reconciled with current courses '
+              '(-${currentSubjects.length - kept.length})',
+        },
+      );
+    }, precondition: (latest) => isCurrent?.call() ?? true);
   }
 
   Future<void> _recordFailureOnly(

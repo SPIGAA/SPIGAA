@@ -260,7 +260,10 @@ class ClassicContentController extends ChangeNotifier {
     slot
       ..error = null
       ..loading = true;
-    if (!preserveOnFailure) slot.value = null;
+    // Cached rows stay visible while an explicit refresh runs: provenance is
+    // only dropped when live data replaces it (or on failure when the value
+    // was never cache-backed).
+    if (!preserveOnFailure && !slot.fromCache) slot.value = null;
     _attendanceProgress = null;
     _invalidateAttendanceRetries();
 
@@ -292,7 +295,15 @@ class ClassicContentController extends ChangeNotifier {
                   effective.courseSection.courseSectionId,
             );
             if (index >= 0) {
-              next[index] = effective;
+              final existing = next[index];
+              // Merge by section identity: a known-good row (live or cached)
+              // must not be replaced by a failed revalidation result for the
+              // same class. The overall summary failure stays on the slot.
+              if (effective.absences == null && existing.absences != null) {
+                // Keep the known-good row.
+              } else {
+                next[index] = effective;
+              }
             } else {
               next.add(effective);
             }
@@ -307,13 +318,21 @@ class ClassicContentController extends ChangeNotifier {
             (item) => item.courseSection.courseSectionId == entry.key,
           );
           if (index >= 0) {
-            merged[index] = entry.value;
+            // Same known-good guard as the progress callback: a failed retry
+            // must not erase a row that already carries absences.
+            final existing = merged[index];
+            if (entry.value.absences == null && existing.absences != null) {
+              // Keep the known-good row.
+            } else {
+              merged[index] = entry.value;
+            }
           } else {
             merged.add(entry.value);
           }
         }
         slot
           ..value = List<SubjectAttendance>.unmodifiable(merged)
+          ..fromCache = false
           ..loading = false;
         _attendanceProgress = null;
         _attendanceRetryOverrides.clear();
@@ -324,7 +343,9 @@ class ClassicContentController extends ChangeNotifier {
         slot
           ..error = error
           ..loading = false;
-        if (!preserveOnFailure) slot.value = null;
+        // Same mid-flight-hydration guard as [_begin]: a value hydrated from
+        // the persistent cache while this load ran is known-good fallback.
+        if (!preserveOnFailure && !slot.fromCache) slot.value = null;
         _attendanceProgress = null;
         _notify();
       } finally {
@@ -399,6 +420,37 @@ class ClassicContentController extends ChangeNotifier {
     if (changed) _notify();
   }
 
+  /// Publishes refresh results (e.g. an explicit manual refresh that scraped
+  /// fresh SIGAA data into the persistent cache) into the visible slots.
+  ///
+  /// Unlike [hydrateFromCache] this is not seed-only: it overwrites existing
+  /// values so a refresh result is never hidden behind already-loaded data.
+  /// A slot with an operation in flight is skipped — that operation owns the
+  /// slot and its own completion publishes fresher data.
+  void publishRefreshedContent({
+    List<CourseSection>? courses,
+    List<PortalNews>? news,
+    List<Activity>? activities,
+    AcademicSummary? academicSummary,
+  }) {
+    if (_disposed) return;
+    void publish<T>(_Slot<T> slot, T? value) {
+      if (value == null) return;
+      if (slot.inFlight != null) return;
+      slot
+        ..value = value
+        ..fromCache = false
+        ..error = null
+        ..loading = false;
+    }
+
+    publish(_courses, courses);
+    publish(_news, news);
+    publish(_activities, activities);
+    publish(_academicSummary, academicSummary);
+    _notify();
+  }
+
   // ------------------------------------------------------------------ shared
 
   /// Returns the existing data immediately, joins an operation already in
@@ -409,9 +461,11 @@ class ClassicContentController extends ChangeNotifier {
     if (inFlight != null) return inFlight.future;
     if (slot.value != null) {
       // Cache-first: the first ensure after hydration validates it in the
-      // background while keeping the cached data visible if that fails.
-      if (slot.fromCache) {
-        slot.fromCache = false;
+      // background while keeping the cached data visible if that fails. The
+      // cached provenance is NOT consumed here — it survives failed
+      // refresh attempts until live data replaces the value.
+      if (slot.fromCache && !slot.revalidated) {
+        slot.revalidated = true;
         slot.preserveOnFailure = true;
         return refresh();
       }
@@ -454,8 +508,10 @@ class ClassicContentController extends ChangeNotifier {
         if (!_isCurrent(slot, epoch, generation)) return;
         // Drop stale data on failure so the error (and retry affordance) is
         // visible instead of being hidden behind the old list. A hydrated
-        // cache value is kept as known-good fallback when validation fails.
-        if (!preserveOnFailure) slot.value = null;
+        // cache value is kept as known-good fallback when validation fails —
+        // including a value that was hydrated while this load was already
+        // running (its `fromCache` flag is still set at failure time).
+        if (!preserveOnFailure && !slot.fromCache) slot.value = null;
         slot
           ..error = error
           ..loading = false;
@@ -526,7 +582,16 @@ class _Slot<T> {
   T? value;
   Object? error;
   bool loading = false;
+
+  /// Whether the current [value] came from the persistent cache. Stays true
+  /// across refresh attempts until live data replaces it, so a failed refresh
+  /// keeps the known-good fallback attached to the slot.
   bool fromCache = false;
+
+  /// Whether the automatic cache-first validation already ran, tracked
+  /// separately from [fromCache]: a revalidation consumes the automatic pass
+  /// without consuming the cached provenance.
+  bool revalidated = false;
   bool preserveOnFailure = false;
   Completer<void>? inFlight;
   int generation = 0;
@@ -538,6 +603,7 @@ class _Slot<T> {
     error = null;
     loading = false;
     fromCache = false;
+    revalidated = false;
     preserveOnFailure = false;
     // Release awaiters of an operation whose result is now guaranteed to be
     // discarded, instead of making them wait for the transport to return.

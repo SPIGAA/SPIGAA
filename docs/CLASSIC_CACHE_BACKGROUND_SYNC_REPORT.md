@@ -124,7 +124,15 @@ Classic SIGAA transport (ClassicHtmlSource)
   - Full classic scrape executed (9 grade reports, portal news, activities) → cache updated (revision 58→81).
   - Worker returned `SUCCESS` → WorkManager `reschedule=false`, next run ~6h.
 - Cold-start background run (no process, app not launched): identical success.
-- Force-stop handling: `ForceStopRunnable` detected `ApplicationExitInfo` reason=10 → rescheduled.
+- Process-death handling (verified): `am kill` terminated the process and
+  `ForceStopRunnable` observed `ApplicationExitInfo` reason=10 (user-requested
+  kill of a background process) → eligible work was rescheduled and the next
+  periodic fire ran normally. This covers process death / task dismissal — it
+  is **not** the Android Settings "Force stop" action.
+- Android Settings Force stop (not exercised): was not tested on device. Per
+  platform behavior, a force-stopped package does not run WorkManager jobs
+  again until the user explicitly starts the app; user interaction is required
+  before the background classic sync can resume after a Settings Force stop.
 - Network: no firewall blocking for UID 10242; socket cleanup observed via `InetDiagMessage`.
 
 **Feasibility conclusion**: **Offscreen WebView background transport is fully viable on Android 17**. No blocker encountered.
@@ -140,7 +148,8 @@ Classic SIGAA transport (ClassicHtmlSource)
 | Background periodic fire (process running) | Worker runs in existing process; cache updated |
 | Background periodic fire (process killed) | WorkManager starts fresh process; headless WebView created; full scrape; cache updated |
 | Background cold start (no process, app not launched) | Same as above; verified PID 7879 |
-| Force-stop (user swipe-kill) | `ForceStopRunnable` reschedules eligible work; next periodic fire runs normally |
+| Process death (`am kill` / task dismissal) | Verified: `ForceStopRunnable` observes the exit and reschedules eligible work; the next periodic fire runs normally |
+| Android Settings → Force stop | **Not exercised on device.** A force-stopped package does not run WorkManager jobs again until the user explicitly starts the app — user interaction is required before the background classic sync can resume |
 | Turnstile challenge (submit button never enables) | Background reports `authRequired` after 3×45s; stops until user relinks in foreground |
 
 ---

@@ -227,11 +227,17 @@ void main() {
 
 class _NoopClassicCredentialsStore extends ClassicCredentialsStore {
   @override
+  Future<ClassicCredentials?> read() async => null;
+
+  @override
   Future<void> clear() async {}
 }
 
 class _FailingClassicCredentialsStore extends ClassicCredentialsStore {
   bool failClear = true;
+
+  @override
+  Future<ClassicCredentials?> read() async => null;
 
   @override
   Future<void> clear() async {

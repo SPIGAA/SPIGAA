@@ -40,6 +40,13 @@ enum AppStatus {
   logoutCleanupFailed,
 }
 
+/// SharedPreferences key holding the account scopes (hashed) whose classic
+/// cache still must be deleted. Written before credentials are cleared during
+/// logout so the obligation survives process death; drained at session start
+/// and on every logout.
+@visibleForTesting
+const String classicPendingCacheDeletionsKey = 'classic_pending_cache_deletions';
+
 enum WidgetCleanupStatus { idle, pending, failed }
 
 enum CredentialCleanupStatus { idle, pending, failed }
@@ -130,6 +137,11 @@ class AppState extends ChangeNotifier {
   ClassicAcademicSyncService? _classicSync;
   Future<void>? _classicCacheInitInFlight;
   bool _classicCacheRefreshInFlight = false;
+
+  /// Scope of the account whose classic cache deletion is still owed, kept
+  /// across logout retries so a cleared credential store cannot lose it. The
+  /// durable ledger ([classicPendingCacheDeletionsKey]) is authoritative;
+  /// this is the in-process handoff for the signed-out account.
   String? _pendingClassicCacheDeletionScope;
   String? _classicCacheScope;
 
@@ -322,8 +334,19 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  List<SubjectAttendance> _decodeAttendanceFromSnapshot(ClassicCacheSnapshot snapshot) {
+  /// Decodes cached attendance rows, resolving each row's `courseSectionId`
+  /// against the cached sections so the UI can show the actual subject name.
+  /// When no section is cached for an id, the id itself is the identifiable
+  /// fallback name.
+  List<SubjectAttendance> _decodeAttendanceFromSnapshot(
+    ClassicCacheSnapshot snapshot,
+    List<CourseSection>? sections,
+  ) {
     const prefix = 'attendance:';
+    final sectionsById = {
+      for (final section in sections ?? const <CourseSection>[])
+        section.courseSectionId: section,
+    };
     final attendance = <SubjectAttendance>[];
     for (final entry in snapshot.entries.values) {
       if (!entry.resourceKey.startsWith(prefix)) continue;
@@ -332,10 +355,11 @@ class AppState extends ChangeNotifier {
       final courseSectionId = entry.courseSectionId ?? entry.resourceKey.substring(prefix.length);
       attendance.add(
         SubjectAttendance(
-          courseSection: CourseSection(
-            courseSectionId: courseSectionId,
-            name: '',
-          ),
+          courseSection: sectionsById[courseSectionId] ??
+              CourseSection(
+                courseSectionId: courseSectionId,
+                name: courseSectionId,
+              ),
           absences: absences,
         ),
       );
@@ -345,10 +369,13 @@ class AppState extends ChangeNotifier {
 
   /// Hydrates the classic content controller from the persistent cache.
   Future<void> _hydrateClassicContentFromCache() async {
+    // Capture the epoch BEFORE resolving the scope: a session switch while
+    // the scope lookup awaits must not publish the previous account's data
+    // into the new session.
+    final epoch = _sessionEpoch;
     final scope = await _getClassicCacheScope();
     if (scope == null || _classicSync == null || _classicCache == null) return;
     try {
-      final epoch = _sessionEpoch;
       final snapshot = await _classicCache!.read(scope);
       if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
       _setClassicCacheStatus(_classicSync!.statusFromSnapshot(snapshot));
@@ -375,7 +402,7 @@ class AppState extends ChangeNotifier {
     final academicSummary = decodeAcademicSummary(
       snapshot.dataFor(ClassicCacheResource.academicSummary.name),
     );
-    final attendance = _decodeAttendanceFromSnapshot(snapshot);
+    final attendance = _decodeAttendanceFromSnapshot(snapshot, courses);
     classicContent.hydrateFromCache(
       courses: courses,
       news: news,
@@ -387,6 +414,10 @@ class AppState extends ChangeNotifier {
 
   void _hydrateGradesFromSnapshot(ClassicCacheSnapshot snapshot) {
     if (_gradesInFlight != null || _gradesLoaded || _gradeSubjects.isNotEmpty) {
+      // A live load owns the rows: merge the cache into unresolved subjects
+      // instead of dropping the cached grades, so they remain available if
+      // the live load fails.
+      _mergeGradesFromSnapshot(snapshot);
       return;
     }
     final cached = decodeGradeEntries(
@@ -413,14 +444,118 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Merges cached grade components into the current subject rows without
+  /// destroying live state: existing components, errors and provenance are
+  /// preserved; only rows with no component are filled from the cache, and
+  /// unknown cached subjects are appended.
+  void _mergeGradesFromSnapshot(ClassicCacheSnapshot snapshot) {
+    final cached = decodeGradeEntries(
+      snapshot.dataFor(ClassicCacheResource.grades.name),
+    );
+    if (cached.isEmpty) return;
+    var changed = false;
+    for (final entry in cached.values) {
+      if (entry.status != GradeEntryStatus.complete) continue;
+      final component = decodeGradeComponent(entry.componentJson);
+      if (component == null) continue;
+      final existing = _gradeSubjectFor(entry.courseSectionId);
+      if (existing != null) {
+        if (existing.component != null) continue;
+        _updateSubjectState(
+          entry.courseSectionId,
+          component: component,
+          source: GradeSource.sigaaClassic,
+          description: entry.description,
+        );
+      } else {
+        _gradeSubjects.add(
+          GradeSubjectState(
+            courseSectionId: entry.courseSectionId,
+            description: entry.description,
+            component: component,
+            source: GradeSource.sigaaClassic,
+          ),
+        );
+      }
+      changed = true;
+    }
+    if (!changed) return;
+    _syncGradesFromSubjects();
+    notifyListeners();
+  }
+
+  /// Publishes grades from a manual-refresh snapshot: the refreshed scrape is
+  /// authoritative for every subject it validated, so rows update in place
+  /// (clearing stale errors) instead of relying on seed-only hydration.
+  /// Guarded by the caller's session-currentness check. When
+  /// [onlyValidatedSubjectIds] is non-empty, only subjects this run actually
+  /// scraped are published — cached subjects the run never re-fetched keep
+  /// their live values and errors.
+  void _publishRefreshedGradesFromSnapshot(
+    ClassicCacheSnapshot snapshot, {
+    Set<String> onlyValidatedSubjectIds = const {},
+  }) {
+    final cached = decodeGradeEntries(
+      snapshot.dataFor(ClassicCacheResource.grades.name),
+    );
+    if (cached.isEmpty) return;
+    var changed = false;
+    for (final entry in cached.values) {
+      if (onlyValidatedSubjectIds.isNotEmpty &&
+          !onlyValidatedSubjectIds.contains(entry.courseSectionId)) {
+        continue;
+      }
+      if (entry.status != GradeEntryStatus.complete) continue;
+      final component = decodeGradeComponent(entry.componentJson);
+      if (component == null) continue;
+      _updateSubjectState(
+        entry.courseSectionId,
+        component: component,
+        error: null,
+        source: GradeSource.sigaaClassic,
+        retrying: false,
+        retryAttempt: 0,
+        description: entry.description,
+      );
+      changed = true;
+    }
+    if (!changed) return;
+    _syncGradesFromSubjects();
+    notifyListeners();
+  }
+
   /// Initializes and hydrates cached classic data after a session becomes
-  /// ready. Also starts stale-while-revalidate for grades once.
+  /// ready. Also rebinding the durable deletion ledger to the active account,
+  /// recovers abandoned refresh leases, and starts stale-while-revalidate for
+  /// grades once.
   Future<void> _restoreClassicCacheForSession({required int epoch}) async {
     await _ensureClassicCacheInitialized();
     if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
+    // The active account's cached data is legitimately retained again: drop
+    // its deletion obligation, then delete every other outstanding scope.
+    // This runs independently of the in-memory scope and of foreground
+    // hydration state, so obligations recorded before a process death are
+    // still honored here.
+    final activeScope = await _getClassicCacheScope();
+    if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
+    if (activeScope != null) await _removePendingCacheDeletionScope(activeScope);
+    await _drainPendingCacheDeletions(exclude: activeScope);
+    if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
+    // Recover a grades refresh marker abandoned by a dead process; a live
+    // refresh's fresh lease is never touched.
+    if (activeScope != null && _classicSync != null) {
+      try {
+        await _classicSync!.recoverAbandonedGradesRefresh(activeScope);
+      } catch (e) {
+        appLog('cache: refresh lease recovery failed (${e.runtimeType})');
+      }
+    }
     await _hydrateClassicContentFromCache();
     if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
-    if (_classicCacheStatus.stale &&
+    // Stale-while-revalidate keys off grade-specific freshness: the last
+    // complete grade pass, not the account-level last sync (a recent news or
+    // activities refresh must not mask a stale grade pass).
+    if (_classicCacheStatus.gradesStale &&
         classicLinked &&
         (classicSourceOverride != null || classicData.ready)) {
       unawaited(ensureGradesLoaded());
@@ -484,19 +619,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Records a successful classic grade to the persistent cache.
-  Future<void> _recordGradeToCache(
+  /// Records a successful classic grade to the persistent cache. Returns
+  /// false when the write failed, so the caller can count the subject against
+  /// the pass's cached completeness instead of silently swallowing it.
+  Future<bool> _recordGradeToCache(
     String courseSectionId,
     String description,
     GradeComponent component, {
     String? scope,
     bool Function()? isCurrent,
   }) async {
-    await _recordCacheSafely('record grade', () async {
+    try {
       final check = isCurrent ?? () => true;
       final effectiveScope = scope ?? await _getClassicCacheScope();
-      if (effectiveScope == null || _classicSync == null) return;
-      if (!check()) return;
+      if (effectiveScope == null || _classicSync == null) return true;
+      if (!check()) return true;
       await _classicSync!.recordGradeSuccess(
         effectiveScope,
         courseSectionId: courseSectionId,
@@ -504,28 +641,37 @@ class AppState extends ChangeNotifier {
         component: component,
         isCurrent: check,
       );
-    });
+      return true;
+    } catch (e) {
+      appLog('cache: record grade failed (${e.runtimeType})');
+      return false;
+    }
   }
 
   /// Records an authoritatively empty classic grade to the persistent cache.
-  Future<void> _recordGradeEmptyToCache(
+  /// Returns false when the write failed.
+  Future<bool> _recordGradeEmptyToCache(
     String courseSectionId,
     String description, {
     String? scope,
     bool Function()? isCurrent,
   }) async {
-    await _recordCacheSafely('record empty grade', () async {
+    try {
       final check = isCurrent ?? () => true;
       final effectiveScope = scope ?? await _getClassicCacheScope();
-      if (effectiveScope == null || _classicSync == null) return;
-      if (!check()) return;
+      if (effectiveScope == null || _classicSync == null) return true;
+      if (!check()) return true;
       await _classicSync!.recordGradeEmpty(
         effectiveScope,
         courseSectionId: courseSectionId,
         description: description,
         isCurrent: check,
       );
-    });
+      return true;
+    } catch (e) {
+      appLog('cache: record empty grade failed (${e.runtimeType})');
+      return false;
+    }
   }
 
   /// Triggers a full classic cache refresh (manual action and background
@@ -533,12 +679,17 @@ class AppState extends ChangeNotifier {
   Future<ClassicSyncResult?> refreshClassicCache() async {
     if (!classicLinked || _classicCacheRefreshInFlight) return null;
     if (classicSourceOverride == null && !classicData.ready) return null;
+    // Capture the epoch BEFORE resolving the scope so a session switch during
+    // initialization/scope lookup cannot refresh or publish another account's
+    // data into the current session.
+    final epoch = _sessionEpoch;
     await _ensureClassicCacheInitialized();
     final scope = await _getClassicCacheScope();
+    if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return null;
     if (scope == null || _classicSync == null) return null;
     if (_classicCacheRefreshInFlight) return null;
     _classicCacheRefreshInFlight = true;
-    final epoch = _sessionEpoch;
+    final statusBeforeRefresh = _classicCacheStatus;
     bool isCurrent() => epoch == _sessionEpoch && classicLinked && !_isDisposed;
     _setClassicCacheStatus(
       _classicCacheStatus.copyWith(
@@ -556,8 +707,53 @@ class AppState extends ChangeNotifier {
       if (isCurrent() && !result.skipped) {
         final snapshot = result.snapshot;
         if (snapshot != null) {
-          _hydrateContentFromSnapshot(snapshot);
-          _hydrateGradesFromSnapshot(snapshot);
+          // A manual refresh publishes through a dedicated guarded path, not
+          // the seed-only hydration methods. Only resources this run
+          // re-fetched and persisted are published: retained fallback data
+          // from older runs must never be presented as freshly validated.
+          List<T>? validatedList<T>(
+            ClassicCacheResource resource,
+            String jsonKey,
+            T? Function(Object?) decodeItem,
+          ) {
+            if (!result.validatedResources.contains(resource.name)) {
+              return null;
+            }
+            return decodeList<T>(
+              snapshot.dataFor(resource.name)?[jsonKey],
+              decodeItem,
+            );
+          }
+
+          classicContent.publishRefreshedContent(
+            courses: validatedList(
+              ClassicCacheResource.courseSections,
+              'sections',
+              decodeCourseSection,
+            ),
+            news: validatedList(
+              ClassicCacheResource.portalNews,
+              'items',
+              decodePortalNews,
+            ),
+            activities: validatedList(
+              ClassicCacheResource.activities,
+              'items',
+              decodeActivity,
+            ),
+            academicSummary: result.validatedResources
+                    .contains(ClassicCacheResource.academicSummary.name)
+                ? decodeAcademicSummary(
+                    snapshot.dataFor(
+                      ClassicCacheResource.academicSummary.name,
+                    ),
+                  )
+                : null,
+          );
+          _publishRefreshedGradesFromSnapshot(
+            snapshot,
+            onlyValidatedSubjectIds: result.validatedGradeSubjectIds,
+          );
         }
         _setClassicCacheStatus(
           result.status.copyWith(
@@ -565,6 +761,11 @@ class AppState extends ChangeNotifier {
             errorKind: result.status.errorKind,
           ),
         );
+      } else if (isCurrent() && result.skipped) {
+        // A skipped refresh (another classic operation busy) must settle the
+        // running state so UI controls do not remain disabled. The skipped
+        // result carries no disk-read status; restore the pre-refresh status.
+        _setClassicCacheStatus(statusBeforeRefresh.copyWith(refreshRunning: false));
       }
       return result;
     } catch (e) {
@@ -587,12 +788,14 @@ class AppState extends ChangeNotifier {
   /// Clears the persistent classic cache for the currently linked account.
   Future<void> clearClassicCache() async {
     if (!classicLinked) return;
+    final epoch = _sessionEpoch;
     await _ensureClassicCacheInitialized();
     final scope = await _getClassicCacheScope();
+    if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
     if (scope == null || _classicCache == null) return;
     try {
       await _classicCache!.deleteAccount(scope);
-      if (!_isDisposed) {
+      if (epoch == _sessionEpoch && !_isDisposed) {
         _setClassicCacheStatus(
           const ClassicCacheStatus(
             phase: ClassicSyncPhase.idle,
@@ -603,7 +806,7 @@ class AppState extends ChangeNotifier {
       }
     } catch (e) {
       appLog('cache: clear failed (${e.runtimeType})');
-      if (!_isDisposed) {
+      if (epoch == _sessionEpoch && !_isDisposed) {
         _setClassicCacheStatus(
           _classicCacheStatus.copyWith(
             phase: ClassicSyncPhase.failed,
@@ -615,36 +818,127 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Deletes the cached classic data for the signed-out account only.
-  Future<void> _deleteClassicCacheForAccount(int epoch) async {
+  // ----- durable classic-cache deletion ledger ------------------------------
+
+  /// Reads the durable ledger of account scopes whose classic cache still
+  /// must be deleted. Serialized with the session record so a logout in the
+  /// foreground and any background reader agree on one list.
+  Future<Set<String>> _readPendingCacheDeletionScopes() async {
     try {
-      if (_classicCache == null && _classicCacheInitInFlight == null) return;
+      final scopes = await SessionRecordStore.exclusive(
+        (prefs) async => prefs.getStringList(classicPendingCacheDeletionsKey),
+      );
+      return scopes?.toSet() ?? <String>{};
+    } catch (e) {
+      appLog('cache: pending deletions unreadable (${e.runtimeType})');
+      return <String>{};
+    }
+  }
+
+  /// Durably records a deletion obligation. Must complete before the
+  /// credentials or link preferences that identify the account are removed.
+  /// Returns false (never throws) when the obligation could not be confirmed
+  /// on disk, so the caller can refuse to erase the identifying credentials.
+  Future<bool> _addPendingCacheDeletionScope(String scope) async {
+    try {
+      var recorded = false;
+      await SessionRecordStore.exclusive((prefs) async {
+        final scopes =
+            prefs.getStringList(classicPendingCacheDeletionsKey) ??
+            const <String>[];
+        if (scopes.contains(scope)) {
+          recorded = true;
+          return;
+        }
+        recorded = await prefs.setStringList(classicPendingCacheDeletionsKey, [
+          ...scopes,
+          scope,
+        ]);
+      });
+      return recorded;
+    } catch (e) {
+      appLog('cache: could not persist deletion obligation (${e.runtimeType})');
+      return false;
+    }
+  }
+
+  Future<void> _removePendingCacheDeletionScope(String scope) async {
+    try {
+      await SessionRecordStore.exclusive((prefs) async {
+        final scopes = prefs.getStringList(classicPendingCacheDeletionsKey);
+        if (scopes == null || !scopes.contains(scope)) return;
+        await prefs.setStringList(
+          classicPendingCacheDeletionsKey,
+          scopes.where((entry) => entry != scope).toList(),
+        );
+      });
+    } catch (e) {
+      appLog('cache: could not update deletion ledger (${e.runtimeType})');
+    }
+  }
+
+  /// Deletes every outstanding account cache in the ledger except
+  /// [exclude]. A failed deletion stays in the ledger and is retried at the
+  /// next logout or session start; failures never block the caller's own
+  /// cleanup outcome.
+  Future<void> _drainPendingCacheDeletions({String? exclude}) async {
+    final outstanding = await _readPendingCacheDeletionScopes();
+    if (exclude != null) outstanding.remove(exclude);
+    if (outstanding.isEmpty) return;
+    await _ensureClassicCacheInitialized();
+    final cache = _classicCache;
+    if (cache == null) {
+      appLog('cache: pending deletions deferred (cache unavailable)');
+      return;
+    }
+    for (final scope in outstanding) {
+      try {
+        await cache.deleteAccount(scope);
+        await _removePendingCacheDeletionScope(scope);
+      } catch (e) {
+        appLog(
+          'cache: outstanding account deletion failed '
+          '(${e.runtimeType}); kept for retry',
+        );
+      }
+    }
+  }
+
+  /// Deletes the cached classic data for the signed-out account only, then
+  /// drains any other outstanding deletion obligations. The signed-out
+  /// account's own failure propagates so logout surfaces it; other accounts'
+  /// failures are retried later.
+  ///
+  /// When there is no scope and no outstanding obligation there is nothing to
+  /// delete, so the cache is left uninitialized.
+  Future<void> _deleteClassicCacheForAccount(int epoch, String? signOutScope) async {
+    try {
+      if (signOutScope == null) {
+        final outstanding = await _readPendingCacheDeletionScopes();
+        if (outstanding.isEmpty) return;
+      }
       await _ensureClassicCacheInitialized();
       final cache = _classicCache;
-      if (cache == null) return;
-      var scope = _pendingClassicCacheDeletionScope ?? _classicCacheScope;
-      if (scope == null && _classicCache != null) {
-        final credentials = await _classicCredentials.read();
-        if (credentials != null) {
-          scope = classicCacheAccountScope(credentials.username);
+      if (cache == null) {
+        // Initialization failed (e.g. storage unavailable) while a deletion
+        // obligation exists: report a retryable cleanup failure instead of a
+        // clean logout. The ledger entry keeps the obligation for retry.
+        throw StateError('classic cache unavailable for account deletion');
+      }
+      if (signOutScope != null) {
+        try {
+          await cache.deleteAccount(signOutScope);
+          // The obligation is fulfilled regardless of which epoch is current.
+          await _removePendingCacheDeletionScope(signOutScope);
+          _pendingClassicCacheDeletionScope = null;
+        } on Object {
+          // Keep the ledger entry and the in-process handoff for retry.
+          _pendingClassicCacheDeletionScope = signOutScope;
+          rethrow;
         }
       }
-      if (scope == null) {
-        _pendingClassicCacheDeletionScope = null;
-        _setClassicCacheStatus(
-          const ClassicCacheStatus(
-            phase: ClassicSyncPhase.idle,
-            hasCachedData: false,
-            stale: true,
-          ),
-        );
-        return;
-      }
-      _pendingClassicCacheDeletionScope = scope;
-      _classicCacheScope = null;
-      await cache.deleteAccount(scope);
+      await _drainPendingCacheDeletions(exclude: signOutScope);
       if (epoch == _sessionEpoch) {
-        _pendingClassicCacheDeletionScope = null;
         _setClassicCacheStatus(
           const ClassicCacheStatus(
             phase: ClassicSyncPhase.idle,
@@ -1358,6 +1652,11 @@ class AppState extends ChangeNotifier {
       } else {
         // Preserve a valid token when the API is temporarily unavailable.
         unawaited(markNextClassWidgetOffline());
+        // A transient failure keeps the persisted session: hydrate the
+        // session-scoped classic cache so returning users still see their
+        // cached academic data while retrying. Expired-session handling above
+        // stays separate (full logout, no hydration).
+        unawaited(_restoreClassicCacheForSession(epoch: epoch));
         _restoreFailed(e);
       }
     } catch (e) {
@@ -1365,6 +1664,7 @@ class AppState extends ChangeNotifier {
       // Keep the token and offer retry instead of sending a returning user to
       // the sign-in form for transient API or storage failures.
       unawaited(markNextClassWidgetOffline());
+      unawaited(_restoreClassicCacheForSession(epoch: epoch));
       _restoreFailed(e);
     }
   }
@@ -1905,6 +2205,9 @@ class AppState extends ChangeNotifier {
     var restApplied = false;
     bool cacheCurrent() => _isCurrentGradesOp(request, epoch);
     final cacheScopeFuture = _beginCachedGradesRefresh(isCurrent: cacheCurrent);
+    // Subject cache writes launched from the grade callbacks, drained before
+    // the cached pass settles so a failed write is never reported fresh.
+    final cacheWriteFutures = <Future<bool>>[];
     var cacheSucceededAll = true;
     String? cacheErrorKind;
     var cacheAuthRequired = false;
@@ -2034,11 +2337,14 @@ class AppState extends ChangeNotifier {
           );
           _syncGradesFromSubjects();
           notifyListeners();
-          // Record to persistent cache (classic scrape only).
-          unawaited(
+          // Record to persistent cache (classic scrape only). The write is
+          // tracked so the pass settles only after every subject write
+          // finishes, and a failed write counts against cached completeness
+          // instead of being swallowed.
+          cacheWriteFutures.add(
             cacheScopeFuture.then((scope) async {
-              if (scope == null || !cacheCurrent()) return;
-              await _recordGradeToCache(
+              if (scope == null || !cacheCurrent()) return true;
+              return _recordGradeToCache(
                 courseSectionId,
                 grade.description,
                 grade,
@@ -2070,11 +2376,12 @@ class AppState extends ChangeNotifier {
             changed = true;
           }
           if (changed) notifyListeners();
-          // Record empty result to persistent cache (classic scrape only).
-          unawaited(
+          // Record empty result to persistent cache (classic scrape only),
+          // tracked like the loaded-grade writes above.
+          cacheWriteFutures.add(
             cacheScopeFuture.then((scope) async {
-              if (scope == null || !cacheCurrent()) return;
-              await _recordGradeEmptyToCache(
+              if (scope == null || !cacheCurrent()) return true;
+              return _recordGradeEmptyToCache(
                 courseSectionId,
                 description,
                 scope: scope,
@@ -2244,6 +2551,14 @@ class AppState extends ChangeNotifier {
         }
         if (cacheCurrent()) {
           final scope = await cacheScopeFuture;
+          // Settle every subject write BEFORE the cached pass: a failed write
+          // must count against cached completeness and keep the complete-pass
+          // timestamp from advancing, mirroring the manual sync path.
+          final writeResults = await Future.wait(cacheWriteFutures);
+          if (cacheSucceededAll && writeResults.contains(false)) {
+            cacheSucceededAll = false;
+            cacheErrorKind ??= 'writeFailed';
+          }
           if (cacheCurrent()) {
             await _finishCachedGradesRefresh(
               scope,
@@ -2618,20 +2933,44 @@ class AppState extends ChangeNotifier {
     try {
       if (previousOperation != null) await previousOperation;
       if (epoch != _sessionEpoch) return null;
-      // Resolve the account cache scope before credentials are cleared.
-      if (_pendingClassicCacheDeletionScope == null &&
-          _classicCacheScope == null &&
-          (_classicCache != null || _classicCacheInitInFlight != null)) {
-        try {
-          final credentials = await _classicCredentials.read();
-          if (credentials != null) {
-            _classicCacheScope = classicCacheAccountScope(credentials.username);
-          }
-        } catch (error) {
-          appLog('logout: could not resolve cache scope (${error.runtimeType})');
+      // Resolve the account cache scope before credentials are cleared —
+      // independent of cache initialization state, so a logout from a process
+      // that never hydrated can still identify (and then delete) the data.
+      // The CURRENT account's credentials win: a stale handoff from a
+      // previous failed logout must never redirect this account's deletion.
+      String? signOutScope;
+      var credentialsReadFailed = false;
+      try {
+        final credentials = await _classicCredentials.read();
+        if (credentials != null) {
+          signOutScope = classicCacheAccountScope(credentials.username);
+          _classicCacheScope = signOutScope;
+        }
+      } catch (error) {
+        credentialsReadFailed = true;
+        appLog('logout: could not resolve cache scope (${error.runtimeType})');
+      }
+      // Retry path: credentials already cleared by a failed attempt.
+      signOutScope ??= _pendingClassicCacheDeletionScope ?? _classicCacheScope;
+      if (signOutScope == null && credentialsReadFailed) {
+        // A failed read is not an absent record: erasing the credentials now
+        // could destroy the only identifier of a cache that still has to be
+        // deleted. Keep them and fail retryably.
+        return StateError('could not resolve the classic account for cleanup');
+      }
+      if (signOutScope != null) {
+        // Durably record the deletion obligation BEFORE removing the
+        // credentials/preferences that identify the account, so the cleanup
+        // survives process death and no longer depends on cache init. An
+        // unconfirmed write (exception or false setter result) must not let
+        // the cleanup erase the only account identifier.
+        final recorded = await _addPendingCacheDeletionScope(signOutScope);
+        if (!recorded) {
+          return StateError(
+            'could not record the classic cache deletion obligation',
+          );
         }
       }
-      _pendingClassicCacheDeletionScope ??= _classicCacheScope;
       try {
         final prefs = await SharedPreferences.getInstance();
         final linkedRemoved = await prefs.remove(_kClassicLinked);
@@ -2654,7 +2993,7 @@ class AppState extends ChangeNotifier {
         );
       }
       try {
-        await _deleteClassicCacheForAccount(epoch);
+        await _deleteClassicCacheForAccount(epoch, signOutScope);
       } catch (error) {
         cleanupError ??= error;
         appLog(
@@ -2773,6 +3112,14 @@ class AppState extends ChangeNotifier {
     _recoveryEpisodeBudget = 0;
     _failedSubjectSections.clear();
     _resetServiceHealthTraffic();
+    // Drop the link identity FIRST: every classic recorder/refresh guard
+    // checks `classicLinked`, so a content callback that starts while logout
+    // is still cleaning up cannot resolve the departing account's scope and
+    // recreate its cache after deletion. The published status below is
+    // unchanged.
+    classicLinked = false;
+    classicPhotoUrl = null;
+    _needsRelinkSeen = false;
 
     if (!checkExpectedSession) {
       widgetCleanupStatus = WidgetCleanupStatus.pending;
@@ -2823,6 +3170,8 @@ class AppState extends ChangeNotifier {
       hasCachedData: false,
       stale: true,
     );
+    // Link identity was already dropped at the start of the logout; keep the
+    // assignments here as the authoritative pre-cleanup-state reset.
     _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;

@@ -8,9 +8,16 @@ library;
 /// migration or invalidation path in [ClassicAcademicCache].
 const int classicCacheSchemaVersion = 1;
 
-/// Provenance marker stored with every entry. The persistent cache is fed
-/// exclusively by validated classic SIGAA scraping; REST/provisional data must
-/// never create an entry with this source.
+/// Provenance marker stored with every entry.
+///
+/// The marker is written by the checked producer paths — the
+/// `ClassicAcademicSyncService` record/refresh methods, which only ever
+/// persist parsed classic SIGAA models — and is re-verified on read by
+/// [ClassicCacheEntry.fromJson], which rejects entries carrying any other
+/// source. Storage itself does not police origin: `ClassicAcademicCache.mutate`
+/// accepts whatever entry map its callback returns, so every producer must set
+/// this source explicitly and REST/provisional data must never create an
+/// entry with it.
 const String classicCacheSource = 'classicSigaa';
 
 /// Cacheable resources. Each resource has its own entry in the snapshot so a

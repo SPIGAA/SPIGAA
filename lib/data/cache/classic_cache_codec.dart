@@ -8,6 +8,36 @@ library;
 import 'package:spigaa/core/models/classic.dart';
 import 'package:spigaa/core/models/grades.dart';
 
+/// Thrown by the optional-field validators when a JSON field exists but has
+/// the wrong type. Every decoder converts it into a `null` (rejected) result
+/// so corrupt data is never partially exposed as authoritative.
+class _CodecFieldTypeException implements Exception {
+  const _CodecFieldTypeException();
+}
+
+/// Optional string field: valid nulls pass; any non-string value rejects the
+/// entry instead of being cast blindly.
+String? _optionalString(Object? value) {
+  if (value == null) return null;
+  if (value is String) return value;
+  throw const _CodecFieldTypeException();
+}
+
+/// Optional date field encoded as an ISO-8601 string. Valid nulls pass; a
+/// wrong-typed or unparseable value rejects the entry.
+DateTime? _optionalDate(Object? value) {
+  if (value == null) return null;
+  if (value is! String) throw const _CodecFieldTypeException();
+  return DateTime.tryParse(value);
+}
+
+/// Optional numeric field decoded as [double]. Valid nulls pass; any
+/// non-numeric value rejects the entry.
+double? _optionalDouble(Object? value) {
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  throw const _CodecFieldTypeException();
+}
 
 Map<String, dynamic> encodeCourseSection(CourseSection section) => {
   'courseSectionId': section.courseSectionId,
@@ -21,12 +51,16 @@ CourseSection? decodeCourseSection(Object? raw) {
   final id = raw['courseSectionId'];
   final name = raw['name'];
   if (id is! String || id.isEmpty || name is! String) return null;
-  return CourseSection(
-    courseSectionId: id,
-    name: name,
-    location: raw['location'] as String?,
-    scheduleText: raw['scheduleText'] as String?,
-  );
+  try {
+    return CourseSection(
+      courseSectionId: id,
+      name: name,
+      location: _optionalString(raw['location']),
+      scheduleText: _optionalString(raw['scheduleText']),
+    );
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
 Map<String, dynamic> encodeGradeComponent(GradeComponent component) => {
@@ -138,14 +172,23 @@ AcademicSummary? decodeAcademicSummary(Object? raw) {
   CourseIntegralization? integralization;
   final integralizationRaw = raw['integralization'];
   if (integralizationRaw is Map) {
-    final percentRaw = integralizationRaw['percentComplete'];
-    integralization = CourseIntegralization(
-      pendingRequiredHours: integralizationRaw['pendingRequiredHours'] as String?,
-      pendingElectiveHours: integralizationRaw['pendingElectiveHours'] as String?,
-      totalCurriculumHours: integralizationRaw['totalCurriculumHours'] as String?,
-      percentComplete: percentRaw is num ? percentRaw.toDouble() : null,
-      percentText: integralizationRaw['percentText'] as String?,
-    );
+    try {
+      integralization = CourseIntegralization(
+        pendingRequiredHours: _optionalString(
+          integralizationRaw['pendingRequiredHours'],
+        ),
+        pendingElectiveHours: _optionalString(
+          integralizationRaw['pendingElectiveHours'],
+        ),
+        totalCurriculumHours: _optionalString(
+          integralizationRaw['totalCurriculumHours'],
+        ),
+        percentComplete: _optionalDouble(integralizationRaw['percentComplete']),
+        percentText: _optionalString(integralizationRaw['percentText']),
+      );
+    } on _CodecFieldTypeException {
+      return null;
+    }
   }
   return AcademicSummary(indices: indices, integralization: integralization);
 }
@@ -192,14 +235,18 @@ Activity? decodeActivity(Object? raw) {
   if (courseName is! String || type is! String || title is! String || dateText is! String) {
     return null;
   }
-  return Activity(
-    courseName: courseName,
-    type: type,
-    title: title,
-    dateText: dateText,
-    date: DateTime.tryParse(raw['date'] as String? ?? ''),
-    completed: raw['completed'] == true,
-  );
+  try {
+    return Activity(
+      courseName: courseName,
+      type: type,
+      title: title,
+      dateText: dateText,
+      date: _optionalDate(raw['date']),
+      completed: raw['completed'] == true,
+    );
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
 Map<String, dynamic> encodeAbsenceList(AbsenceList list) => {
@@ -227,13 +274,17 @@ AbsenceList? decodeAbsenceList(Object? raw) {
     final dateText = dayRaw['dateText'];
     final count = dayRaw['numOfAbsences'];
     if (dateText is! String || count is! int) return null;
-    days.add(
-      AbsenceDay(
-        dateText: dateText,
-        numOfAbsences: count,
-        date: DateTime.tryParse(dayRaw['date'] as String? ?? ''),
-      ),
-    );
+    try {
+      days.add(
+        AbsenceDay(
+          dateText: dateText,
+          numOfAbsences: count,
+          date: _optionalDate(dayRaw['date']),
+        ),
+      );
+    } on _CodecFieldTypeException {
+      return null;
+    }
   }
   return AbsenceList(list: days, totalAbsences: total, maxAbsences: max);
 }
@@ -268,14 +319,18 @@ LessonPlanEntry? decodeLesson(Object? raw) {
       );
     }
   }
-  return LessonPlanEntry(
-    title: title,
-    content: content,
-    dateText: raw['dateText'] as String?,
-    start: DateTime.tryParse(raw['start'] as String? ?? ''),
-    end: DateTime.tryParse(raw['end'] as String? ?? ''),
-    attachments: attachments,
-  );
+  try {
+    return LessonPlanEntry(
+      title: title,
+      content: content,
+      dateText: _optionalString(raw['dateText']),
+      start: _optionalDate(raw['start']),
+      end: _optionalDate(raw['end']),
+      attachments: attachments,
+    );
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
 Map<String, dynamic> encodeParticipant(Participant participant) => {
@@ -294,12 +349,16 @@ Participant? decodeParticipant(Object? raw) {
       .firstOrNull;
   if (role == null) return null;
   final photo = raw['photo'];
-  return Participant(
-    name: name,
-    role: role,
-    photo: photo is String ? Uri.tryParse(photo) : null,
-    education: raw['education'] as String?,
-  );
+  try {
+    return Participant(
+      name: name,
+      role: role,
+      photo: photo is String ? Uri.tryParse(photo) : null,
+      education: _optionalString(raw['education']),
+    );
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
 Map<String, dynamic> encodeParticipantsPage(ParticipantsPage page) => {
@@ -312,17 +371,17 @@ ParticipantsPage? decodeParticipantsPage(Object? raw) {
   final teachersRaw = raw['teachers'];
   final studentsRaw = raw['students'];
   if (teachersRaw is! List || studentsRaw is! List) return null;
+  // Invalid participants are rejected individually so one corrupt row cannot
+  // abort hydration of the valid ones.
   final teachers = <Participant>[];
   final students = <Participant>[];
   for (final item in teachersRaw) {
     final teacher = decodeParticipant(item);
-    if (teacher == null) return null;
-    teachers.add(teacher);
+    if (teacher != null) teachers.add(teacher);
   }
   for (final item in studentsRaw) {
     final student = decodeParticipant(item);
-    if (student == null) return null;
-    students.add(student);
+    if (student != null) students.add(student);
   }
   return ParticipantsPage(teachers: teachers, students: students);
 }
@@ -338,7 +397,11 @@ CourseNews? decodeCourseNews(Object? raw) {
   final id = raw['id'];
   final title = raw['title'];
   if (id is! String || title is! String) return null;
-  return CourseNews(id: id, title: title, dateText: raw['dateText'] as String?);
+  try {
+    return CourseNews(id: id, title: title, dateText: _optionalString(raw['dateText']));
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
 Map<String, dynamic> encodeTask(Task task) => {
@@ -364,19 +427,23 @@ Task? decodeTask(Object? raw) {
   if (title is! String || description is! String || dateText is! String || status == null) {
     return null;
   }
-  return Task(
-    title: title,
-    description: description,
-    dateText: dateText,
-    start: DateTime.tryParse(raw['start'] as String? ?? ''),
-    end: DateTime.tryParse(raw['end'] as String? ?? ''),
-    hasGrade: raw['hasGrade'] == true,
-    isGroupTask: raw['isGroupTask'] == true,
-    submitted: raw['submitted'] == true,
-    canSubmit: raw['canSubmit'] == true,
-    isPastDeadline: raw['isPastDeadline'] == true,
-    status: status,
-  );
+  try {
+    return Task(
+      title: title,
+      description: description,
+      dateText: dateText,
+      start: _optionalDate(raw['start']),
+      end: _optionalDate(raw['end']),
+      hasGrade: raw['hasGrade'] == true,
+      isGroupTask: raw['isGroupTask'] == true,
+      submitted: raw['submitted'] == true,
+      canSubmit: raw['canSubmit'] == true,
+      isPastDeadline: raw['isPastDeadline'] == true,
+      status: status,
+    );
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
 Map<String, dynamic> encodeQuiz(Quiz quiz) => {
@@ -400,28 +467,36 @@ Quiz? decodeQuiz(Object? raw) {
   if (title is! String || startText is! String || endText is! String || status == null) {
     return null;
   }
-  return Quiz(
-    title: title,
-    startText: startText,
-    endText: endText,
-    start: DateTime.tryParse(raw['start'] as String? ?? ''),
-    end: DateTime.tryParse(raw['end'] as String? ?? ''),
-    submitted: raw['submitted'] == true,
-    canRespond: raw['canRespond'] == true,
-    isPastDeadline: raw['isPastDeadline'] == true,
-    status: status,
-  );
+  try {
+    return Quiz(
+      title: title,
+      startText: startText,
+      endText: endText,
+      start: _optionalDate(raw['start']),
+      end: _optionalDate(raw['end']),
+      submitted: raw['submitted'] == true,
+      canRespond: raw['canRespond'] == true,
+      isPastDeadline: raw['isPastDeadline'] == true,
+      status: status,
+    );
+  } on _CodecFieldTypeException {
+    return null;
+  }
 }
 
-/// Decodes a list payload, returning null when any item is invalid so a
-/// corrupt resource is never partially exposed as authoritative data.
+/// Decodes a list payload, rejecting invalid items individually so one corrupt
+/// entry cannot abort hydration of the valid ones.
 List<T>? decodeList<T>(Object? raw, T? Function(Object?) decodeItem) {
   if (raw is! List) return null;
   final result = <T>[];
   for (final item in raw) {
-    final decoded = decodeItem(item);
-    if (decoded == null) return null;
-    result.add(decoded);
+    T? decoded;
+    try {
+      decoded = decodeItem(item);
+    } on _CodecFieldTypeException {
+      decoded = null;
+    }
+    if (decoded != null) result.add(decoded);
   }
   return result;
 }

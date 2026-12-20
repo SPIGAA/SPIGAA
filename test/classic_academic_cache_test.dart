@@ -1,12 +1,15 @@
 // Persistent classic academic cache: storage, codecs, provenance, locking and
 // synchronization lifecycle. Offline only (fake classic HTML source).
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/models/classic.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/core/models/grades.dart';
@@ -131,12 +134,19 @@ void main() {
         decodeCourseSection,
       )!;
       expect(sections.single.courseSectionId, 'A');
-      // Leftover temp file is ignored by reads.
+      // The failed write cleaned up its temp artifact; a real process crash
+      // could still leave one behind, so reads must also ignore leftovers.
       final leftovers = await temp
           .list(recursive: true)
           .where((e) => e.path.contains('.tmp.'))
           .toList();
-      expect(leftovers, isNotEmpty);
+      expect(leftovers, isEmpty);
+      final strayTmp = File(
+        '${cache.snapshotFile(scope).path}.tmp.999.legacy',
+      );
+      await strayTmp.writeAsString('{"junk": true}');
+      final withStray = await cache.read(scope);
+      expect(withStray.revision, before.revision);
     });
 
     test('corrupt primary snapshot recovers from the backup', () async {
@@ -235,20 +245,55 @@ void main() {
   group('locking', () {
     test('cross-isolate exclusive lock serializes critical sections', () async {
       final lockFile = File('${temp.path}/isolate.lock');
-      final log = <String>[];
-      Future<void> worker(String name) => Isolate.run(() async {
+      // Each worker returns its own events to the parent isolate; a list
+      // captured by the closure would be copied per isolate and the parent
+      // would observe nothing.
+      Future<List<String>> worker(String name) => Isolate.run(() async {
+        final events = <String>[];
         await CacheFileLock.exclusive(lockFile, () async {
-          log.add('$name:start');
+          events.add('$name:start');
           await Future<void>.delayed(const Duration(milliseconds: 80));
-          log.add('$name:end');
+          events.add('$name:end');
         });
+        return events;
       });
-      await Future.wait([worker('a'), worker('b')]);
+      final events = [
+        ...await worker('a'),
+        ...await worker('b'),
+      ];
+      // Exactly four events must have crossed the isolate boundary before
+      // their order is meaningful.
+      expect(events, hasLength(4));
       // Each critical section is contiguous: no interleaving possible.
-      for (var i = 0; i < log.length; i += 2) {
-        final name = log[i].split(':').first;
-        expect(log[i + 1], '$name:end');
-      }
+      final starts = events.where((event) => event.endsWith(':start')).toSet();
+      expect(starts.length, 2);
+      expect(events.take(2).first.split(':').first, events[1].split(':').first);
+      expect(events.skip(2).first.split(':').first, events[3].split(':').first);
+    });
+
+    test('a live holder blocks acquisition only up to the deadline', () async {
+      final lockFile = File('${temp.path}/deadline.lock');
+      final holder = await CacheFileLock.tryExclusive(lockFile);
+      expect(holder, isNotNull);
+      final sw = Stopwatch()..start();
+      await expectLater(
+        CacheFileLock.exclusive(
+          lockFile,
+          () async {},
+          timeout: const Duration(milliseconds: 200),
+        ),
+        throwsA(isA<CacheLockTimeoutException>()),
+      );
+      // Waiting for the live holder never exceeds the configured timeout.
+      expect(sw.elapsedMilliseconds, lessThan(5000));
+      await holder!.release();
+      // After release the lock is acquirable again.
+      final acquired = await CacheFileLock.exclusive(
+        lockFile,
+        () async => 'held',
+        timeout: const Duration(milliseconds: 500),
+      );
+      expect(acquired, 'held');
     });
 
     test('tryExclusive fails while the lock is held', () async {
@@ -499,4 +544,514 @@ void main() {
       expect(entry, isNull);
     });
   });
+
+  group('recovery and hardening', () {
+    test('missing primary with a valid backup recovers from the backup', () async {
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordCourseSections(scope, [_section('A')]);
+      await sync.recordCourseSections(scope, [_section('A'), _section('B')]);
+      // Second write kept the first primary as the backup; delete the primary
+      // so only the backup remains.
+      await cache.snapshotFile(scope).delete();
+      expect(await cache.snapshotFile(scope).exists(), isFalse);
+
+      final recovered = await cache.read(scope);
+      final sections = decodeList<CourseSection>(
+        recovered.dataFor('courseSections')!['sections'],
+        decodeCourseSection,
+      )!;
+      expect(sections.map((s) => s.courseSectionId), ['A']);
+      // The backup was rewritten into the primary.
+      expect(await cache.snapshotFile(scope).exists(), isTrue);
+    });
+
+    test('valid JSON with wrong-typed metadata recovers from the backup', () async {
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordCourseSections(scope, [_section('A')]);
+      await sync.recordCourseSections(scope, [_section('A'), _section('B')]);
+      // Syntactically valid JSON whose metadata has the wrong type.
+      final raw = jsonDecode(
+        await cache.snapshotFile(scope).readAsString(),
+      ) as Map<String, dynamic>;
+      raw['revision'] = 'not-an-int';
+      await cache.snapshotFile(scope).writeAsString(jsonEncode(raw));
+
+      final recovered = await cache.read(scope);
+      final sections = decodeList<CourseSection>(
+        recovered.dataFor('courseSections')!['sections'],
+        decodeCourseSection,
+      )!;
+      expect(sections.map((s) => s.courseSectionId), ['A']);
+    });
+
+    test('valid JSON with a wrong-typed savedAt recovers from the backup', () async {
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordCourseSections(scope, [_section('A')]);
+      await sync.recordCourseSections(scope, [_section('A'), _section('B')]);
+      final raw = jsonDecode(
+        await cache.snapshotFile(scope).readAsString(),
+      ) as Map<String, dynamic>;
+      raw['savedAt'] = 12345;
+      await cache.snapshotFile(scope).writeAsString(jsonEncode(raw));
+
+      final recovered = await cache.read(scope);
+      final sections = decodeList<CourseSection>(
+        recovered.dataFor('courseSections')!['sections'],
+        decodeCourseSection,
+      )!;
+      expect(sections.map((s) => s.courseSectionId), ['A']);
+    });
+
+    test('wrong-typed optional fields reject the entry without crashing', () {
+      expect(
+        decodeCourseSection({
+          'courseSectionId': 'A',
+          'name': 'Math',
+          'location': 42,
+        }),
+        isNull,
+      );
+      expect(
+        decodeCourseSection({
+          'courseSectionId': 'A',
+          'name': 'Math',
+          'scheduleText': <String>[],
+        }),
+        isNull,
+      );
+      expect(
+        decodeCourseSection({'courseSectionId': 'A', 'name': 'Math', 'location': 'C104'}),
+        isNotNull,
+      );
+      expect(
+        decodeAcademicSummary({
+          'indices': [
+            {'acronym': 'IRA', 'title': 'Coeficiente', 'value': '8.0'},
+          ],
+          'integralization': {'percentComplete': 'high'},
+        }),
+        isNull,
+      );
+      expect(
+        decodeAcademicSummary({
+          'indices': [
+            {'acronym': 'IRA', 'title': 'Coeficiente', 'value': '8.0'},
+          ],
+          'integralization': {'percentComplete': 42.5, 'percentText': '40%'},
+        })!
+            .integralization!
+            .percentComplete,
+        42.5,
+      );
+      expect(
+        decodeActivity({
+          'courseName': 'Math',
+          'type': 'Prova',
+          'title': 'P1',
+          'dateText': '01/06',
+          'date': 12345,
+        }),
+        isNull,
+      );
+      expect(
+        decodeTask({
+          'title': 'T1',
+          'description': 'd',
+          'dateText': '01/06',
+          'status': 'open',
+          'start': <String, dynamic>{},
+        }),
+        isNull,
+      );
+      expect(
+        decodeLesson({'title': 'L', 'content': 'c', 'start': 1.5}),
+        isNull,
+      );
+      expect(
+        decodeParticipant({'name': 'T', 'role': 'teacher', 'education': 7}),
+        isNull,
+      );
+    });
+
+    test('decodeList rejects invalid items individually and keeps valid ones', () {
+      final decoded = decodeList<CourseSection>([
+        {'courseSectionId': 'A', 'name': 'Math'},
+        'not-a-map',
+        {'courseSectionId': 'B', 'name': 'Physics'},
+      ], decodeCourseSection);
+      expect(decoded, isNotNull);
+      expect(decoded!.map((s) => s.courseSectionId), ['A', 'B']);
+    });
+
+    test('deletion fails explicitly when verification cannot enumerate', () async {
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordCourseSections(scope, [_section('A')]);
+      final dir = cache.accountDirectory(scope);
+      // Without search-and-read the required files are deletable but the
+      // directory cannot be enumerated for verification.
+      Process.runSync('chmod', ['0300', dir.path]);
+      try {
+        // The original enumeration failure propagates (it is the first
+        // failure recorded); the important property is that the deletion
+        // never acknowledges success.
+        await expectLater(
+          cache.deleteAccount(scope),
+          throwsA(isA<PathAccessException>()),
+        );
+      } finally {
+        Process.runSync('chmod', ['0700', dir.path]);
+      }
+      // The deletion attempted the required files even though it failed.
+      expect(await cache.snapshotFile(scope).exists(), isFalse);
+      expect(await cache.backupFile(scope).exists(), isFalse);
+    });
+  });
+
+  group('sync freshness and grade bookkeeping', () {
+    test('re-scraping identical grades updates scrapedAt without reporting a change', () async {
+      var current = DateTime.utc(2026, 5, 1, 12);
+      final movingSync = ClassicAcademicSyncService(
+        cache: cache,
+        clock: () => current,
+      );
+      final scope = classicCacheAccountScope('alice');
+      await movingSync.recordCourseSections(scope, [_section('A')]);
+      final first = await movingSync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'A',
+        description: 'Math',
+        component: _grade('Math'),
+      );
+      expect(first.changes.map((c) => c.resourceKey), ['grades']);
+
+      current = current.add(const Duration(hours: 1));
+      final second = await movingSync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'A',
+        description: 'Math',
+        component: _grade('Math'),
+      );
+      // Timestamp-only differences must not report a grade change…
+      expect(second.changes, isEmpty);
+      // …but scrapedAt must still advance.
+      final snapshot = await cache.read(scope);
+      final entry = decodeGradeEntries(snapshot.dataFor('grades'))['A']!;
+      expect(entry.scrapedAt, current);
+
+      // A real content change is still reported.
+      current = current.add(const Duration(hours: 1));
+      final changed = await movingSync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'A',
+        description: 'Math',
+        component: _grade('Math', average: 9),
+      );
+      expect(changed.changes.map((c) => c.resourceKey), ['grades']);
+    });
+
+    test('grade-specific freshness is separate from account-level freshness', () async {
+      var current = DateTime.utc(2026, 5, 1, 12);
+      final movingSync = ClassicAcademicSyncService(
+        cache: cache,
+        clock: () => current,
+      );
+      final scope = classicCacheAccountScope('alice');
+      // A complete grade pass at T.
+      await movingSync.recordCourseSections(scope, [_section('A')]);
+      await movingSync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'A',
+        description: 'Math',
+        component: _grade('Math'),
+      );
+      await movingSync.finishGradesRefresh(scope, succeededAll: true);
+
+      // A news refresh five hours later, then read the status two hours
+      // after that: the account last-sync (news, 2h ago) is fresh while the
+      // grade pass (7h ago) is stale on its own clock.
+      current = current.add(const Duration(hours: 5));
+      await movingSync.recordResource<List<PortalNews>>(
+        scope,
+        resource: ClassicCacheResource.portalNews,
+        fetch: () async => [PortalNews(id: '1', title: 'News', description: 'Body')],
+        encode: (items) => {
+          'items': [for (final item in items) encodePortalNews(item)],
+        },
+        itemCount: (items) => items.length,
+      );
+      current = current.add(const Duration(hours: 2));
+
+      final status = movingSync.statusFromSnapshot(await cache.read(scope));
+      // Account-level last-sync is fresh…
+      expect(status.stale, isFalse);
+      // …but the grade pass is 7h old and must trigger SWR on its own clock.
+      expect(status.gradesStale, isTrue);
+    });
+
+    test('abandoned refresh markers recover only after the lease expires', () async {
+      var current = DateTime.utc(2026, 5, 1, 12);
+      final movingSync = ClassicAcademicSyncService(
+        cache: cache,
+        clock: () => current,
+      );
+      final scope = classicCacheAccountScope('alice');
+      await movingSync.markGradesRefreshStarted(scope);
+
+      // Within the lease the marker is live and recovery is a no-op.
+      current = current.add(const Duration(minutes: 10));
+      final liveStatus = movingSync.statusFromSnapshot(await cache.read(scope));
+      expect(liveStatus.refreshRunning, isTrue);
+      await movingSync.recoverAbandonedGradesRefresh(scope);
+      expect(
+        (await cache.read(scope)).entry('grades')!.refreshRunning,
+        isTrue,
+      );
+
+      // Past the lease the marker reads as not running…
+      current = current.add(ClassicAcademicSyncService.refreshLease);
+      final expiredStatus = movingSync.statusFromSnapshot(await cache.read(scope));
+      expect(expiredStatus.refreshRunning, isFalse);
+      // …and recovery clears the persisted flag without touching active ones.
+      await movingSync.recoverAbandonedGradesRefresh(scope);
+      expect(
+        (await cache.read(scope)).entry('grades')!.refreshRunning,
+        isFalse,
+      );
+    });
+
+    test('a failed subject write settles the pass without losing successful writes', () async {
+      final scope = classicCacheAccountScope('alice');
+      // Injected storage seam: the cache behaves normally except that the
+      // second subject write (mutate call 3: start, A, B) fails.
+      final poisonCache = _PartiallyFailingCache(rootDirectory: temp, clock: () => now);
+      final poisonSync = ClassicAcademicSyncService(cache: poisonCache, clock: () => now);
+      final source = TwoSectionGradeSource();
+      final api = ClassicApi(source);
+
+      final result = await poisonSync.refreshClassicCore(
+        scope: scope,
+        api: api,
+        includeSections: false,
+        includeSummary: false,
+        includeNews: false,
+        includeActivities: false,
+      );
+
+      // The run settled instead of escaping the write failure.
+      expect(result.skipped, isFalse);
+      final snapshot = await cache.read(scope);
+      final gradesEntry = snapshot.entry('grades')!;
+      // The running marker was cleared and the complete-pass timestamp did
+      // not advance.
+      expect(gradesEntry.refreshRunning, isFalse);
+      expect(gradesEntry.refreshStartedAt, isNull);
+      expect(gradesEntry.lastSuccessAt, isNull);
+      expect(gradesEntry.lastOutcome, ClassicCacheOutcome.partial);
+      // The write that succeeded before the failure is preserved.
+      final subjects = decodeGradeEntries(gradesEntry.data);
+      expect(subjects.containsKey(TwoSectionGradeSource.sectionA), isTrue);
+      expect(subjects.containsKey(TwoSectionGradeSource.sectionB), isFalse);
+      expect(poisonCache.calls, greaterThanOrEqualTo(4));
+    });
+
+    test('sessionExpired subject failure is reported as authRequired', () async {
+      final scope = classicCacheAccountScope('alice');
+      final source = TwoSectionGradeSource(
+        failingSubjects: {TwoSectionGradeSource.sectionB},
+        maxFailuresBySubject: {TwoSectionGradeSource.sectionB: 1},
+      );
+      final api = ClassicApi(source);
+
+      final result = await sync.refreshClassicCore(
+        scope: scope,
+        api: api,
+        includeSections: false,
+        includeSummary: false,
+        includeNews: false,
+        includeActivities: false,
+      );
+
+      // The session-expired subject propagates as authRequired (not as an
+      // ordinary partial timeout result).
+      expect(result.status.phase, ClassicSyncPhase.authRequired);
+      final snapshot = await cache.read(scope);
+      expect(snapshot.entry('grades')!.lastOutcome, ClassicCacheOutcome.authRequired);
+      // The subject that succeeded before the expiry is preserved.
+      expect(
+        decodeGradeEntries(snapshot.dataFor('grades')).keys,
+        contains(TwoSectionGradeSource.sectionA),
+      );
+    });
+
+    test('busy non-waiting sync skips without touching the account cache', () async {
+      final scope = classicCacheAccountScope('alice');
+      final operationLock = await cache.tryAcquireOperationLock();
+      final accountLock = await CacheFileLock.tryExclusive(cache.accountLockFile(scope));
+      try {
+        final sw = Stopwatch()..start();
+        final result = await sync.refreshClassicCore(
+          scope: scope,
+          api: ClassicApi(FakeClassicSource()),
+          waitForOperationLock: false,
+        );
+        // While both the operation and account locks are held, the busy path
+        // must return skipped without reading the account cache (which would
+        // block on the account lock until its timeout).
+        expect(result.skipped, isTrue);
+        expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+        expect(result.status.hasCachedData, isFalse);
+      } finally {
+        await accountLock?.release();
+        await operationLock!.release();
+      }
+    });
+
+    test('a session that goes stale after the last fetch returns the skipped result', () async {
+      final scope = classicCacheAccountScope('alice');
+      var current = true;
+      var portalReads = 0;
+      final flipSource = FakeClassicSource();
+      flipSource.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      final flipping = _FlipsCurrentOnSecondPortalRead(
+        flipSource,
+        () => current = false,
+        () => portalReads++,
+      );
+      final api = ClassicApi(flipping);
+
+      final result = await sync.refreshClassicCore(
+        scope: scope,
+        api: api,
+        includeSections: false,
+        includeGrades: false,
+        includeSummary: false,
+        includeNews: true,
+        includeActivities: true,
+        isCurrent: () => current,
+      );
+
+      // The session went stale during the last resource fetch: the run must
+      // return the established skipped result instead of a normal one.
+      expect(portalReads, 2);
+      expect(result.skipped, isTrue);
+    });
+
+    test('complete pass reconciles cached grades against the current roster', () async {
+      final scope = classicCacheAccountScope('alice');
+      // A subject that is NOT part of the authoritative roster.
+      await sync.recordCourseSections(scope, [
+        _section(TwoSectionGradeSource.sectionA),
+        _section(TwoSectionGradeSource.sectionB),
+      ]);
+      await sync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'ghost-section-not-in-roster',
+        description: 'Stale Course',
+        component: _grade('Stale Course'),
+      );
+      await sync.finishGradesRefresh(scope, succeededAll: true);
+      expect(
+        decodeGradeEntries((await cache.read(scope)).dataFor('grades')).keys,
+        contains('ghost-section-not-in-roster'),
+      );
+
+      final source = TwoSectionGradeSource();
+      final result = await sync.refreshClassicCore(
+        scope: scope,
+        api: ClassicApi(source),
+        includeSummary: false,
+        includeNews: false,
+        includeActivities: false,
+      );
+      expect(result.status.phase, ClassicSyncPhase.success);
+
+      final snapshot = await cache.read(scope);
+      final roster = decodeList<CourseSection>(
+        snapshot.dataFor('courseSections')!['sections'],
+        decodeCourseSection,
+      )!
+          .map((section) => section.courseSectionId)
+          .toSet();
+      final subjects = decodeGradeEntries(snapshot.dataFor('grades'));
+      // Roster membership, not grade reports, decides what stays cached.
+      expect(subjects.keys.toSet().difference(roster), isEmpty);
+      expect(subjects, isNotEmpty);
+    });
+  });
+}
+
+/// Delegates to [inner] but flips [onSecondPortalRead] after the second read
+/// of the portal path, simulating a session that expires mid-run.
+class _FlipsCurrentOnSecondPortalRead implements ClassicHtmlSource {
+  _FlipsCurrentOnSecondPortalRead(this._inner, this._flip, this._countReads);
+
+  final FakeClassicSource _inner;
+  final void Function() _flip;
+  final void Function() _countReads;
+  int _portalReads = 0;
+
+  @override
+  Future<String> get(String path) async {
+    if (path == ClassicApi.portalPath) {
+      _portalReads++;
+      _countReads();
+      if (_portalReads == 2) _flip();
+    }
+    return _inner.get(path);
+  }
+
+  @override
+  Future<Uint8List> getBytes(Uri url) => _inner.getBytes(url);
+
+  @override
+  Future<String> post(Uri action, Map<String, String> fields) =>
+      _inner.post(action, fields);
+
+  @override
+  Future<String> postFields(Uri action, List<MapEntry<String, String>> fields) =>
+      _inner.postFields(action, fields);
+
+  @override
+  Future<Uint8List> postBytes(Uri action, Map<String, String> fields) =>
+      _inner.postBytes(action, fields);
+
+  @override
+  Future<String> postMultipart(
+    Uri action,
+    Map<String, String> fields, {
+    required String fileField,
+    required String fileName,
+    required Uint8List fileBytes,
+  }) => _inner.postMultipart(
+    action,
+    fields,
+    fileField: fileField,
+    fileName: fileName,
+    fileBytes: fileBytes,
+  );
+
+  @override
+  void invalidateCache(String path) => _inner.invalidateCache(path);
+}
+
+/// Storage seam that fails exactly one `mutate` call (the second subject
+/// write: start=1, A=2, B=3), to reproduce a grade write failing while the
+/// other subject's write succeeds.
+class _PartiallyFailingCache extends ClassicAcademicCache {
+  _PartiallyFailingCache({required super.rootDirectory, super.clock});
+
+  int calls = 0;
+
+  @override
+  Future<ClassicCacheWriteResult> mutate(
+    String scope,
+    FutureOr<ClassicCacheUpdate> Function(ClassicCacheSnapshot current) mutation, {
+    FutureOr<bool> Function(ClassicCacheSnapshot latest)? precondition,
+  }) {
+    calls++;
+    if (calls == 3) {
+      throw const FileSystemException('simulated subject write failure');
+    }
+    return super.mutate(scope, mutation, precondition: precondition);
+  }
 }

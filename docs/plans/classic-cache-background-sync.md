@@ -129,8 +129,14 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
 - Cold-start background run (process not running, app not launched): same end-to-end flow,
   cache populated identically. Verified via WorkManager DB (`run_attempt_count=2`,
   `period_count=2`, `last_enqueue_time` advanced, next `SystemIdInfo` job ID 157).
-- Force-stop handling verified: `ForceStopRunnable` detected `ApplicationExitInfo`
-  reason=10 (USER_REQUESTED kill background) → rescheduled eligible work.
+- Process-death handling verified: `ForceStopRunnable` detected
+  `ApplicationExitInfo` reason=10 (USER_REQUESTED kill of a background
+  process, i.e. process death via `am kill` / task dismissal — **not** the
+  Android Settings "Force stop" action) → rescheduled eligible work.
+- Android Settings Force stop was NOT exercised on device. Per platform
+  behavior a force-stopped package does not run WorkManager jobs again until
+  the user explicitly starts the app; user interaction is required before the
+  background classic sync can resume after a Settings Force stop.
 - Network: no firewall/interstitial blocking observed for UID 10242; `InetDiagMessage`
   shows socket cleanup after job completes.
 - No headless WebView feasibility blocker encountered; offscreen WebView creation,
@@ -146,7 +152,8 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
 | Background forced run (process killed) | ✅ 2× success (PID 7325, 7879) | (not run) |
 | Background cold start (no process) | ✅ Success (PID 7706→7879) | (not run) |
 | WorkManager retry/backoff | ✅ RETRY observed (attempt 1→2) | (not run) |
-| Force-stop reschedule | ✅ Verified | (not run) |
+| Process-death reschedule (`am kill` / task dismissal) | ✅ Verified | (not run) |
+| Android Settings Force stop | ⚠️ Not exercised — platform requires explicit user app start before work resumes | (not run) |
 | Headless WebView Turnstile handling | ✅ Button waited/enabled/clicked | (not run) |
 | Cache no sensitive data | ✅ Verified snapshot + logs | (not run) |
 

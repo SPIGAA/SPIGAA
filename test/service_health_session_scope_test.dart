@@ -24,6 +24,9 @@ class _FailingAuth extends AuthService {
 
 class _NoopCredentials extends ClassicCredentialsStore {
   @override
+  Future<ClassicCredentials?> read() async => null;
+
+  @override
   Future<void> save(String username, String password) async {}
 
   @override

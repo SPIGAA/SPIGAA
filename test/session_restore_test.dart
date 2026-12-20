@@ -21,6 +21,9 @@ const _syntheticStudentId = 700001;
 /// fail because of the missing platform plugin.
 class _StubCredentials extends ClassicCredentialsStore {
   @override
+  Future<ClassicCredentials?> read() async => null;
+
+  @override
   Future<void> save(String username, String password) async {}
 
   @override

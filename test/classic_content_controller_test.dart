@@ -3,9 +3,11 @@
 // FakeClassicSource fixtures; only the transport is faked, never the network.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/integration/classic/classic_content_controller.dart';
 import 'package:spigaa/models.dart';
@@ -122,6 +124,69 @@ FakeClassicSource attendanceSource() => FakeClassicSource()
   ..onGet(_portalPath, fixture('portal_two_courses.html'))
   ..onPost(_courseOpenPath, fixture('course_base.html'))
   ..onPost(_attendancePath, fixture('attendance.html'));
+
+/// One GET that suspends on [gate] and then fails with [failure], so a test
+/// can land hydration while the live load is still running.
+class _GatedFailureSource implements ClassicHtmlSource {
+  _GatedFailureSource(this.gate, this.failure, this.onEntered);
+
+  final Completer<void> gate;
+  final Object failure;
+  final void Function() onEntered;
+  var _entered = false;
+
+  @override
+  Future<String> get(String path) async {
+    if (!_entered) {
+      _entered = true;
+      onEntered();
+    }
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<Uint8List> getBytes(Uri url) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<String> post(Uri action, Map<String, String> fields) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<String> postFields(
+    Uri action,
+    List<MapEntry<String, String>> fields,
+  ) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<Uint8List> postBytes(Uri action, Map<String, String> fields) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<String> postMultipart(
+    Uri action,
+    Map<String, String> fields, {
+    required String fileField,
+    required String fileName,
+    required Uint8List fileBytes,
+  }) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  void invalidateCache(String path) {}
+}
 
 List<CourseSection> attendanceSections() =>
     parseCourseSections(parseDocument(fixture('portal_two_courses.html')));
@@ -641,6 +706,81 @@ void main() {
       expect(controller.courses, same(live));
       expect(source.log.length, reads);
     });
+
+    test(
+      'hydration landing mid-load survives a later live-load failure (_begin)',
+      () async {
+        final gate = Completer<void>();
+        var entered = false;
+        final failure = const ClassicFormatException('offline');
+        final source = FakeClassicSource();
+        // One gated GET whose release makes the live load fail.
+        source.onGet(_portalPath, fixture('portal_two_courses.html'));
+        final gated = _GatedFailureSource(gate, failure, () => entered = true);
+        final controller = ClassicContentController(source: gated);
+        addTearDown(controller.dispose);
+
+        final load = controller.refreshCourses();
+        while (!entered) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        // Hydration lands while the live load is already running.
+        final cached = parseCourseSections(parseDocument(fixture('portal.html')));
+        controller.hydrateFromCache(courses: cached);
+        expect(controller.courses, same(cached));
+
+        gate.complete();
+        await load;
+
+        // The hydrated value is preserved and the request error stays
+        // observable.
+        expect(controller.courses, same(cached));
+        expect(controller.coursesError, same(failure));
+        expect(controller.coursesLoading, isFalse);
+      },
+    );
+
+    test(
+      'hydration landing mid-load survives a later live-load failure (attendance)',
+      () async {
+        final gate = Completer<void>();
+        var entered = false;
+        final failure = const ClassicFormatException('offline');
+        final gated = _GatedFailureSource(gate, failure, () => entered = true);
+        final controller = ClassicContentController(source: gated);
+        addTearDown(controller.dispose);
+
+        final load = controller.refreshAttendance();
+        while (!entered) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        final cachedRow = SubjectAttendance(
+          courseSection: const CourseSection(
+            courseSectionId: 'cached-section',
+            name: 'Cached Course',
+          ),
+          absences: const AbsenceList(
+            list: [],
+            totalAbsences: 0,
+            maxAbsences: 20,
+          ),
+        );
+        controller.hydrateFromCache(attendance: [cachedRow]);
+        expect(controller.attendance, same(controller.attendance));
+        expect(controller.attendance, isNotNull);
+
+        gate.complete();
+        await load;
+
+        expect(controller.attendance, isNotNull);
+        expect(
+          controller.attendance!.single.courseSection.courseSectionId,
+          'cached-section',
+        );
+        expect(controller.attendanceError, same(failure));
+        expect(controller.attendanceLoading, isFalse);
+      },
+    );
   });
 
   testWidgets('ensure called from build defers its notification', (

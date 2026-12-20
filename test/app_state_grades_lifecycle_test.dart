@@ -58,6 +58,9 @@ class _TrackingAuth extends AuthService {
 
 class _StubCredentials extends ClassicCredentialsStore {
   @override
+  Future<ClassicCredentials?> read() async => null;
+
+  @override
   Future<void> save(String username, String password) async {}
 
   @override
@@ -65,6 +68,9 @@ class _StubCredentials extends ClassicCredentialsStore {
 }
 
 class _GatedCredentials extends ClassicCredentialsStore {
+  @override
+  Future<ClassicCredentials?> read() async => null;
+
   final clearStarted = Completer<void>();
   final finishClear = Completer<void>();
 
@@ -79,6 +85,9 @@ class _GatedCredentials extends ClassicCredentialsStore {
 }
 
 class _SaveGatedCredentials extends ClassicCredentialsStore {
+  @override
+  Future<ClassicCredentials?> read() async => null;
+
   final saveStarted = Completer<void>();
   final finishSave = Completer<void>();
   final clearStarted = Completer<void>();
@@ -96,6 +105,9 @@ class _SaveGatedCredentials extends ClassicCredentialsStore {
 }
 
 class _FailingCredentials extends ClassicCredentialsStore {
+  @override
+  Future<ClassicCredentials?> read() async => null;
+
   bool failClear = true;
   int clearCalls = 0;
 
@@ -110,6 +122,9 @@ class _FailingCredentials extends ClassicCredentialsStore {
 }
 
 class _RetryGatedCredentials extends ClassicCredentialsStore {
+  @override
+  Future<ClassicCredentials?> read() async => null;
+
   bool failClear = false;
   bool _gated = false;
   final retryClearStarted = Completer<void>();
