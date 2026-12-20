@@ -55,6 +55,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.';
 
   @override
+  String get restoreViewCachedData => 'Ver dados salvos';
+
+  @override
   String get restoreSignInButton => 'Ir para o login';
 
   @override

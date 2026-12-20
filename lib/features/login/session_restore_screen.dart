@@ -71,6 +71,13 @@ class SessionRestoreScreen extends StatelessWidget {
                           onPressed: state.restore,
                           child: Text(l10n.retryButton),
                         ),
+                        if (state.hasCachedClassicData) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton(
+                            onPressed: state.viewCachedClassicData,
+                            child: Text(l10n.restoreViewCachedData),
+                          ),
+                        ],
                         TextButton(
                           onPressed: state.signInInstead,
                           child: Text(l10n.restoreSignInButton),

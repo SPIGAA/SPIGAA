@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/app/app.dart';
+import 'package:spigaa/core/models/classic.dart';
+import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/features/home/home_shell.dart';
 import 'package:spigaa/features/login/login_screen.dart';
@@ -20,8 +23,12 @@ const _syntheticStudentId = 700001;
 /// Secure storage is not available in unit tests; the logout path must not
 /// fail because of the missing platform plugin.
 class _StubCredentials extends ClassicCredentialsStore {
+  _StubCredentials([this.credentials]);
+
+  final ClassicCredentials? credentials;
+
   @override
-  Future<ClassicCredentials?> read() async => null;
+  Future<ClassicCredentials?> read() async => credentials;
 
   @override
   Future<void> save(String username, String password) async {}
@@ -153,6 +160,47 @@ void main() {
     expect(find.byType(HomeShell), findsOneWidget);
     expect(find.byType(LoginScreen), findsNothing);
   });
+
+  test(
+    'offline restore hydrates the saved classic cache for the linked account',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-offline-');
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(
+        classicCacheAccountScope('alice'),
+        const [
+          CourseSection(courseSectionId: 'A', name: 'Cached Course'),
+        ],
+      );
+      SharedPreferences.setMockInitialValues({
+        'session_json': 'saved-access|saved-refresh|1900000000000',
+        classicLinkedPreferenceKey: true,
+      });
+      final client = MockClient((_) async => http.Response('Unavailable', 503));
+      final state = AppState(
+        client: client,
+        classicCredentials: _StubCredentials(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      );
+      addTearDown(state.dispose);
+
+      await state.restore();
+
+      // The transient failure keeps the retry screen state…
+      expect(state.status, AppStatus.restoreError);
+      // …while the session-scoped cache is hydrated and viewable offline.
+      expect(state.hasCachedClassicData, isTrue);
+      expect(state.viewingCachedData, isFalse);
+      expect(state.classicContent.courses?.single.name, 'Cached Course');
+      state.viewCachedClassicData();
+      expect(state.viewingCachedData, isTrue);
+    },
+  );
 
   testWidgets(
     'keeps a saved session and offers retry when restore is offline',

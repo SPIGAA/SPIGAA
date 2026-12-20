@@ -14,6 +14,7 @@
   "restoreLoading": "Restoring your saved session...",
   "restoreFailureTitle": "Couldn't restore your session",
   "restoreFailureMessage": "Your saved session is still available, but we couldn't load your data. Check your connection and try again.",
+  "restoreViewCachedData": "View cached data",
   "restoreSignInButton": "Go to sign in",
   "loginFailedTitle": "Couldn't sign in",
   "widgetCleanupFailedTitle": "Couldn't clear the widgets",

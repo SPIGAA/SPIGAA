@@ -14,6 +14,7 @@
   "restoreLoading": "Restaurando sua sessão...",
   "restoreFailureTitle": "Não foi possível restaurar sua sessão",
   "restoreFailureMessage": "Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.",
+  "restoreViewCachedData": "Ver dados salvos",
   "restoreSignInButton": "Ir para o login",
   "loginFailedTitle": "Não foi possível entrar",
   "widgetCleanupFailedTitle": "Não foi possível limpar os widgets",

@@ -68,8 +68,7 @@ class _HomeShellState extends State<HomeShell> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final renderBox =
-          _floatingNavKey.currentContext?.findRenderObject() as RenderBox?;
+      final renderBox = _floatingNavKey.currentContext?.findRenderObject() as RenderBox?;
       if (renderBox == null || !renderBox.hasSize) return;
 
       final pillHeight = renderBox.size.height;
@@ -147,9 +146,7 @@ class _HomeShellState extends State<HomeShell> {
                           selectedIndex: _index,
                           onDestinationSelected: widget.state.selectHomeTab,
                           extended: extended,
-                          labelType: extended
-                              ? null
-                              : NavigationRailLabelType.all,
+                          labelType: extended ? null : NavigationRailLabelType.all,
                           leading: SizedBox(
                             width: extended ? 256 : 72,
                             child: Padding(
@@ -197,6 +194,42 @@ class _HomeShellState extends State<HomeShell> {
             },
           ),
         ),
+        if (widget.state.status == AppStatus.restoreError)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Material(
+                key: const ValueKey('offline-cache-banner'),
+                elevation: 4,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.restoreFailureMessage,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: widget.state.restore,
+                        child: Text(l10n.retryButton),
+                      ),
+                      TextButton(
+                        onPressed: widget.state.signInInstead,
+                        child: Text(l10n.restoreSignInButton),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         Positioned.fill(child: ClassicDataHost(state: widget.state)),
       ],
     );

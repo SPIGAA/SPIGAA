@@ -55,6 +55,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your saved session is still available, but we couldn\'t load your data. Check your connection and try again.';
 
   @override
+  String get restoreViewCachedData => 'View cached data';
+
+  @override
   String get restoreSignInButton => 'Go to sign in';
 
   @override

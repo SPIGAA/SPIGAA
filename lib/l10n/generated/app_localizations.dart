@@ -175,6 +175,12 @@ abstract class AppLocalizations {
   /// **'Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.'**
   String get restoreFailureMessage;
 
+  /// No description provided for @restoreViewCachedData.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ver dados salvos'**
+  String get restoreViewCachedData;
+
   /// No description provided for @restoreSignInButton.
   ///
   /// In pt, this message translates to:
