@@ -48,6 +48,33 @@ class _StubAuth extends AuthService {
 
 /// Sync whose grade writes can be switched to fail, to prove a failed subject
 /// write settles the cached grade pass as partial instead of fresh.
+/// In-memory credential store whose reads can be switched to fail, so tests
+/// can exercise real save/clear/read lifecycles without platform channels.
+class _MemoryCreds extends ClassicCredentialsStore {
+  _MemoryCreds(this.credentials);
+
+  ClassicCredentials? credentials;
+  bool failRead = false;
+  bool failSave = false;
+
+  @override
+  Future<ClassicCredentials?> read() async {
+    if (failRead) throw StateError('injected credential read failure');
+    return credentials;
+  }
+
+  @override
+  Future<void> save(String username, String password) async {
+    if (failSave) throw StateError('injected credential save failure');
+    credentials = ClassicCredentials(username: username, password: password);
+  }
+
+  @override
+  Future<void> clear() async {
+    credentials = null;
+  }
+}
+
 class _FlakyGradeSync extends ClassicAcademicSyncService {
   _FlakyGradeSync({required super.cache});
 
@@ -132,14 +159,55 @@ MockClient _loginClient() => MockClient((request) async {
 class _StuckDeletionCache extends ClassicAcademicCache {
   _StuckDeletionCache({required super.rootDirectory, this.stuckScope});
 
-  final String? stuckScope;
+  String? stuckScope;
 
   @override
-  Future<void> deleteAccount(String scope) {
+  Future<void> deleteAccount(
+    String scope, {
+    Future<void> Function(Future<void> Function() deleteLocked)? whileLocked,
+  }) {
     if (scope == stuckScope) {
       throw const CacheDeletionException('stuck', ['snapshot.json']);
     }
-    return super.deleteAccount(scope);
+    return super.deleteAccount(scope, whileLocked: whileLocked);
+  }
+}
+
+class _PausingDeletionCache extends ClassicAcademicCache {
+  _PausingDeletionCache({required super.rootDirectory});
+
+  final deleteCalled = Completer<void>();
+  final releaseDelete = Completer<void>();
+  String? pauseScope;
+
+  @override
+  Future<void> deleteAccount(
+    String scope, {
+    Future<void> Function(Future<void> Function() deleteLocked)? whileLocked,
+  }) async {
+    if (scope == pauseScope && !deleteCalled.isCompleted) {
+      deleteCalled.complete();
+      await releaseDelete.future;
+    }
+    return super.deleteAccount(scope, whileLocked: whileLocked);
+  }
+}
+
+class _GatedReadCreds extends _MemoryCreds {
+  _GatedReadCreds(super.credentials);
+
+  final firstReadEntered = Completer<void>();
+  final firstReadRelease = Completer<void>();
+  int reads = 0;
+
+  @override
+  Future<ClassicCredentials?> read() async {
+    reads++;
+    if (reads == 1) {
+      if (!firstReadEntered.isCompleted) firstReadEntered.complete();
+      await firstReadRelease.future;
+    }
+    return super.read();
   }
 }
 
@@ -495,4 +563,601 @@ void main() {
       ]));
     },
   );
+
+  test(
+    'validated-only publication distinguishes null, empty, and non-empty sets',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-sets-');
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'SECTION-A',
+        description: 'A',
+        component: _gradeComponent('A', average: 7),
+      );
+      await sync.recordGradeSuccess(
+        scope,
+        courseSectionId: 'SECTION-B',
+        description: 'B',
+        component: _gradeComponent('B', average: 8),
+      );
+      final snapshot = await cache.read(scope);
+
+      AppState makeState() => AppState(
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: _MemoryCreds(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+
+      final nullFilter = makeState();
+      addTearDown(nullFilter.dispose);
+      nullFilter.publishRefreshedGradesForTest(snapshot);
+      expect(
+        nullFilter.gradeSubjects.map((s) => s.courseSectionId).toSet(),
+        {'SECTION-A', 'SECTION-B'},
+      );
+
+      final emptyFilter = makeState();
+      addTearDown(emptyFilter.dispose);
+      emptyFilter.publishRefreshedGradesForTest(
+        snapshot,
+        onlyValidatedSubjectIds: const <String>{},
+      );
+      expect(emptyFilter.gradeSubjects, isEmpty);
+
+      final nonEmpty = makeState();
+      addTearDown(nonEmpty.dispose);
+      nonEmpty.publishRefreshedGradesForTest(
+        snapshot,
+        onlyValidatedSubjectIds: const {'SECTION-A'},
+      );
+      expect(
+        nonEmpty.gradeSubjects.map((s) => s.courseSectionId).toSet(),
+        {'SECTION-A'},
+      );
+    },
+  );
+
+  test(
+    'failed manual refresh publishes no cached subjects and preserves live errors',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-fail-');
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordGradeSuccess(
+        scope,
+        courseSectionId: TwoSectionGradeSource.sectionA,
+        description: 'Synthetic Course',
+        component: _gradeComponent('Cached A', average: 5),
+      );
+      await sync.recordGradeSuccess(
+        scope,
+        courseSectionId: TwoSectionGradeSource.sectionB,
+        description: 'Synthetic Course',
+        component: _gradeComponent('Cached B', average: 5),
+      );
+      SharedPreferences.setMockInitialValues({});
+      final failing = <String>{TwoSectionGradeSource.sectionA};
+      final source = TwoSectionGradeSource(
+        failingSubjects: failing,
+        maxFailuresBySubject: {
+          TwoSectionGradeSource.sectionA: 20,
+          TwoSectionGradeSource.sectionB: 20,
+        },
+        failure: const ClassicFormatException('injected format failure'),
+      );
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _loginClient(),
+        classicSourceOverride: source,
+        classicCredentials: _MemoryCreds(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+      await state.login('student', 'password');
+
+      // Live load: A fails (producing a live error), B succeeds.
+      await state.refreshGrades();
+      final liveA = state.gradeSubjects.firstWhere(
+        (subject) =>
+            subject.courseSectionId == TwoSectionGradeSource.sectionA,
+      );
+      expect(liveA.hasError, isTrue);
+      final liveB = state.gradeSubjects.firstWhere(
+        (subject) =>
+            subject.courseSectionId == TwoSectionGradeSource.sectionB,
+      );
+      expect(liveB.hasError, isFalse);
+
+      // Manual cache refresh: every subject fails, so nothing was validated.
+      failing.add(TwoSectionGradeSource.sectionB);
+      final result = await state.refreshClassicCache();
+      expect(result, isNotNull);
+      expect(result!.skipped, isFalse);
+      expect(result.validatedGradeSubjectIds, isEmpty);
+
+      final ids = state.gradeSubjects
+          .map((subject) => subject.courseSectionId)
+          .toSet();
+      expect(ids, {
+        TwoSectionGradeSource.sectionA,
+        TwoSectionGradeSource.sectionB,
+      });
+      final afterA = state.gradeSubjects.firstWhere(
+        (subject) =>
+            subject.courseSectionId == TwoSectionGradeSource.sectionA,
+      );
+      expect(afterA.hasError, isTrue);
+      final afterB = state.gradeSubjects.firstWhere(
+        (subject) =>
+            subject.courseSectionId == TwoSectionGradeSource.sectionB,
+      );
+      expect(afterB.hasError, isFalse);
+      expect(afterB.component?.officialAverage, liveB.component?.officialAverage);
+      expect(afterB.component?.officialAverage, isNot(5));
+    },
+  );
+
+  test(
+    'explicit link binds background authorization to its owner; credential replacement invalidates it',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-owner-');
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      final creds = _MemoryCreds(
+        const ClassicCredentials(username: 'alice', password: 'pw'),
+      );
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _loginClient(),
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: creds,
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+
+      await state.markClassicLinked(rewarm: true, reloadGrades: false);
+      var prefs = await SharedPreferences.getInstance();
+      expect(classicLinkOwnerFor(prefs), 'alice');
+
+      // Automatic recovery preserves the existing owner; it must not mint
+      // authorization from whatever credentials happen to be stored now.
+      creds.credentials = const ClassicCredentials(
+        username: 'bob',
+        password: 'pw2',
+      );
+      await state.markClassicLinked(rewarm: false, reloadGrades: false);
+      prefs = await SharedPreferences.getInstance();
+      expect(classicLinkOwnerFor(prefs), 'alice');
+
+      // A new account signing in replaces credentials: the previous owner's
+      // authorization is invalidated rather than inherited.
+      creds.credentials = const ClassicCredentials(
+        username: 'alice',
+        password: 'pw',
+      );
+      await state.login('bob', 'pw2');
+      expect(creds.credentials?.username, 'bob');
+      prefs = await SharedPreferences.getInstance();
+      expect(classicLinkOwnerFor(prefs), isNull);
+      expect(prefs.getBool(classicLinkedPreferenceKey), isNot(isTrue));
+      expect(state.classicLinked, isFalse);
+    },
+  );
+
+  test(
+    'account switch invalidates link authorization even when credential save fails',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        classicLinkedPreferenceKey: true,
+        classicLinkOwnerPreferenceKey: 'alice',
+      });
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-save-');
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      final creds = _MemoryCreds(
+        const ClassicCredentials(username: 'alice', password: 'pw'),
+      )..failSave = true;
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _loginClient(),
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: creds,
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+
+      // The persisted session belongs to Bob even though Alice's credentials
+      // could not be replaced; Alice's explicit link must not stay authorized.
+      await state.login('bob', 'pw2');
+
+      expect(creds.credentials?.username, 'alice');
+      final prefs = await SharedPreferences.getInstance();
+      expect(classicLinkOwnerFor(prefs), isNull);
+      expect(prefs.getBool(classicLinkedPreferenceKey), isNot(isTrue));
+      expect(state.classicLinked, isFalse);
+    },
+  );
+
+  test('relink overlapping logout writes no link preferences after cleanup', () async {
+    SharedPreferences.setMockInitialValues({
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    final temp = await Directory.systemTemp.createTemp('spigaa-state-relink-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    final sync = ClassicAcademicSyncService(cache: cache);
+    final creds = _GatedReadCreds(
+      const ClassicCredentials(username: 'alice', password: 'pw'),
+    );
+    final state = AppState(
+      classicCredentials: creds,
+      classicCache: cache,
+      classicSync: sync,
+    )..classicLinked = true;
+    addTearDown(state.dispose);
+
+    final linkFuture = state.markClassicLinked(
+      photoUrl: 'https://example.invalid/photo.png',
+      rewarm: true,
+      reloadGrades: false,
+    );
+    await creds.firstReadEntered.future;
+    final logoutFuture = state.logout();
+    // Let logout run as far as it can without releasing the gated read. In
+    // the broken ordering it reaches its own credential read and clears prefs
+    // before the relink writes them.
+    for (var i = 0; i < 100; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(
+      creds.reads,
+      1,
+      reason: 'logout cleanup must wait for the relink critical section',
+    );
+    creds.firstReadRelease.complete();
+    await linkFuture;
+    await logoutFuture;
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(classicLinkOwnerFor(prefs), isNull);
+    expect(prefs.getBool(classicLinkedPreferenceKey), isNot(isTrue));
+    expect(state.classicLinked, isFalse);
+  });
+
+  test(
+    'failed credential read never redirects logout to an older pending account',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-read-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final bobScope = classicCacheAccountScope('bob');
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A1', name: 'Math'),
+      ]);
+      await sync.recordCourseSections(bobScope, const [
+        CourseSection(courseSectionId: 'B1', name: 'Physics'),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+      final creds = _MemoryCreds(
+        const ClassicCredentials(username: 'bob', password: 'pw'),
+      );
+      final state = AppState(
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: creds,
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+
+      // Bob is active but this session never resolved a verified cache scope.
+      creds.failRead = true;
+      await state.logout();
+
+      expect(state.credentialCleanupStatus, CredentialCleanupStatus.failed);
+      expect(creds.credentials?.username, 'bob');
+      final ledger =
+          (await SharedPreferences.getInstance())
+              .getStringList(classicPendingCacheDeletionsKey) ??
+          const <String>[];
+      expect(ledger, [aliceScope]);
+      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+      expect((await cache.read(bobScope)).entries, isNotEmpty);
+    },
+  );
+
+  test(
+    'verified current scope is deleted on failed read; older obligation is retried separately',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-ver-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final bobScope = classicCacheAccountScope('bob');
+      final cache = _StuckDeletionCache(
+        rootDirectory: temp,
+        stuckScope: aliceScope,
+      );
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A1', name: 'Math'),
+      ]);
+      final creds = _MemoryCreds(
+        const ClassicCredentials(username: 'bob', password: 'pw'),
+      );
+      SharedPreferences.setMockInitialValues({
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+      final state = AppState(
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: creds,
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+
+      // Resolve Bob's verified scope while credentials are readable.
+      final refreshed = await state.refreshClassicCache();
+      expect(refreshed, isNotNull);
+      expect((await cache.read(bobScope)).entries, isNotEmpty);
+
+      creds.failRead = true;
+      await state.logout();
+      // Bob's verified cache was deleted; Alice's stuck deletion remains owed
+      // and its cache is intact.
+      expect((await cache.read(bobScope)).entries, isEmpty);
+      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+      var ledger =
+          (await SharedPreferences.getInstance())
+              .getStringList(classicPendingCacheDeletionsKey) ??
+          const <String>[];
+      expect(ledger, [aliceScope]);
+
+      // Unstick Alice and let a subsequent cleanup drain retry her obligation
+      // without re-acknowledging Bob's already-completed cleanup.
+      cache.stuckScope = null;
+      creds.failRead = false;
+      await state.logout();
+      ledger =
+          (await SharedPreferences.getInstance())
+              .getStringList(classicPendingCacheDeletionsKey) ??
+          const <String>[];
+      expect(ledger, isEmpty);
+      expect((await cache.read(aliceScope)).entries, isEmpty);
+      expect((await cache.read(bobScope)).entries, isEmpty);
+    },
+  );
+
+  test(
+    'stale drain cannot delete a cache reactivated by a new login',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-race-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final bobScope = classicCacheAccountScope('bob');
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A1', name: 'Math'),
+      ]);
+      await sync.recordCourseSections(bobScope, const [
+        CourseSection(courseSectionId: 'B1', name: 'Physics'),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+
+      final entered = Completer<void>();
+      final gate = Completer<void>();
+      final credsB = _MemoryCreds(
+        const ClassicCredentials(username: 'bob', password: 'pw'),
+      );
+      final stateB = AppState(
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: credsB,
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(stateB.dispose);
+      stateB.pendingDeletionBeforeLockForTesting = (scope) async {
+        if (scope == aliceScope) {
+          if (!entered.isCompleted) entered.complete();
+          await gate.future;
+        }
+      };
+
+      // An earlier session's drain snapshots Alice and pauses before locking.
+      final drain = stateB.drainPendingCacheDeletionsForTest(
+        exclude: bobScope,
+      );
+      await entered.future;
+
+      // Alice signs in again and reactivates her cache.
+      final credsA = _MemoryCreds(
+        const ClassicCredentials(username: 'alice', password: 'pw'),
+      );
+      final stateA = AppState(
+        auth: _StubAuth(),
+        client: _loginClient(),
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: credsA,
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(stateA.dispose);
+      await stateA.login('alice', 'password');
+      await _waitFor(() async {
+        final prefs = await SharedPreferences.getInstance();
+        final ledger =
+            prefs.getStringList(classicPendingCacheDeletionsKey) ??
+            const <String>[];
+        return !ledger.contains(aliceScope);
+      });
+
+      gate.complete();
+      await drain;
+
+      // The reactivation canceled the obligation before the drain resumed.
+      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+      final ledger =
+          (await SharedPreferences.getInstance())
+              .getStringList(classicPendingCacheDeletionsKey) ??
+          const <String>[];
+      expect(ledger, isEmpty);
+    },
+  );
+
+  test(
+    'deletion wins before reactivation and does not recur after the new session',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-win-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A1', name: 'Math'),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+
+      final stateB = AppState(
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: _MemoryCreds(
+          const ClassicCredentials(username: 'bob', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(stateB.dispose);
+
+      // Deletion wins the race before Alice reactivates.
+      await stateB.drainPendingCacheDeletionsForTest();
+      expect((await cache.read(aliceScope)).entries, isEmpty);
+
+      // Alice's new session can safely recreate its cache.
+      final stateA = AppState(
+        classicSourceOverride: TwoSectionGradeSource(),
+        classicCredentials: _MemoryCreds(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(stateA.dispose);
+      final refreshed = await stateA.refreshClassicCache();
+      expect(refreshed, isNotNull);
+      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+
+      // No stale obligation continues deleting the recreated cache.
+      await stateB.drainPendingCacheDeletionsForTest();
+      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+      final ledger =
+          (await SharedPreferences.getInstance())
+              .getStringList(classicPendingCacheDeletionsKey) ??
+          const <String>[];
+      expect(ledger, isEmpty);
+    },
+  );
+
+  test(
+    'pending deletion does not deadlock a cache precondition waiting on the session lock',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-lock-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final cache = _PausingDeletionCache(rootDirectory: temp)
+        ..pauseScope = aliceScope;
+      addTearDown(() {
+        if (!cache.releaseDelete.isCompleted) cache.releaseDelete.complete();
+      });
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A1', name: 'Math'),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+      final state = AppState(
+        classicCredentials: _MemoryCreds(
+          const ClassicCredentials(username: 'bob', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+
+      final previousFileLock = SessionRecordStore.fileLockEnabled;
+      SessionRecordStore.fileLockEnabled = true;
+      addTearDown(() => SessionRecordStore.fileLockEnabled = previousFileLock);
+
+      final drain = state.drainPendingCacheDeletionsForTest();
+      await cache.deleteCalled.future;
+
+      var preconditionTimedOut = false;
+      final mutation = cache.mutate(
+        aliceScope,
+        (current) => ClassicCacheUpdate(
+          entries: Map<String, ClassicCacheEntry>.of(current.entries),
+        ),
+        precondition: (_) async {
+          try {
+            await SessionRecordStore.exclusive(
+              (prefs) async => true,
+            ).timeout(const Duration(seconds: 2));
+            return true;
+          } on TimeoutException {
+            preconditionTimedOut = true;
+            return false;
+          }
+        },
+      );
+      await mutation;
+      expect(
+        preconditionTimedOut,
+        isFalse,
+        reason: 'deletion must acquire the account lock before the session lock',
+      );
+
+      cache.releaseDelete.complete();
+      await drain;
+      expect((await cache.read(aliceScope)).entries, isEmpty);
+      final ledger =
+          (await SharedPreferences.getInstance())
+              .getStringList(classicPendingCacheDeletionsKey) ??
+          const <String>[];
+      expect(ledger, isEmpty);
+    },
+  );
+}
+
+Future<void> _waitFor(Future<bool> Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (!await condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TimeoutException('condition not met in time');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
 }

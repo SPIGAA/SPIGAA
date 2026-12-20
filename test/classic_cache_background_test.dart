@@ -26,6 +26,14 @@ class _FakeCredentialsStore extends ClassicCredentialsStore {
   Future<ClassicCredentials?> read() async => credentials;
 }
 
+class _ThrowingCredentialsStore extends _FakeCredentialsStore {
+  _ThrowingCredentialsStore() : super(null);
+
+  @override
+  Future<ClassicCredentials?> read() async =>
+      throw StateError('injected credential read failure');
+}
+
 /// Transport whose every request fails, for deterministic offline retry
 /// tests that never depend on platform WebView availability.
 class _FailingClassicSource implements ClassicHtmlSource {
@@ -191,11 +199,15 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
+    final store = _FakeCredentialsStore(
+      const ClassicCredentials(username: 'alice', password: 'pw'),
+    );
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
     });
-    await synchronizeClassicCacheBackgroundRefresh();
+    await synchronizeClassicCacheBackgroundRefresh(credentialsStore: store);
 
     expect(scheduler.cancelled, isEmpty);
     expect(scheduler.registered, hasLength(1));
@@ -210,7 +222,30 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(classicLinkedPreferenceKey, false);
-    await synchronizeClassicCacheBackgroundRefresh();
+    await synchronizeClassicCacheBackgroundRefresh(credentialsStore: store);
+    expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
+  });
+
+  test('scheduler cancels fail-closed when credentials cannot be read', () async {
+    Workmanager();
+    final previous = WorkmanagerPlatform.instance;
+    final scheduler = _RecordingWorkmanager();
+    WorkmanagerPlatform.instance = scheduler;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      WorkmanagerPlatform.instance = previous;
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    await synchronizeClassicCacheBackgroundRefresh(
+      credentialsStore: _ThrowingCredentialsStore(),
+    );
+    expect(scheduler.registered, isEmpty);
     expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
   });
 
@@ -264,6 +299,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
     });
 
     String? seenUser;
@@ -299,6 +335,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
     });
 
     final ok = await runClassicCacheBackgroundSync(
@@ -322,6 +359,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
     });
     final store = _FakeCredentialsStore(
       const ClassicCredentials(username: 'alice', password: 'secret'),
@@ -352,6 +390,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
     });
 
     final source = _SwitchingSource(() async {
@@ -421,5 +460,101 @@ void main() {
       precondition: (latest) async => allowed,
     );
     expect(rejected.changed, isFalse);
+  });
+
+  test('mismatched link owner blocks worker scraping', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-owner-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    var sourceCalls = 0;
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'bob', password: 'secret'),
+      ),
+      sourceFactory: (_, _) {
+        sourceCalls++;
+        return _coreSource();
+      },
+    );
+
+    expect(ok, isTrue);
+    expect(sourceCalls, 0);
+    expect(
+      (await cache.read(classicCacheAccountScope('bob'))).entries,
+      isEmpty,
+    );
+  });
+
+  test('scheduler requires owner-bound authorization for the active account', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-sched-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    Workmanager();
+    final previous = WorkmanagerPlatform.instance;
+    final scheduler = _RecordingWorkmanager();
+    WorkmanagerPlatform.instance = scheduler;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      WorkmanagerPlatform.instance = previous;
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+
+    // Stored credentials for a different account must not authorize work.
+    await synchronizeClassicCacheBackgroundRefresh(
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'bob', password: 'pw'),
+      ),
+    );
+    expect(scheduler.registered, isEmpty);
+    expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
+
+    // The explicitly linked owner's own credentials authorize the task.
+    await synchronizeClassicCacheBackgroundRefresh(
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'pw'),
+      ),
+    );
+    expect(scheduler.registered, hasLength(1));
+    expect(cache, isNotNull);
+  });
+
+  test('logout interruption leaves a stale link flag but no authorization for B', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-stale-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    // Simulate A's interrupted logout: link flag/owner remain, session gone.
+    SharedPreferences.setMockInitialValues({
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    var sourceCalls = 0;
+    final credentials = _FakeCredentialsStore(
+      const ClassicCredentials(username: 'bob', password: 'secret'),
+    );
+    expect(
+      await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: credentials,
+        sourceFactory: (_, _) {
+          sourceCalls++;
+          return _coreSource();
+        },
+      ),
+      isTrue,
+    );
+    expect(sourceCalls, 0);
   });
 }

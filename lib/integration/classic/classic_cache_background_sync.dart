@@ -25,8 +25,10 @@ import 'package:spigaa/integration/classic/classic_login_js.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 import 'package:webview_all/webview_all.dart';
 
-typedef ClassicBackgroundSourceFactory =
-    ClassicHtmlSource Function(ClassicCredentials credentials, Uri origin);
+typedef ClassicBackgroundSourceFactory = ClassicHtmlSource Function(
+  ClassicCredentials credentials,
+  Uri origin,
+);
 
 /// Headless same-origin classic SIGAA transport backed by an offscreen WebView
 /// session. It reads pages with in-page `fetch(..., {credentials: 'include'})`,
@@ -66,8 +68,7 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
   bool _needsRelink = false;
   bool _closed = false;
 
-  WebViewController? get _controller =>
-      _closed ? null : _session?.controller;
+  WebViewController? get _controller => _closed ? null : _session?.controller;
 
   /// Releases the offscreen WebView. Safe to call more than once.
   Future<void> close() async {
@@ -220,9 +221,12 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
           () => controller.runJavaScript(clickSubmitJs),
           _requestTimeout,
         );
-      } on TimeoutException {
+      } on ClassicTimeoutException {
+        // A login submission that never navigates is an authentication
+        // problem, not a transient one: surface it as auth-required so the
+        // worker stops for relinking instead of retrying the login.
         _needsRelink = true;
-        throw const ClassicTimeoutException();
+        throw const ClassicNeedsRelinkException();
       }
       url = next;
       appLog('cacheBg: login navigation finished path=${_safePath(url)}');
@@ -267,124 +271,120 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
     }();
   }
 
-  Future<String> _request(String expr, {required String label}) =>
-      _serialize(() async {
-        await _ensureReady();
-        if (_needsRelink) throw const ClassicNeedsRelinkException();
-        final controller = _controller;
-        if (controller == null) throw const ClassicException('closed');
-        // Request-specific completion token: a fetch whose Dart operation
-        // already timed out may still complete later in the page; its callback
-        // must never publish into a subsequent request's state.
-        final token = 'r${_requestSequence++}';
-        await controller.runJavaScript(
-          '(function(){'
-          'window.__sigR = null; window.__sigE = null; window.__sigT = "$token";'
-          '($expr)'
-          '.then(function(t){ if (window.__sigT === "$token") window.__sigR = t; })'
-          '.catch(function(e){ if (window.__sigT === "$token") window.__sigE = String(e); });'
-          'return true;'
-          '})()',
-        );
-        final pollJs =
-            '(function(){'
-            'if (window.__sigT !== "$token") return "@@WAIT@";'
-            'if (window.__sigE) return "@@ERR@" + window.__sigE;'
-            'if (window.__sigR === null || window.__sigR === undefined)'
-            ' return "@@WAIT@";'
-            'return window.__sigR;'
-            '})()';
-        final result = await _signal(
-          pollJs,
-          DateTime.now().add(_requestTimeout),
-        );
-        if (result.startsWith('@@ERR@')) {
-          throw ClassicException(result.substring('@@ERR@'.length));
-        }
-        if (_containsExpiredSessionMarker(result)) {
-          _needsRelink = true;
-          throw const ClassicNeedsRelinkException();
-        }
-        // Avoid unused-label lints while keeping the call sites self-documenting.
-        assert(label.isNotEmpty);
-        return result;
-      });
+  Future<String> _request(String expr, {required String label}) => _serialize(() async {
+    await _ensureReady();
+    if (_needsRelink) throw const ClassicNeedsRelinkException();
+    final controller = _controller;
+    if (controller == null) throw const ClassicException('closed');
+    // Request-specific completion token: a fetch whose Dart operation
+    // already timed out may still complete later in the page; its callback
+    // must never publish into a subsequent request's state.
+    final token = 'r${_requestSequence++}';
+    await controller.runJavaScript(
+      '(function(){'
+      'window.__sigR = null; window.__sigE = null; window.__sigT = "$token";'
+      '($expr)'
+      '.then(function(t){ if (window.__sigT === "$token") window.__sigR = t; })'
+      '.catch(function(e){ if (window.__sigT === "$token") window.__sigE = String(e); });'
+      'return true;'
+      '})()',
+    );
+    final pollJs =
+        '(function(){'
+        'if (window.__sigT !== "$token") return "@@WAIT@";'
+        'if (window.__sigE) return "@@ERR@" + window.__sigE;'
+        'if (window.__sigR === null || window.__sigR === undefined)'
+        ' return "@@WAIT@";'
+        'return window.__sigR;'
+        '})()';
+    final result = await _signal(
+      pollJs,
+      DateTime.now().add(_requestTimeout),
+    );
+    if (result.startsWith('@@ERR@')) {
+      throw ClassicException(result.substring('@@ERR@'.length));
+    }
+    if (_containsExpiredSessionMarker(result)) {
+      _needsRelink = true;
+      throw const ClassicNeedsRelinkException();
+    }
+    // Avoid unused-label lints while keeping the call sites self-documenting.
+    assert(label.isNotEmpty);
+    return result;
+  });
 
-  Future<Uint8List> _requestBytes(String fetchRequest) =>
-      _serialize(() async {
-        await _ensureReady();
-        if (_needsRelink) throw const ClassicNeedsRelinkException();
-        final controller = _controller;
-        if (controller == null) throw const ClassicException('closed');
-        // Same request-specific ownership guard as the HTML channel, applied
-        // to the binary result/error slots and the chunk cursor.
-        final token = 'b${_requestSequence++}';
-        await controller.runJavaScript(
-          '(function(){'
-          'window.__sigBR = null; window.__sigBE = null; window.__sigBO = null;'
-          'window.__sigBT = "$token";'
-          '$fetchRequest'
-          '.then(function(r){ return r.arrayBuffer(); })'
-          '.then(function(buf){'
-          ' if (window.__sigBT !== "$token") return;'
-          ' var b = new Uint8Array(buf); var s = "";'
-          ' for (var i = 0; i < b.length; i += 32768)'
-          '  s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));'
-          ' window.__sigBR = btoa(s);'
-          '})'
-          '.catch(function(e){ if (window.__sigBT === "$token") window.__sigBE = String(e); });'
-          'return true;'
-          '})()',
-        );
-        final pollJs =
-            '(function(){'
-            ' if (window.__sigBT !== "$token") return "@@WAIT@";'
-            ' if (window.__sigBE) return "@@ERR@" + window.__sigBE;'
-            ' if (window.__sigBR === null || window.__sigBR === undefined)'
-            '  return "@@WAIT@";'
-            ' if (window.__sigBO === null || window.__sigBO === undefined)'
-            '  window.__sigBO = 0;'
-            ' var off = window.__sigBO;'
-            ' var end = Math.min(off + $_chunkChars, window.__sigBR.length);'
-            ' window.__sigBO = end;'
-            ' var tag = end >= window.__sigBR.length ? "@@END@" : "@@CHN@";'
-            ' return tag + "|" + window.__sigBR.length + "|"'
-            '  + window.__sigBR.slice(off, end);'
-            '})()';
-        final buffer = StringBuffer();
-        var total = -1;
-        final deadline = DateTime.now().add(_downloadTimeout);
-        while (true) {
-          final result = await _signal(pollJs, deadline);
-          if (result.startsWith('@@ERR@')) {
-            throw ClassicException(result.substring('@@ERR@'.length));
-          }
-          final sep1 = result.indexOf('|');
-          final sep2 = sep1 < 0 ? -1 : result.indexOf('|', sep1 + 1);
-          final length = sep2 < 0
-              ? -1
-              : int.tryParse(result.substring(sep1 + 1, sep2)) ?? -1;
-          if (sep1 < 0 || sep2 < 0 || length < 0) {
-            throw const ClassicException('download response is invalid');
-          }
-          total = length;
-          buffer.write(result.substring(sep2 + 1));
-          if (result.startsWith('@@END@')) break;
-        }
-        if (buffer.length != total) {
-          throw ClassicException('incomplete download ($total/${buffer.length})');
-        }
-        final bytes = base64.decode(buffer.toString());
-        final head = utf8.decode(
-          bytes.length > 64 * 1024 ? bytes.sublist(0, 64 * 1024) : bytes,
-          allowMalformed: true,
-        );
-        if (_containsExpiredSessionMarker(head)) {
-          _needsRelink = true;
-          throw const ClassicNeedsRelinkException();
-        }
-        return bytes;
-      });
+  Future<Uint8List> _requestBytes(String fetchRequest) => _serialize(() async {
+    await _ensureReady();
+    if (_needsRelink) throw const ClassicNeedsRelinkException();
+    final controller = _controller;
+    if (controller == null) throw const ClassicException('closed');
+    // Same request-specific ownership guard as the HTML channel, applied
+    // to the binary result/error slots and the chunk cursor.
+    final token = 'b${_requestSequence++}';
+    await controller.runJavaScript(
+      '(function(){'
+      'window.__sigBR = null; window.__sigBE = null; window.__sigBO = null;'
+      'window.__sigBT = "$token";'
+      '$fetchRequest'
+      '.then(function(r){ return r.arrayBuffer(); })'
+      '.then(function(buf){'
+      ' if (window.__sigBT !== "$token") return;'
+      ' var b = new Uint8Array(buf); var s = "";'
+      ' for (var i = 0; i < b.length; i += 32768)'
+      '  s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));'
+      ' window.__sigBR = btoa(s);'
+      '})'
+      '.catch(function(e){ if (window.__sigBT === "$token") window.__sigBE = String(e); });'
+      'return true;'
+      '})()',
+    );
+    final pollJs =
+        '(function(){'
+        ' if (window.__sigBT !== "$token") return "@@WAIT@";'
+        ' if (window.__sigBE) return "@@ERR@" + window.__sigBE;'
+        ' if (window.__sigBR === null || window.__sigBR === undefined)'
+        '  return "@@WAIT@";'
+        ' if (window.__sigBO === null || window.__sigBO === undefined)'
+        '  window.__sigBO = 0;'
+        ' var off = window.__sigBO;'
+        ' var end = Math.min(off + $_chunkChars, window.__sigBR.length);'
+        ' window.__sigBO = end;'
+        ' var tag = end >= window.__sigBR.length ? "@@END@" : "@@CHN@";'
+        ' return tag + "|" + window.__sigBR.length + "|"'
+        '  + window.__sigBR.slice(off, end);'
+        '})()';
+    final buffer = StringBuffer();
+    var total = -1;
+    final deadline = DateTime.now().add(_downloadTimeout);
+    while (true) {
+      final result = await _signal(pollJs, deadline);
+      if (result.startsWith('@@ERR@')) {
+        throw ClassicException(result.substring('@@ERR@'.length));
+      }
+      final sep1 = result.indexOf('|');
+      final sep2 = sep1 < 0 ? -1 : result.indexOf('|', sep1 + 1);
+      final length = sep2 < 0 ? -1 : int.tryParse(result.substring(sep1 + 1, sep2)) ?? -1;
+      if (sep1 < 0 || sep2 < 0 || length < 0) {
+        throw const ClassicException('download response is invalid');
+      }
+      total = length;
+      buffer.write(result.substring(sep2 + 1));
+      if (result.startsWith('@@END@')) break;
+    }
+    if (buffer.length != total) {
+      throw ClassicException('incomplete download ($total/${buffer.length})');
+    }
+    final bytes = base64.decode(buffer.toString());
+    final head = utf8.decode(
+      bytes.length > 64 * 1024 ? bytes.sublist(0, 64 * 1024) : bytes,
+      allowMalformed: true,
+    );
+    if (_containsExpiredSessionMarker(head)) {
+      _needsRelink = true;
+      throw const ClassicNeedsRelinkException();
+    }
+    return bytes;
+  });
 
   Future<String> _signal(String pollJs, DateTime deadline) async {
     while (DateTime.now().isBefore(deadline)) {
@@ -399,8 +399,7 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
     throw const ClassicTimeoutException();
   }
 
-  String _safePath(String url) =>
-      redactLogPath(Uri.tryParse(url)?.path ?? '(unknown path)');
+  String _safePath(String url) => redactLogPath(Uri.tryParse(url)?.path ?? '(unknown path)');
 
   /// Whether [url] points at the approved scheme and host. Substring URL
   /// checks alone are not an origin check: credentials must only ever be
@@ -446,13 +445,12 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
   }
 
   @override
-  Future<Uint8List> postBytes(Uri action, Map<String, String> fields) =>
-      _requestBytes(
-        'fetch(${jsonEncode(action.toString())}, {method: "POST",'
-        ' credentials: "include",'
-        ' headers: {"Content-Type": "application/x-www-form-urlencoded"},'
-        ' body: new URLSearchParams(${jsonEncode(fields)}).toString()})',
-      );
+  Future<Uint8List> postBytes(Uri action, Map<String, String> fields) => _requestBytes(
+    'fetch(${jsonEncode(action.toString())}, {method: "POST",'
+    ' credentials: "include",'
+    ' headers: {"Content-Type": "application/x-www-form-urlencoded"},'
+    ' body: new URLSearchParams(${jsonEncode(fields)}).toString()})',
+  );
 
   @override
   Future<String> postMultipart(
@@ -582,19 +580,29 @@ Future<bool> runClassicCacheBackgroundSync({
   ClassicHtmlSource? source;
   try {
     installPinnedRootTlsPolicy();
-    final expectedSession = await SessionRecordStore.exclusive((prefs) async {
+    final linkState = await SessionRecordStore.exclusive((prefs) async {
       if (prefs.getBool(classicLinkedPreferenceKey) != true) return null;
+      // Revalidate owner-bound authorization before touching credentials or
+      // creating any transport. The link flag alone (or credentials alone)
+      // must never authorize unattended scraping for a different account.
+      final owner = classicLinkOwnerFor(prefs);
+      if (owner == null) return null;
       final raw = prefs.getString(sessionRecordKey);
-      return raw != null && parseSessionRecord(raw) != null ? raw : null;
+      if (raw == null || parseSessionRecord(raw) == null) return null;
+      return (session: raw, owner: owner);
     });
-    if (expectedSession == null) return true;
+    if (linkState == null) return true;
+    final expectedSession = linkState.session;
 
-    final credentials = await (credentialsStore ?? ClassicCredentialsStore())
-        .read();
+    final credentials = await (credentialsStore ?? ClassicCredentialsStore()).read();
     if (credentials == null) return true;
+    // The explicitly linked owner must be the account whose credentials are
+    // stored; otherwise no unattended work runs for this session.
+    if (linkState.owner != credentials.username) return true;
     final scope = classicCacheAccountScope(credentials.username);
 
-    final effectiveCache = cache ??
+    final effectiveCache =
+        cache ??
         ClassicAcademicCache(
           rootDirectory: Directory(
             '${(await (supportDirectory ?? getApplicationSupportDirectory)()).path}'
@@ -607,6 +615,7 @@ Future<bool> runClassicCacheBackgroundSync({
       try {
         return await SessionRecordStore.exclusive((prefs) async {
           return prefs.getBool(classicLinkedPreferenceKey) == true &&
+              classicLinkOwnerFor(prefs) == credentials.username &&
               prefs.getString(sessionRecordKey) == expectedSession &&
               parseSessionRecord(expectedSession) != null;
         });
@@ -668,8 +677,7 @@ Future<bool> _recordTransientFailure() async {
   try {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final attempts =
-        (prefs.getInt(classicCacheBackgroundAttemptsKey) ?? 0) + 1;
+    final attempts = (prefs.getInt(classicCacheBackgroundAttemptsKey) ?? 0) + 1;
     if (attempts >= maxClassicCacheBackgroundAttempts) {
       await prefs.remove(classicCacheBackgroundAttemptsKey);
       return true;

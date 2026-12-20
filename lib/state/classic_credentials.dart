@@ -6,6 +6,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// background classic-cache worker, which only schedules/runs while linked.
 const String classicLinkedPreferenceKey = 'classic_linked';
 
+/// Username of the account that explicitly established the SIGAA Classic link.
+///
+/// Unattended background scraping is authorized only when this owner matches
+/// the credentials of the active account. A stored link flag or successfully
+/// saved credentials alone are never proof of linking authorization, so an
+/// interrupted logout cannot authorize a subsequently signed-in account.
+const String classicLinkOwnerPreferenceKey = 'classic_link_owner';
+
+/// The username that explicitly linked SIGAA on this device, or null when the
+/// link was never explicitly established (or was invalidated).
+String? classicLinkOwnerFor(SharedPreferences prefs) {
+  final owner = prefs.getString(classicLinkOwnerPreferenceKey);
+  return owner == null || owner.isEmpty ? null : owner;
+}
+
+/// Whether [username] is the account that explicitly established the link.
+bool isClassicLinkAuthorizedFor(SharedPreferences prefs, String username) {
+  final owner = classicLinkOwnerFor(prefs);
+  return owner != null && owner == username;
+}
+
 /// Username/password pair for the SIGAA website login.
 ///
 /// Same credentials as the auth server (confirmed with the account holder),

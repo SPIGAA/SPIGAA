@@ -480,16 +480,51 @@ Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
 /// storage inside the worker).
 ///
 /// Best-effort: failures never escape to callers.
-Future<void> synchronizeClassicCacheBackgroundRefresh() async {
+Future<void> synchronizeClassicCacheBackgroundRefresh({
+  ClassicCredentialsStore? credentialsStore,
+}) async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   try {
-    final linked = await SessionRecordStore.exclusive((prefs) async {
+    final expected = await SessionRecordStore.exclusive((prefs) async {
       final sessionRaw = prefs.getString(_sessionKey);
-      return prefs.getBool(classicLinkedPreferenceKey) == true &&
-          sessionRaw != null &&
-          parseSessionRecord(sessionRaw) != null;
+      final owner = classicLinkOwnerFor(prefs);
+      if (prefs.getBool(classicLinkedPreferenceKey) != true ||
+          owner == null ||
+          sessionRaw == null ||
+          parseSessionRecord(sessionRaw) == null) {
+        return null;
+      }
+      return (session: sessionRaw, owner: owner);
     });
-    if (!linked) {
+    // Scheduling requires owner-bound authorization for the active account:
+    // the stored link owner must match the credentials of the active session.
+    // Successfully stored credentials alone are not proof of linking.
+    ClassicCredentials? credentials;
+    if (expected != null) {
+      try {
+        credentials = await (credentialsStore ?? ClassicCredentialsStore())
+            .read();
+      } catch (error) {
+        if (kDebugMode) {
+          debugPrint(
+            '[spigaa/cache] credential read failed: ${error.runtimeType}',
+          );
+        }
+        credentials = null;
+      }
+    }
+    final username = credentials?.username;
+    final authorized =
+        expected != null &&
+        username != null &&
+        username == expected.owner &&
+        await SessionRecordStore.exclusive((prefs) async {
+          return prefs.getBool(classicLinkedPreferenceKey) == true &&
+              classicLinkOwnerFor(prefs) == username &&
+              prefs.getString(_sessionKey) == expected.session &&
+              parseSessionRecord(expected.session) != null;
+        });
+    if (!authorized) {
       await Workmanager().cancelByUniqueName(
         classicCacheBackgroundUniqueWorkName,
       );
