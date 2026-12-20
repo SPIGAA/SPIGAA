@@ -960,6 +960,8 @@ void main() {
       await sync.recordCourseSections(aliceScope, const [
         CourseSection(courseSectionId: 'A1', name: 'Math'),
       ]);
+      final coursesKey = ClassicCacheResource.courseSections.name;
+      final seededCourses = (await cache.read(aliceScope)).dataFor(coursesKey)!;
       await sync.recordCourseSections(bobScope, const [
         CourseSection(courseSectionId: 'B1', name: 'Physics'),
       ]);
@@ -1017,8 +1019,12 @@ void main() {
       gate.complete();
       await drain;
 
+      // Sign-in refreshes stale grades in the background. Wait for its cache
+      // writes to finish before teardown deletes the temporary directory.
+      await _waitFor(() async => !stateA.classicCacheStatus.gradesStale);
+
       // The reactivation canceled the obligation before the drain resumed.
-      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+      expect((await cache.read(aliceScope)).dataFor(coursesKey), seededCourses);
       final ledger =
           (await SharedPreferences.getInstance())
               .getStringList(classicPendingCacheDeletionsKey) ??
