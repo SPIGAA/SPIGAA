@@ -59,6 +59,27 @@ class FlakySource extends FakeClassicSource {
   }
 }
 
+class _RecordingCacheSink implements ClassicContentCacheSink {
+  List<SubjectAttendance>? attendance;
+
+  @override
+  void recordCourses(List<CourseSection> courses) {}
+
+  @override
+  void recordNews(List<PortalNews> items) {}
+
+  @override
+  void recordActivities(List<Activity> items) {}
+
+  @override
+  void recordAcademicSummary(AcademicSummary summary) {}
+
+  @override
+  void recordAttendance(List<SubjectAttendance> items) {
+    attendance = List.of(items);
+  }
+}
+
 /// Gates only explicitly held GETs. Unlike [GatedSource], every other request
 /// runs against the fixture queues, so a test can load normally and then stop
 /// exactly one follow-up read (an attendance retry, for example).
@@ -545,6 +566,54 @@ void main() {
     });
 
     test(
+      'final attendance result preserves cached counts when revalidation fails',
+      () async {
+        final source = FakeClassicSource()
+          ..onGet(_portalPath, fixture('portal_two_courses.html'))
+          ..onPost(_courseOpenPath, fixture('course_base.html'))
+          ..onPost(_attendancePath, '<html><body>bad attendance page</body></html>')
+          ..onPost(_attendancePath, fixture('attendance.html'));
+        final sink = _RecordingCacheSink();
+        final controller = ClassicContentController(
+          source: source,
+          cacheSink: sink,
+        );
+        final sections = attendanceSections();
+        const cachedAbsences = AbsenceList(
+          list: [],
+          totalAbsences: 3,
+          maxAbsences: 20,
+        );
+        controller.hydrateFromCache(
+          attendance: [
+            SubjectAttendance(
+              courseSection: sections.first,
+              absences: cachedAbsences,
+            ),
+          ],
+        );
+
+        await controller.refreshAttendance();
+
+        final rows = controller.attendance!;
+        expect(rows, hasLength(2));
+        expect(rows.first.absences?.totalAbsences, 3);
+        expect(rows.first.error, isNotNull);
+        expect(rows.last.absences, isNotNull);
+        expect(rows.last.error, isNull);
+        // The retained first row was not fetched by this load, so it must not
+        // be recorded as a fresh cache success. The fetched second row is.
+        expect(sink.attendance, isNotNull);
+        expect(sink.attendance, hasLength(1));
+        expect(
+          sink.attendance!.single.courseSection.courseSectionId,
+          sections.last.courseSectionId,
+        );
+        expect(sink.attendance!.single.absences, isNotNull);
+      },
+    );
+
+    test(
       'retry before any rows is a no-op with no transport request',
       () async {
         final source = attendanceSource();
@@ -691,8 +760,7 @@ void main() {
     });
 
     test('hydration never overwrites a live slot', () async {
-      final source = FakeClassicSource()
-        ..onGet(_portalPath, fixture('portal_two_courses.html'));
+      final source = FakeClassicSource()..onGet(_portalPath, fixture('portal_two_courses.html'));
       final controller = ClassicContentController(source: source);
       addTearDown(controller.dispose);
       await controller.ensureCourses();

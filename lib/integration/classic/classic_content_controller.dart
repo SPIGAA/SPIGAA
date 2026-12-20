@@ -89,8 +89,7 @@ class ClassicContentController extends ChangeNotifier {
   AttendanceLoadProgress? get attendanceProgress => _attendanceProgress;
 
   /// Class ids with a page read in flight, as an unmodifiable snapshot.
-  Set<String> get attendanceRetrying =>
-      Set<String>.unmodifiable(_attendanceRetrying);
+  Set<String> get attendanceRetrying => Set<String>.unmodifiable(_attendanceRetrying);
 
   /// Whether any row failed because the SIGAA session needs a re-link.
   bool get attendanceNeedsRelink =>
@@ -231,8 +230,7 @@ class ClassicContentController extends ChangeNotifier {
         // The summary that owned this row may still be loading and would
         // overwrite the retry with its older result; keep the retry as an
         // override until that summary completes.
-        if (_attendance.generation == summaryGeneration &&
-            _attendance.loading) {
+        if (_attendance.generation == summaryGeneration && _attendance.loading) {
           _attendanceRetryOverrides[id] = result;
         }
         _attendanceRetrying.remove(id);
@@ -291,8 +289,7 @@ class ClassicContentController extends ChangeNotifier {
                 : List<SubjectAttendance>.of(current);
             final index = next.indexWhere(
               (item) =>
-                  item.courseSection.courseSectionId ==
-                  effective.courseSection.courseSectionId,
+                  item.courseSection.courseSectionId == effective.courseSection.courseSectionId,
             );
             if (index >= 0) {
               final existing = next[index];
@@ -300,7 +297,13 @@ class ClassicContentController extends ChangeNotifier {
               // must not be replaced by a failed revalidation result for the
               // same class. The overall summary failure stays on the slot.
               if (effective.absences == null && existing.absences != null) {
-                // Keep the known-good row.
+                // Keep the known-good counts while surfacing this failure's
+                // error alongside them.
+                next[index] = SubjectAttendance(
+                  courseSection: existing.courseSection,
+                  absences: existing.absences,
+                  error: effective.error ?? existing.error,
+                );
               } else {
                 next[index] = effective;
               }
@@ -312,7 +315,35 @@ class ClassicContentController extends ChangeNotifier {
           },
         );
         if (!_isCurrent(slot, epoch, generation)) return;
-        final merged = List<SubjectAttendance>.of(result);
+        // Start from the summary result, then preserve known-good rows that
+        // were already visible (cache/progress) when the final summary row for
+        // the same subject lacks absences. Use section identity so a failed
+        // revalidation can never erase a good row.
+        final knownGood = <String, SubjectAttendance>{
+          for (final row in slot.value ?? const <SubjectAttendance>[])
+            if (row.absences != null) row.courseSection.courseSectionId: row,
+        };
+        final merged = <SubjectAttendance>[];
+        // Counts retained from an earlier load when a revalidation failed are
+        // not fresh success for the cache: exclude them so their original
+        // freshness metadata is preserved.
+        final retainedIds = <String>{};
+        for (final row in result) {
+          final id = row.courseSection.courseSectionId;
+          final preserved = knownGood[id];
+          if (row.absences == null && preserved != null) {
+            retainedIds.add(id);
+            merged.add(
+              SubjectAttendance(
+                courseSection: preserved.courseSection,
+                absences: preserved.absences,
+                error: row.error ?? preserved.error,
+              ),
+            );
+          } else {
+            merged.add(row);
+          }
+        }
         for (final entry in _attendanceRetryOverrides.entries) {
           final index = merged.indexWhere(
             (item) => item.courseSection.courseSectionId == entry.key,
@@ -322,9 +353,15 @@ class ClassicContentController extends ChangeNotifier {
             // must not erase a row that already carries absences.
             final existing = merged[index];
             if (entry.value.absences == null && existing.absences != null) {
-              // Keep the known-good row.
+              // Keep the known-good counts while surfacing the retry error.
+              merged[index] = SubjectAttendance(
+                courseSection: existing.courseSection,
+                absences: existing.absences,
+                error: entry.value.error ?? existing.error,
+              );
             } else {
               merged[index] = entry.value;
+              retainedIds.remove(entry.key);
             }
           } else {
             merged.add(entry.value);
@@ -337,7 +374,17 @@ class ClassicContentController extends ChangeNotifier {
         _attendanceProgress = null;
         _attendanceRetryOverrides.clear();
         _notify();
-        cacheSink?.recordAttendance(slot.value!);
+        cacheSink?.recordAttendance(
+          retainedIds.isEmpty
+              ? slot.value!
+              : slot.value!
+                    .where(
+                      (row) => !retainedIds.contains(
+                        row.courseSection.courseSectionId,
+                      ),
+                    )
+                    .toList(growable: false),
+        );
       } catch (error) {
         if (!_isCurrent(slot, epoch, generation)) return;
         slot
@@ -349,8 +396,7 @@ class ClassicContentController extends ChangeNotifier {
         _attendanceProgress = null;
         _notify();
       } finally {
-        if (_isCurrent(slot, epoch, generation) &&
-            identical(slot.inFlight, completer)) {
+        if (_isCurrent(slot, epoch, generation) && identical(slot.inFlight, completer)) {
           slot.inFlight = null;
         }
         if (!completer.isCompleted) completer.complete();
@@ -393,9 +439,7 @@ class ClassicContentController extends ChangeNotifier {
         ..fromCache = true;
       changed = true;
     }
-    if (activities != null &&
-        _activities.value == null &&
-        _activities.error == null) {
+    if (activities != null && _activities.value == null && _activities.error == null) {
       _activities
         ..value = activities
         ..fromCache = true;
@@ -409,9 +453,7 @@ class ClassicContentController extends ChangeNotifier {
         ..fromCache = true;
       changed = true;
     }
-    if (attendance != null &&
-        _attendance.value == null &&
-        _attendance.error == null) {
+    if (attendance != null && _attendance.value == null && _attendance.error == null) {
       _attendance
         ..value = attendance
         ..fromCache = true;
@@ -517,8 +559,7 @@ class ClassicContentController extends ChangeNotifier {
           ..loading = false;
         _notify();
       } finally {
-        if (_isCurrent(slot, epoch, generation) &&
-            identical(slot.inFlight, completer)) {
+        if (_isCurrent(slot, epoch, generation) && identical(slot.inFlight, completer)) {
           slot.inFlight = null;
         }
         if (!completer.isCompleted) completer.complete();
@@ -554,8 +595,7 @@ class ClassicContentController extends ChangeNotifier {
   @override
   void notifyListeners() {
     if (_disposed) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
       if (_notificationPending) return;
       _notificationPending = true;
       SchedulerBinding.instance.addPostFrameCallback((_) {
