@@ -1,18 +1,72 @@
 // Shell: the five destinations and the off-screen SIGAA host staying out
 // of the way while unlinked.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spigaa/core/models/classic.dart';
 import 'package:spigaa/core/navigation.dart';
+import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/features/grades/grades_screen.dart';
 import 'package:spigaa/features/home/home_shell.dart';
 import 'package:spigaa/features/schedule/schedule_screen.dart';
 import 'package:spigaa/integration/classic/classic_data_host.dart';
 import 'package:spigaa/state/app_state.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 import 'package:spigaa/widgets/user_avatar.dart';
 import 'package:webview_all/webview_all.dart';
 
+import 'classic_fixtures.dart';
 import 'localized_app.dart';
+
+/// Credential store keeping the linked account stable across the restore.
+class _FixedCreds extends ClassicCredentialsStore {
+  _FixedCreds(this.credentials);
+
+  final ClassicCredentials? credentials;
+
+  @override
+  Future<ClassicCredentials?> read() async => credentials;
+
+  @override
+  Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {}
+}
+
+/// Builds an [AppState] in [AppStatus.restoreError] with hydratable cached
+/// classic data, mirroring the offline-restore flow end to end.
+Future<AppState> _restoreErrorState() async {
+  final temp = await Directory.systemTemp.createTemp('spigaa-shell-banner-');
+  addTearDown(() => temp.delete(recursive: true));
+  final cache = ClassicAcademicCache(rootDirectory: temp);
+  final sync = ClassicAcademicSyncService(cache: cache);
+  await sync.recordCourseSections(classicCacheAccountScope('alice'), const [
+    CourseSection(courseSectionId: 'A', name: 'Cached Course'),
+  ]);
+  SharedPreferences.setMockInitialValues({
+    'session_json': 'saved-access|saved-refresh|1900000000000',
+    classicLinkedPreferenceKey: true,
+  });
+  final client = MockClient((_) async => http.Response('Unavailable', 503));
+  final state = AppState(
+    client: client,
+    classicSourceOverride: FakeClassicSource(),
+    classicCredentials: _FixedCreds(
+      const ClassicCredentials(username: 'alice', password: 'pw'),
+    ),
+    classicCache: cache,
+    classicSync: sync,
+  );
+  addTearDown(state.dispose);
+  await state.restore();
+  return state;
+}
 
 void main() {
   testWidgets('renders the five icon-only navigation destinations', (
@@ -234,6 +288,65 @@ void main() {
     expect(tester.state(gradesFinder), same(gradesBefore));
     expect(tester.state(hostFinder), same(hostBefore));
     expect(tester.element(indexedStackFinder), same(indexedStackBefore));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('restore banner owns the top; phone content starts below it', (
+    tester,
+  ) async {
+    // The offline-restore seeding does real file I/O, which must run in a
+    // real async zone (FakeAsync would never complete it).
+    final state = (await tester.runAsync(_restoreErrorState))!;
+    await pumpLocalized(tester, HomeShell(state: state));
+
+    expect(state.status, AppStatus.restoreError);
+    final banner = find.byKey(const ValueKey('offline-cache-banner'));
+    expect(banner, findsOneWidget);
+
+    final bannerRect = tester.getRect(banner);
+    // The banner owns the very top of the screen.
+    expect(bannerRect.top, 0);
+    // The shell content lays out BELOW the banner instead of being overlaid.
+    final scaffoldRect = tester.getRect(
+      find.byKey(const ValueKey('home-shell-scaffold')),
+    );
+    expect(scaffoldRect.top, bannerRect.bottom);
+    // The Overview app bar (and its profile control) is not covered.
+    final avatarRect = tester.getRect(find.byType(UserAvatar).first);
+    expect(avatarRect.top, greaterThanOrEqualTo(bannerRect.bottom));
+    expect(tester.takeException(), isNull);
+
+    // On a narrow phone the banner actions wrap instead of overflowing.
+    tester.view.physicalSize = const Size(320, 640);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final narrowBannerRect = tester.getRect(banner);
+    final narrowScaffoldRect = tester.getRect(
+      find.byKey(const ValueKey('home-shell-scaffold')),
+    );
+    expect(narrowScaffoldRect.top, narrowBannerRect.bottom);
+  });
+
+  testWidgets('restore banner keeps the desktop rail and profile clear', (
+    tester,
+  ) async {
+    final state = (await tester.runAsync(_restoreErrorState))!;
+    await pumpLocalized(tester, HomeShell(state: state));
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    final bannerRect = tester.getRect(
+      find.byKey(const ValueKey('offline-cache-banner')),
+    );
+    expect(bannerRect.top, 0);
+    final scaffoldRect = tester.getRect(
+      find.byKey(const ValueKey('home-shell-scaffold')),
+    );
+    expect(scaffoldRect.top, bannerRect.bottom);
+    // The rail's profile card stays below the banner.
+    final avatarRect = tester.getRect(find.byType(UserAvatar).first);
+    expect(avatarRect.top, greaterThanOrEqualTo(bannerRect.bottom));
     expect(tester.takeException(), isNull);
   });
 }
