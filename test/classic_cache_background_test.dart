@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
@@ -30,8 +31,7 @@ class _ThrowingCredentialsStore extends _FakeCredentialsStore {
   _ThrowingCredentialsStore() : super(null);
 
   @override
-  Future<ClassicCredentials?> read() async =>
-      throw StateError('injected credential read failure');
+  Future<ClassicCredentials?> read() async => throw StateError('injected credential read failure');
 }
 
 /// Transport whose every request fails, for deterministic offline retry
@@ -87,6 +87,33 @@ class _SwitchingSource extends FakeClassicSource {
     }
     return html;
   }
+}
+
+/// Preferences store that serves [data] for reads but fails every write,
+/// modeling a device where retry-bookkeeping persistence is unavailable.
+class _ReadOnlyPrefsStore extends SharedPreferencesStorePlatform {
+  _ReadOnlyPrefsStore(Map<String, Object> data)
+    : _data = {
+        for (final entry in data.entries) 'flutter.${entry.key}': entry.value,
+      };
+
+  final Map<String, Object> _data;
+
+  /// Keys that actually reached this (durable) store.
+  Map<String, Object> get persistedData => Map<String, Object>.of(_data);
+
+  @override
+  Future<Map<String, Object>> getAll() async => Map<String, Object>.of(_data);
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async =>
+      throw StateError('injected prefs write failure');
+
+  @override
+  Future<bool> remove(String key) async => throw StateError('injected prefs write failure');
+
+  @override
+  Future<bool> clear() async => throw StateError('injected prefs write failure');
 }
 
 class _RecordingWorkmanager extends WorkmanagerPlatform {
@@ -367,8 +394,7 @@ void main() {
     // Injected failing transport: the retry budget must be exercised
     // deterministically and offline, never via platform-specific
     // MissingPluginException behavior of the default headless WebView.
-    ClassicHtmlSource sourceFactory(ClassicCredentials _, Uri _) =>
-        _FailingClassicSource();
+    ClassicHtmlSource sourceFactory(ClassicCredentials _, Uri _) => _FailingClassicSource();
 
     for (var attempt = 1; attempt <= maxClassicCacheBackgroundAttempts; attempt++) {
       final ok = await runClassicCacheBackgroundSync(
@@ -382,6 +408,45 @@ void main() {
     expect(prefs.getInt(classicCacheBackgroundAttemptsKey), isNull);
   });
 
+  test('defers to the next cycle when retry bookkeeping cannot persist', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-book-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    final mockValues = <String, Object>{
+      sessionRecordKey: session,
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    };
+    SharedPreferences.setMockInitialValues(mockValues);
+    // Reads keep working (link/session checks pass); every write fails, so
+    // the attempt counter can never advance. (Note: the legacy SharedPreferences
+    // cache optimistically records failed writes, so the durable store is the
+    // source of truth here.)
+    final prefsStore = _ReadOnlyPrefsStore(mockValues);
+    SharedPreferencesStorePlatform.instance = prefsStore;
+    addTearDown(() => SharedPreferences.setMockInitialValues(mockValues));
+    final store = _FakeCredentialsStore(
+      const ClassicCredentials(username: 'alice', password: 'secret'),
+    );
+    ClassicHtmlSource sourceFactory(ClassicCredentials _, Uri _) => _FailingClassicSource();
+
+    for (var run = 1; run <= maxClassicCacheBackgroundAttempts + 1; run++) {
+      // Without a persistable counter, returning false would schedule
+      // unbounded WorkManager retries: the budget could never advance. The
+      // worker defers to the next periodic cycle instead.
+      final ok = await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: store,
+        sourceFactory: sourceFactory,
+      );
+      expect(ok, isTrue, reason: 'run $run must defer when bookkeeping fails');
+    }
+    expect(
+      prefsStore.persistedData.keys,
+      isNot(contains('flutter.$classicCacheBackgroundAttemptsKey')),
+    );
+  });
+
   test('drops writes after the session changes mid-sync', () async {
     final temp = await Directory.systemTemp.createTemp('spigaa-bg-switch-');
     addTearDown(() => temp.delete(recursive: true));
@@ -393,15 +458,16 @@ void main() {
       classicLinkOwnerPreferenceKey: 'alice',
     });
 
-    final source = _SwitchingSource(() async {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        sessionRecordKey,
-        'access_b|refresh_b|1900000000000',
-      );
-    })
-      ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
-      ..onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+    final source =
+        _SwitchingSource(() async {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(
+              sessionRecordKey,
+              'access_b|refresh_b|1900000000000',
+            );
+          })
+          ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+          ..onGet(ClassicApi.coursesPath, fixture('turmas.html'));
 
     final ok = await runClassicCacheBackgroundSync(
       cache: cache,

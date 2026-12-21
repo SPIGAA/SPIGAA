@@ -683,9 +683,12 @@ Future<bool> _recordTransientFailure() async {
       return true;
     }
     await prefs.setInt(classicCacheBackgroundAttemptsKey, attempts);
+    return false;
   } catch (_) {
-    // If bookkeeping fails, keep the default retry behavior bounded by the
-    // next WorkManager retry; returning false lets the backoff policy apply.
+    // The attempt counter could not be persisted, so the 3-attempt budget
+    // cannot advance: returning false would make WorkManager retry unbounded
+    // (every retry recomputes the same unpersisted count). Defer to the next
+    // periodic cycle instead, which restarts with a fresh budget.
+    return true;
   }
-  return false;
 }
