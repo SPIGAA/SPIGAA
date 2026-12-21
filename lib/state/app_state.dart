@@ -603,23 +603,39 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// Begins a cached grades refresh session (mark running under account lock).
-  Future<String?> _beginCachedGradesRefresh({
+  /// Begins a cached grades refresh pass, returning the scope and unique pass
+  /// identity that owns its running marker.
+  Future<({String scope, String passId})?> _beginCachedGradesRefresh({
     required bool Function() isCurrent,
   }) async {
     try {
       final scope = await _getClassicCacheScope();
       if (scope == null || _classicSync == null) return null;
       if (!isCurrent()) return null;
-      await _classicSync!.markGradesRefreshStarted(scope, isCurrent: isCurrent);
-      if (!isCurrent()) return null;
+      final passId = _classicSync!.createGradesRefreshPassId();
+      await _classicSync!.markGradesRefreshStarted(
+        scope,
+        passId: passId,
+        isCurrent: isCurrent,
+      );
+      if (!isCurrent()) {
+        // Marking may have landed just before cancellation: release only this
+        // pass's own ownership instead of leaking its marker until expiry.
+        await _classicSync!.finishGradesRefresh(
+          scope,
+          passId: passId,
+          succeededAll: false,
+          stale: true,
+        );
+        return null;
+      }
       _setClassicCacheStatus(
         _classicCacheStatus.copyWith(
           phase: ClassicSyncPhase.refreshing,
           refreshRunning: true,
         ),
       );
-      return scope;
+      return (scope: scope, passId: passId);
     } catch (e) {
       appLog('cache: mark grades refresh failed (${e.runtimeType})');
       return null;
@@ -627,16 +643,17 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _finishCachedGradesRefresh(
-    String? scope, {
+    ({String scope, String passId})? pass, {
     required bool succeededAll,
     String? errorKind,
     bool authRequired = false,
     required bool Function() isCurrent,
   }) async {
-    if (scope == null || _classicSync == null) return;
+    if (pass == null || _classicSync == null) return;
     try {
       final result = await _classicSync!.finishGradesRefresh(
-        scope,
+        pass.scope,
+        passId: pass.passId,
         succeededAll: succeededAll,
         errorKind: errorKind,
         authRequired: authRequired,
@@ -2367,7 +2384,7 @@ class AppState extends ChangeNotifier {
     MappedApiGrades? mappedRest;
     var restApplied = false;
     bool cacheCurrent() => _isCurrentGradesOp(request, epoch);
-    final cacheScopeFuture = _beginCachedGradesRefresh(isCurrent: cacheCurrent);
+    final cachePassFuture = _beginCachedGradesRefresh(isCurrent: cacheCurrent);
     // Subject cache writes launched from the grade callbacks, drained before
     // the cached pass settles so a failed write is never reported fresh.
     final cacheWriteFutures = <Future<bool>>[];
@@ -2505,13 +2522,13 @@ class AppState extends ChangeNotifier {
           // finishes, and a failed write counts against cached completeness
           // instead of being swallowed.
           cacheWriteFutures.add(
-            cacheScopeFuture.then((scope) async {
-              if (scope == null || !cacheCurrent()) return true;
+            cachePassFuture.then((pass) async {
+              if (pass == null || !cacheCurrent()) return true;
               return _recordGradeToCache(
                 courseSectionId,
                 grade.description,
                 grade,
-                scope: scope,
+                scope: pass.scope,
                 isCurrent: cacheCurrent,
               );
             }),
@@ -2542,12 +2559,12 @@ class AppState extends ChangeNotifier {
           // Record empty result to persistent cache (classic scrape only),
           // tracked like the loaded-grade writes above.
           cacheWriteFutures.add(
-            cacheScopeFuture.then((scope) async {
-              if (scope == null || !cacheCurrent()) return true;
+            cachePassFuture.then((pass) async {
+              if (pass == null || !cacheCurrent()) return true;
               return _recordGradeEmptyToCache(
                 courseSectionId,
                 description,
-                scope: scope,
+                scope: pass.scope,
                 isCurrent: cacheCurrent,
               );
             }),
@@ -2691,7 +2708,9 @@ class AppState extends ChangeNotifier {
       _gradesLoaded = false;
       appLog('grades: failed (${error.runtimeType})');
     } finally {
-      if (request == _gradesRequest && epoch == _gradesEpoch) {
+      final cachePass = await cachePassFuture;
+      final currentOperation = request == _gradesRequest && epoch == _gradesEpoch;
+      if (currentOperation) {
         _gradesInFlight = null;
         if (!_isDisposed) {
           // Heal any residue from rows created under an earlier key scheme and
@@ -2712,28 +2731,25 @@ class AppState extends ChangeNotifier {
           gradesLoading = false;
           gradesProgress = null;
         }
-        if (cacheCurrent()) {
-          final scope = await cacheScopeFuture;
-          // Settle every subject write BEFORE the cached pass: a failed write
-          // must count against cached completeness and keep the complete-pass
-          // timestamp from advancing, mirroring the manual sync path.
-          final writeResults = await Future.wait(cacheWriteFutures);
-          if (cacheSucceededAll && writeResults.contains(false)) {
-            cacheSucceededAll = false;
-            cacheErrorKind ??= 'writeFailed';
-          }
-          if (cacheCurrent()) {
-            await _finishCachedGradesRefresh(
-              scope,
-              succeededAll: cacheSucceededAll,
-              errorKind: cacheErrorKind,
-              authRequired: cacheAuthRequired,
-              isCurrent: cacheCurrent,
-            );
-          }
-        }
-        if (!_isDisposed) notifyListeners();
       }
+      // Settle every subject write BEFORE the cached pass: a failed write
+      // must count against cached completeness and keep the complete-pass
+      // timestamp from advancing, mirroring the manual sync path. A stale or
+      // superseded pass still releases only its own marker; its writes are
+      // already rejected by cacheCurrent().
+      final writeResults = await Future.wait(cacheWriteFutures);
+      if (cacheSucceededAll && writeResults.contains(false)) {
+        cacheSucceededAll = false;
+        cacheErrorKind ??= 'writeFailed';
+      }
+      await _finishCachedGradesRefresh(
+        cachePass,
+        succeededAll: cacheSucceededAll,
+        errorKind: cacheErrorKind,
+        authRequired: cacheAuthRequired,
+        isCurrent: cacheCurrent,
+      );
+      if (currentOperation && !_isDisposed) notifyListeners();
     }
   }
 

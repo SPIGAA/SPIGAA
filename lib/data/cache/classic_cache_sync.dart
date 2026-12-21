@@ -189,6 +189,8 @@ class ClassicAcademicSyncService {
             refreshRunning: false,
             refreshStartedAt: null,
             refreshPasses: 0,
+            refreshPassIds: const <String>[],
+            refreshLatestPassId: null,
           ),
         ),
       );
@@ -468,11 +470,35 @@ class ClassicAcademicSyncService {
     }, precondition: (latest) => isCurrent?.call() ?? true);
   }
 
+  static int _refreshPassSequence = 0;
+
+  String _newRefreshPassId() => 'pass-${now.microsecondsSinceEpoch}-${_refreshPassSequence++}';
+
+  /// Stored active pass tokens for [entry]. Legacy markers that only carry a
+  /// count are represented by synthetic tokens until the old lease expires.
+  List<String> _storedPassIds(ClassicCacheEntry entry) {
+    if (!entry.refreshRunning) return <String>[];
+    if (entry.refreshPassIds.isNotEmpty) {
+      return List<String>.of(entry.refreshPassIds);
+    }
+    final count = entry.refreshPasses > 0 ? entry.refreshPasses : 1;
+    return [for (var i = 0; i < count; i++) 'legacy-pass-$i'];
+  }
+
+  /// Creates a unique pass token for a grade refresh owner.
+  String createGradesRefreshPassId() => _newRefreshPassId();
+
   /// Marks the grade resource as being refreshed so the UI can show activity.
+  ///
+  /// [passId] identifies this pass so a superseded/cancelled pass can release
+  /// only its own ownership later without clearing another live pass's marker
+  /// or overwriting a newer pass's outcome.
   Future<ClassicCacheWriteResult> markGradesRefreshStarted(
     String scope, {
+    String? passId,
     FutureOr<bool> Function()? isCurrent,
   }) {
+    final token = passId ?? _newRefreshPassId();
     return cache.mutate(scope, (current) {
       final existing =
           current.entry(ClassicCacheResource.grades.name) ??
@@ -481,10 +507,12 @@ class ClassicAcademicSyncService {
       // An expired marker belongs to an abandoned pass, not an active one.
       // Counting it would keep the marker alive for another lease after the
       // only live pass finishes.
-      final activePasses = existing.refreshRunning &&
-              !_isAbandonedRefreshMarker(existing)
-          ? (existing.refreshPasses < 1 ? 1 : existing.refreshPasses)
-          : 0;
+      final activePasses = existing.refreshRunning && !_isAbandonedRefreshMarker(existing)
+          ? _storedPassIds(existing)
+          : <String>[];
+      if (!activePasses.contains(token)) {
+        activePasses.add(token);
+      }
       return ClassicCacheUpdate(
         entries: _withEntry(
           current,
@@ -492,7 +520,9 @@ class ClassicAcademicSyncService {
             lastAttemptAt: timestamp,
             refreshRunning: true,
             refreshStartedAt: timestamp,
-            refreshPasses: activePasses + 1,
+            refreshPasses: activePasses.length,
+            refreshPassIds: List<String>.unmodifiable(activePasses),
+            refreshLatestPassId: token,
           ),
         ),
       );
@@ -579,6 +609,8 @@ class ClassicAcademicSyncService {
         refreshRunning: existingEntry?.refreshRunning ?? false,
         refreshStartedAt: existingEntry?.refreshStartedAt,
         refreshPasses: existingEntry?.refreshPasses ?? 0,
+        refreshPassIds: existingEntry?.refreshPassIds ?? const [],
+        refreshLatestPassId: existingEntry?.refreshLatestPassId,
         lastErrorKind: existingEntry?.lastErrorKind,
         data: encodeGradeEntries(subjects),
       );
@@ -612,47 +644,99 @@ class ClassicAcademicSyncService {
   /// Finishes a grades pass. Only a pass where every current subject succeeded
   /// marks the resource complete and fresh; partial/failed passes keep the
   /// previous known-good data and report the partial outcome.
+  ///
+  /// With [passId], only that pass's ownership is released. A superseded,
+  /// cancelled, non-current, or non-latest pass never overwrites the outcome of
+  /// a newer pass; it only releases its own marker. A late completion cannot
+  /// clear another live pass's marker.
   Future<ClassicCacheWriteResult> finishGradesRefresh(
     String scope, {
+    String? passId,
     required bool succeededAll,
     String? errorKind,
     bool authRequired = false,
     bool? anySucceeded,
+    bool stale = false,
     FutureOr<bool> Function()? isCurrent,
   }) {
-    return cache.mutate(scope, (current) {
-      final existing =
-          current.entry(ClassicCacheResource.grades.name) ??
-          _emptyEntry(ClassicCacheResource.grades.name);
-      final timestamp = now;
-      // Retained data from an earlier run is not success for this pass.
-      final hadSuccess = anySucceeded ?? existing.hasData;
-      final outcome = authRequired
-          ? ClassicCacheOutcome.authRequired
-          : succeededAll
-          ? ClassicCacheOutcome.success
-          : (hadSuccess ? ClassicCacheOutcome.partial : ClassicCacheOutcome.failed);
-      final activePasses = existing.refreshRunning
-          ? (existing.refreshPasses > 1 ? existing.refreshPasses - 1 : 0)
-          : 0;
-      final stillRunning = activePasses > 0;
-      final entry = existing.copyWith(
-        lastAttemptAt: timestamp,
-        lastSuccessAt: succeededAll ? timestamp : existing.lastSuccessAt,
-        lastOutcome: outcome,
-        completeness: succeededAll
-            ? ClassicCacheCompleteness.complete
-            : (hadSuccess ? ClassicCacheCompleteness.partial : existing.completeness),
-        refreshRunning: stillRunning,
-        refreshStartedAt: stillRunning ? existing.refreshStartedAt : null,
-        refreshPasses: activePasses,
-        lastErrorKind: errorKind,
-      );
-      return ClassicCacheUpdate(
-        entries: _withEntry(current, entry),
-        changeDescriptions: const {},
-      );
-    }, precondition: (latest) => isCurrent?.call() ?? true);
+    return cache.mutate(
+      scope,
+      (current) async {
+        final existing =
+            current.entry(ClassicCacheResource.grades.name) ??
+            _emptyEntry(ClassicCacheResource.grades.name);
+        final timestamp = now;
+        final storedIds = _storedPassIds(existing);
+        String? targetId;
+        if (passId != null) {
+          if (!storedIds.contains(passId)) {
+            // Already released/recovered or never owned: never clear or settle
+            // another pass's marker.
+            return ClassicCacheUpdate(
+              entries: Map<String, ClassicCacheEntry>.of(current.entries),
+            );
+          }
+          targetId = passId;
+        } else if (storedIds.isNotEmpty) {
+          final latestId = existing.refreshLatestPassId;
+          targetId = latestId != null && storedIds.contains(latestId) ? latestId : storedIds.last;
+        }
+        final remaining = List<String>.of(storedIds);
+        if (targetId != null) remaining.remove(targetId);
+        final stillRunning = remaining.isNotEmpty;
+        final isNewest =
+            passId == null ||
+            existing.refreshLatestPassId == null ||
+            existing.refreshLatestPassId == passId;
+        // With an explicit pass token the mutation still runs when the session
+        // is no longer current so this pass can release its own marker. The
+        // outcome is only settled when this is the latest live pass and the
+        // caller is still current.
+        final passCurrent = passId == null || await _isCurrent(isCurrent);
+        if (stale || !passCurrent || !isNewest) {
+          // Late/superseded/cancelled pass: release only its own ownership.
+          // Keep any newer pass's outcome, timestamps, completeness, and marker.
+          final released = existing.copyWith(
+            refreshRunning: stillRunning,
+            refreshStartedAt: stillRunning ? existing.refreshStartedAt : null,
+            refreshPasses: remaining.length,
+            refreshPassIds: List<String>.unmodifiable(remaining),
+            refreshLatestPassId: stillRunning ? existing.refreshLatestPassId : null,
+          );
+          return ClassicCacheUpdate(entries: _withEntry(current, released));
+        }
+        // Retained data from an earlier run is not success for this pass.
+        final hadSuccess = anySucceeded ?? existing.hasData;
+        final outcome = authRequired
+            ? ClassicCacheOutcome.authRequired
+            : succeededAll
+            ? ClassicCacheOutcome.success
+            : (hadSuccess ? ClassicCacheOutcome.partial : ClassicCacheOutcome.failed);
+        final entry = existing.copyWith(
+          lastAttemptAt: timestamp,
+          lastSuccessAt: succeededAll ? timestamp : existing.lastSuccessAt,
+          lastOutcome: outcome,
+          completeness: succeededAll
+              ? ClassicCacheCompleteness.complete
+              : (hadSuccess ? ClassicCacheCompleteness.partial : existing.completeness),
+          refreshRunning: stillRunning,
+          refreshStartedAt: stillRunning ? existing.refreshStartedAt : null,
+          refreshPasses: remaining.length,
+          refreshPassIds: List<String>.unmodifiable(remaining),
+          refreshLatestPassId: stillRunning ? existing.refreshLatestPassId : null,
+          lastErrorKind: errorKind,
+        );
+        return ClassicCacheUpdate(
+          entries: _withEntry(current, entry),
+          changeDescriptions: const {},
+        );
+      },
+      precondition: (latest) {
+        if (passId == null) return isCurrent?.call() ?? true;
+        final entry = latest.entry(ClassicCacheResource.grades.name);
+        return entry != null && _storedPassIds(entry).contains(passId);
+      },
+    );
   }
 
   /// Records a single account-scoped classic resource refreshed by [fetch].
@@ -811,7 +895,12 @@ class ClassicAcademicSyncService {
       }
 
       if (includeGrades && await stillCurrent() && !authRequired) {
-        await markGradesRefreshStarted(scope, isCurrent: isCurrent);
+        final gradesPassId = _newRefreshPassId();
+        await markGradesRefreshStarted(
+          scope,
+          passId: gradesPassId,
+          isCurrent: isCurrent,
+        );
         var failedSubjects = 0;
         var cancelled = false;
         var writeFailures = 0;
@@ -917,6 +1006,7 @@ class ClassicAcademicSyncService {
         }
         final result = await finishGradesRefresh(
           scope,
+          passId: gradesPassId,
           succeededAll: succeededAll,
           errorKind: gradeErrorKind,
           authRequired: authRequired,
@@ -933,13 +1023,9 @@ class ClassicAcademicSyncService {
         }
       } else if (includeGrades && await stillCurrent()) {
         failedResources.add(ClassicCacheResource.grades.name);
-        await finishGradesRefresh(
-          scope,
-          succeededAll: false,
-          errorKind: 'authRequired',
-          authRequired: true,
-          isCurrent: isCurrent,
-        );
+        // This run started no grade pass, so it must not release another live
+        // pass's ownership: record only the auth-required metadata.
+        await _recordGradesAuthRequired(scope, isCurrent: isCurrent);
       }
 
       if (!await stillCurrent()) {
@@ -1118,6 +1204,27 @@ class ClassicAcademicSyncService {
               '(-${currentSubjects.length - kept.length})',
         },
       );
+    }, precondition: (latest) => isCurrent?.call() ?? true);
+  }
+
+  /// Records the auth-required outcome for grades without touching any live
+  /// pass marker. Used when this run never started a grade pass (for example
+  /// the sections listing already required a re-link) so it cannot release
+  /// another pass's ownership or settle over its in-flight result.
+  Future<void> _recordGradesAuthRequired(
+    String scope, {
+    FutureOr<bool> Function()? isCurrent,
+  }) {
+    return cache.mutate(scope, (current) {
+      final existing =
+          current.entry(ClassicCacheResource.grades.name) ??
+          _emptyEntry(ClassicCacheResource.grades.name);
+      final entry = existing.copyWith(
+        lastAttemptAt: now,
+        lastOutcome: ClassicCacheOutcome.authRequired,
+        lastErrorKind: 'authRequired',
+      );
+      return ClassicCacheUpdate(entries: _withEntry(current, entry));
     }, precondition: (latest) => isCurrent?.call() ?? true);
   }
 

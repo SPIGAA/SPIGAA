@@ -101,27 +101,76 @@ class _FlakyGradeSync extends ClassicAcademicSyncService {
   }
 }
 
-GradeComponent _gradeComponent(String description, {num? average}) =>
-    GradeComponent(
-      description: description,
-      officialAverage: average ?? 8.5,
-      finalResult: null,
-      year: 2026,
-      term: 2,
-      units: const [
-        GradeUnit(
+/// The two-section grades fixture, plus a one-shot gate on the portal GET so a
+/// test can hold one grades load mid-flight while a newer one completes.
+class _GatedTwoSectionSource extends TwoSectionGradeSource {
+  Completer<void>? _pendingGate;
+  Completer<void>? _heldGate;
+  Completer<void>? _enteredGate;
+
+  void holdNextPortal() {
+    _pendingGate = Completer<void>();
+    _enteredGate = Completer<void>();
+  }
+
+  Future<void> waitUntilHeld() => _enteredGate!.future;
+
+  void releaseHeld() => _heldGate!.complete();
+
+  @override
+  Future<String> get(String path) async {
+    if (path == ClassicApi.portalPath) {
+      final pending = _pendingGate;
+      if (pending != null) {
+        _pendingGate = null;
+        _heldGate = pending;
+        _enteredGate!.complete();
+        await pending.future;
+      }
+    }
+    return super.get(path);
+  }
+}
+
+/// Credential store that ignores [save], keeping the injected owner stable
+/// across a login (login saves the signed-in Meu IFSC account's credentials).
+class _FixedOwnerCreds extends ClassicCredentialsStore {
+  _FixedOwnerCreds(this.credentials);
+
+  ClassicCredentials? credentials;
+
+  @override
+  Future<ClassicCredentials?> read() async => credentials;
+
+  @override
+  Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {
+    credentials = null;
+  }
+}
+
+GradeComponent _gradeComponent(String description, {num? average}) => GradeComponent(
+  description: description,
+  officialAverage: average ?? 8.5,
+  finalResult: null,
+  year: 2026,
+  term: 2,
+  units: const [
+    GradeUnit(
+      grade: 8.5,
+      assessments: [
+        Assessment(
+          abbreviation: 'P1',
+          name: 'Prova 1',
           grade: 8.5,
-          assessments: [
-            Assessment(
-              abbreviation: 'P1',
-              name: 'Prova 1',
-              grade: 8.5,
-              weight: 1,
-            ),
-          ],
+          weight: 1,
         ),
       ],
-    );
+    ),
+  ],
+);
 
 MockClient _loginClient() => MockClient((request) async {
   switch (request.url.path) {
@@ -322,8 +371,9 @@ void main() {
     // Credentials were cleared (the logout proceeded)…
     expect(credentials.clears, 1);
     // …the durable obligation was recorded BEFORE that…
-    final ledger = (await SharedPreferences.getInstance())
-        .getStringList(classicPendingCacheDeletionsKey);
+    final ledger = (await SharedPreferences.getInstance()).getStringList(
+      classicPendingCacheDeletionsKey,
+    );
     expect(ledger, contains(aliceScope));
     // …and the failure is visible and retryable, not a clean logout.
     expect(state.credentialCleanupStatus, CredentialCleanupStatus.failed);
@@ -382,8 +432,9 @@ void main() {
     expect((await cache.read(bobScope)).entries, isEmpty);
     // …alice's data is untouched and her obligation is still tracked.
     expect((await cache.read(aliceScope)).entries, isNotEmpty);
-    final ledger = (await SharedPreferences.getInstance())
-        .getStringList(classicPendingCacheDeletionsKey);
+    final ledger = (await SharedPreferences.getInstance()).getStringList(
+      classicPendingCacheDeletionsKey,
+    );
     expect(ledger, contains(aliceScope));
     expect(ledger, isNot(contains(bobScope)));
     expect(bobState.credentialCleanupStatus, CredentialCleanupStatus.idle);
@@ -425,8 +476,7 @@ void main() {
     expect((await cache.read(aliceScope)).entries, isEmpty);
     expect((await cache.read(bobScope)).entries, isEmpty);
     expect(
-      (await SharedPreferences.getInstance())
-          .getStringList(classicPendingCacheDeletionsKey),
+      (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey),
       isEmpty,
     );
   });
@@ -549,18 +599,19 @@ void main() {
       // Section A was re-fetched this run and is published; section B's
       // older cached row is retained in the cache but never presented as
       // freshly validated for a failed subject.
-      final publishedIds = state.gradeSubjects
-          .map((subject) => subject.courseSectionId)
-          .toSet();
+      final publishedIds = state.gradeSubjects.map((subject) => subject.courseSectionId).toSet();
       expect(publishedIds, contains(TwoSectionGradeSource.sectionA));
       expect(publishedIds, isNot(contains(TwoSectionGradeSource.sectionB)));
       final entries = decodeGradeEntries(
         (await cache.read(scope)).entry('grades')?.data,
       );
-      expect(entries.keys, containsAll([
-        TwoSectionGradeSource.sectionA,
-        TwoSectionGradeSource.sectionB,
-      ]));
+      expect(
+        entries.keys,
+        containsAll([
+          TwoSectionGradeSource.sectionA,
+          TwoSectionGradeSource.sectionB,
+        ]),
+      );
     },
   );
 
@@ -670,13 +721,11 @@ void main() {
       // Live load: A fails (producing a live error), B succeeds.
       await state.refreshGrades();
       final liveA = state.gradeSubjects.firstWhere(
-        (subject) =>
-            subject.courseSectionId == TwoSectionGradeSource.sectionA,
+        (subject) => subject.courseSectionId == TwoSectionGradeSource.sectionA,
       );
       expect(liveA.hasError, isTrue);
       final liveB = state.gradeSubjects.firstWhere(
-        (subject) =>
-            subject.courseSectionId == TwoSectionGradeSource.sectionB,
+        (subject) => subject.courseSectionId == TwoSectionGradeSource.sectionB,
       );
       expect(liveB.hasError, isFalse);
 
@@ -687,25 +736,77 @@ void main() {
       expect(result!.skipped, isFalse);
       expect(result.validatedGradeSubjectIds, isEmpty);
 
-      final ids = state.gradeSubjects
-          .map((subject) => subject.courseSectionId)
-          .toSet();
+      final ids = state.gradeSubjects.map((subject) => subject.courseSectionId).toSet();
       expect(ids, {
         TwoSectionGradeSource.sectionA,
         TwoSectionGradeSource.sectionB,
       });
       final afterA = state.gradeSubjects.firstWhere(
-        (subject) =>
-            subject.courseSectionId == TwoSectionGradeSource.sectionA,
+        (subject) => subject.courseSectionId == TwoSectionGradeSource.sectionA,
       );
       expect(afterA.hasError, isTrue);
       final afterB = state.gradeSubjects.firstWhere(
-        (subject) =>
-            subject.courseSectionId == TwoSectionGradeSource.sectionB,
+        (subject) => subject.courseSectionId == TwoSectionGradeSource.sectionB,
       );
       expect(afterB.hasError, isFalse);
       expect(afterB.component?.officialAverage, liveB.component?.officialAverage);
       expect(afterB.component?.officialAverage, isNot(5));
+    },
+  );
+
+  test(
+    'a superseded grades load releases only its own cached pass marker',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-state-pass-');
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      final scope = classicCacheAccountScope('alice');
+      SharedPreferences.setMockInitialValues({});
+      final source = _GatedTwoSectionSource();
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _loginClient(),
+        classicSourceOverride: source,
+        classicCredentials: _FixedOwnerCreds(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+      await state.login('student', 'password');
+
+      // Load 1: held mid-flight after its cached pass claimed the marker.
+      source.holdNextPortal();
+      final stale = state.refreshGrades();
+      await source.waitUntilHeld();
+      for (var i = 0; i < 200; i++) {
+        final entry = (await cache.read(scope)).entry('grades');
+        if (entry != null && entry.refreshRunning) break;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      var entry = (await cache.read(scope)).entry('grades');
+      expect(entry, isNotNull);
+      expect(entry!.refreshRunning, isTrue);
+
+      // Load 2 supersedes it and settles the resource while load 1 is held.
+      await state.refreshGrades();
+      entry = (await cache.read(scope)).entry('grades');
+      expect(entry!.lastOutcome, ClassicCacheOutcome.success);
+      // Load 1 still owns a live pass, so the marker must stay running.
+      expect(entry.refreshRunning, isTrue);
+
+      // Releasing the held load: it finishes stale and must release only its
+      // own ownership without overwriting load 2's settled outcome.
+      source.releaseHeld();
+      await stale;
+      entry = (await cache.read(scope)).entry('grades')!;
+      expect(entry.refreshRunning, isFalse);
+      expect(entry.refreshPasses, 0);
+      expect(entry.refreshPassIds, isEmpty);
+      expect(entry.lastOutcome, ClassicCacheOutcome.success);
+      expect(entry.completeness, ClassicCacheCompleteness.complete);
     },
   );
 
@@ -878,8 +979,7 @@ void main() {
       expect(state.credentialCleanupStatus, CredentialCleanupStatus.failed);
       expect(creds.credentials?.username, 'bob');
       final ledger =
-          (await SharedPreferences.getInstance())
-              .getStringList(classicPendingCacheDeletionsKey) ??
+          (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, [aliceScope]);
       expect((await cache.read(aliceScope)).entries, isNotEmpty);
@@ -928,8 +1028,7 @@ void main() {
       expect((await cache.read(bobScope)).entries, isEmpty);
       expect((await cache.read(aliceScope)).entries, isNotEmpty);
       var ledger =
-          (await SharedPreferences.getInstance())
-              .getStringList(classicPendingCacheDeletionsKey) ??
+          (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, [aliceScope]);
 
@@ -939,8 +1038,7 @@ void main() {
       creds.failRead = false;
       await state.logout();
       ledger =
-          (await SharedPreferences.getInstance())
-              .getStringList(classicPendingCacheDeletionsKey) ??
+          (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, isEmpty);
       expect((await cache.read(aliceScope)).entries, isEmpty);
@@ -1008,9 +1106,7 @@ void main() {
       await stateA.login('alice', 'password');
       await _waitFor(() async {
         final prefs = await SharedPreferences.getInstance();
-        final ledger =
-            prefs.getStringList(classicPendingCacheDeletionsKey) ??
-            const <String>[];
+        final ledger = prefs.getStringList(classicPendingCacheDeletionsKey) ?? const <String>[];
         return !ledger.contains(aliceScope);
       });
 
@@ -1020,8 +1116,7 @@ void main() {
       // The reactivation canceled the obligation before the drain resumed.
       expect((await cache.read(aliceScope)).entries, isNotEmpty);
       final ledger =
-          (await SharedPreferences.getInstance())
-              .getStringList(classicPendingCacheDeletionsKey) ??
+          (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, isEmpty);
     },
@@ -1074,8 +1169,7 @@ void main() {
       await stateB.drainPendingCacheDeletionsForTest();
       expect((await cache.read(aliceScope)).entries, isNotEmpty);
       final ledger =
-          (await SharedPreferences.getInstance())
-              .getStringList(classicPendingCacheDeletionsKey) ??
+          (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, isEmpty);
     },
@@ -1087,8 +1181,7 @@ void main() {
       final temp = await Directory.systemTemp.createTemp('spigaa-state-lock-');
       addTearDown(() => temp.delete(recursive: true));
       final aliceScope = classicCacheAccountScope('alice');
-      final cache = _PausingDeletionCache(rootDirectory: temp)
-        ..pauseScope = aliceScope;
+      final cache = _PausingDeletionCache(rootDirectory: temp)..pauseScope = aliceScope;
       addTearDown(() {
         if (!cache.releaseDelete.isCompleted) cache.releaseDelete.complete();
       });
@@ -1144,8 +1237,7 @@ void main() {
       await drain;
       expect((await cache.read(aliceScope)).entries, isEmpty);
       final ledger =
-          (await SharedPreferences.getInstance())
-              .getStringList(classicPendingCacheDeletionsKey) ??
+          (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, isEmpty);
     },

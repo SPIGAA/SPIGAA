@@ -118,6 +118,8 @@ class ClassicCacheEntry {
     required this.refreshRunning,
     this.refreshStartedAt,
     this.refreshPasses = 0,
+    this.refreshPassIds = const [],
+    this.refreshLatestPassId,
     this.lastErrorKind,
     this.data,
   });
@@ -135,6 +137,16 @@ class ClassicCacheEntry {
   /// Number of grade passes currently running for this resource. A finishing
   /// pass only clears the persisted running marker when this reaches zero.
   final int refreshPasses;
+
+  /// Tokens of the individual refresh passes currently owning this marker.
+  /// Each pass releases only its own token; legacy snapshots without tokens
+  /// fall back to [refreshPasses].
+  final List<String> refreshPassIds;
+
+  /// Most recently started pass token. Only that pass may settle the resource
+  /// outcome; older passes finishing late only release their own ownership so
+  /// they cannot overwrite a newer pass's result.
+  final String? refreshLatestPassId;
   final String? lastErrorKind;
 
   /// Resource payload. Only parsed, safe domain models (JSON) are stored.
@@ -150,6 +162,8 @@ class ClassicCacheEntry {
     bool? refreshRunning,
     Object? refreshStartedAt = _keep,
     Object? refreshPasses = _keep,
+    Object? refreshPassIds = _keep,
+    Object? refreshLatestPassId = _keep,
     Object? lastErrorKind = _keep,
     Object? data = _keep,
   }) => ClassicCacheEntry(
@@ -169,6 +183,12 @@ class ClassicCacheEntry {
         ? this.refreshStartedAt
         : refreshStartedAt as DateTime?,
     refreshPasses: identical(refreshPasses, _keep) ? this.refreshPasses : refreshPasses as int,
+    refreshPassIds: identical(refreshPassIds, _keep)
+        ? this.refreshPassIds
+        : refreshPassIds as List<String>,
+    refreshLatestPassId: identical(refreshLatestPassId, _keep)
+        ? this.refreshLatestPassId
+        : refreshLatestPassId as String?,
     lastErrorKind: identical(lastErrorKind, _keep) ? this.lastErrorKind : lastErrorKind as String?,
     data: identical(data, _keep) ? this.data : data as Map<String, dynamic>?,
   );
@@ -184,6 +204,8 @@ class ClassicCacheEntry {
     'refreshRunning': refreshRunning,
     'refreshStartedAt': refreshStartedAt?.toUtc().toIso8601String(),
     'refreshPasses': refreshPasses,
+    'refreshPassIds': refreshPassIds,
+    'refreshLatestPassId': refreshLatestPassId,
     'lastErrorKind': lastErrorKind,
     'data': data,
   };
@@ -238,6 +260,23 @@ class ClassicCacheEntry {
     // without one represents a single pass.
     final refreshPasses = refreshPassesRaw as int? ?? (refreshRunning ? 1 : 0);
 
+    final refreshPassIdsRaw = raw['refreshPassIds'];
+    if (refreshPassIdsRaw != null && refreshPassIdsRaw is! List) return null;
+    final refreshPassIds = <String>[];
+    if (refreshPassIdsRaw is List) {
+      for (final id in refreshPassIdsRaw) {
+        if (id is! String || id.isEmpty || refreshPassIds.contains(id)) {
+          return null;
+        }
+        refreshPassIds.add(id);
+      }
+    }
+    final refreshLatestPassIdRaw = raw['refreshLatestPassId'];
+    if (refreshLatestPassIdRaw != null &&
+        (refreshLatestPassIdRaw is! String || refreshLatestPassIdRaw.isEmpty)) {
+      return null;
+    }
+
     final lastErrorKind = raw['lastErrorKind'];
     if (lastErrorKind != null && lastErrorKind is! String) return null;
 
@@ -255,6 +294,8 @@ class ClassicCacheEntry {
       refreshRunning: refreshRunning,
       refreshStartedAt: refreshStartedAt,
       refreshPasses: refreshPasses,
+      refreshPassIds: List<String>.unmodifiable(refreshPassIds),
+      refreshLatestPassId: refreshLatestPassIdRaw as String?,
       lastErrorKind: lastErrorKind as String?,
       data: data is Map ? Map<String, dynamic>.from(data) : null,
     );

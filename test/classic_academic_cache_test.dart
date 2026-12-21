@@ -1377,6 +1377,87 @@ void main() {
       expect(recoveredStatus.lastOutcome, ClassicCacheOutcome.partial);
     });
 
+    test('a superseded pass finishing late releases only its own marker', () async {
+      final scope = classicCacheAccountScope('alice');
+      final passA = sync.createGradesRefreshPassId();
+      await sync.markGradesRefreshStarted(scope, passId: passA);
+      final passB = sync.createGradesRefreshPassId();
+      await sync.markGradesRefreshStarted(scope, passId: passB);
+
+      final runningStatus = sync.statusFromSnapshot(await cache.read(scope));
+      expect(runningStatus.refreshRunning, isTrue);
+
+      // A finishes first while B is the newest pass: A must release only its
+      // own ownership and must not settle the outcome over B's in-flight pass.
+      await sync.finishGradesRefresh(scope, passId: passA, succeededAll: true);
+      var entry = (await cache.read(scope)).entry('grades')!;
+      expect(entry.refreshRunning, isTrue);
+      expect(entry.refreshPasses, 1);
+      expect(entry.lastOutcome, isNull);
+      expect(entry.lastSuccessAt, isNull);
+
+      // B settles the resource and clears the marker.
+      await sync.finishGradesRefresh(
+        scope,
+        passId: passB,
+        succeededAll: false,
+        errorKind: 'timeout',
+      );
+      entry = (await cache.read(scope)).entry('grades')!;
+      expect(entry.refreshRunning, isFalse);
+      expect(entry.refreshPasses, 0);
+      expect(entry.refreshPassIds, isEmpty);
+      expect(entry.lastOutcome, ClassicCacheOutcome.failed);
+    });
+
+    test('a non-current pass releases its marker and settles nothing', () async {
+      final scope = classicCacheAccountScope('alice');
+      var current = true;
+      bool isCurrent() => current;
+      final passA = sync.createGradesRefreshPassId();
+      await sync.markGradesRefreshStarted(scope, passId: passA, isCurrent: isCurrent);
+
+      // The session supersedes the pass mid-flight; its completion must not
+      // write a stale outcome, only release its own ownership.
+      current = false;
+      await sync.finishGradesRefresh(
+        scope,
+        passId: passA,
+        succeededAll: true,
+        isCurrent: isCurrent,
+      );
+
+      final entry = (await cache.read(scope)).entry('grades')!;
+      expect(entry.refreshRunning, isFalse);
+      expect(entry.refreshPasses, 0);
+      expect(entry.lastOutcome, isNull);
+      expect(entry.lastSuccessAt, isNull);
+      expect(entry.data, isNull);
+    });
+
+    test('a late duplicate completion cannot settle or resurrect anything', () async {
+      final scope = classicCacheAccountScope('alice');
+      final passA = sync.createGradesRefreshPassId();
+      await sync.markGradesRefreshStarted(scope, passId: passA);
+      final passB = sync.createGradesRefreshPassId();
+      await sync.markGradesRefreshStarted(scope, passId: passB);
+
+      // A (superseded) releases; B settles the resource.
+      await sync.finishGradesRefresh(scope, passId: passA, succeededAll: false);
+      await sync.finishGradesRefresh(scope, passId: passB, succeededAll: true);
+      final settled = (await cache.read(scope)).entry('grades')!;
+      expect(settled.refreshRunning, isFalse);
+      expect(settled.lastOutcome, ClassicCacheOutcome.success);
+
+      // A duplicate late completion of the already-released pass is a no-op:
+      // it must not clear another pass's state or rewrite the outcome.
+      await sync.finishGradesRefresh(scope, passId: passA, succeededAll: true);
+      final entry = (await cache.read(scope)).entry('grades')!;
+      expect(entry.refreshRunning, isFalse);
+      expect(entry.refreshPasses, 0);
+      expect(entry.lastOutcome, ClassicCacheOutcome.success);
+      expect(entry.lastSuccessAt, settled.lastSuccessAt);
+    });
   });
 }
 
