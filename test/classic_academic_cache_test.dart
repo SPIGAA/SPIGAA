@@ -1210,6 +1210,173 @@ void main() {
       expect(subjects.keys.toSet().difference(roster), isEmpty);
       expect(subjects, isNotEmpty);
     });
+
+    test(
+      'a run where no requested work succeeds stays failed despite older cached success',
+      () async {
+        final scope = classicCacheAccountScope('alice');
+        // A resource that succeeded earlier in the same snapshot set.
+        await sync.recordResource<List<PortalNews>>(
+          scope,
+          resource: ClassicCacheResource.portalNews,
+          fetch: () async => [
+            PortalNews(id: '1', title: 'Fresh', description: 'Body'),
+          ],
+          encode: (items) => {
+            'items': [for (final item in items) encodePortalNews(item)],
+          },
+          itemCount: (items) => items.length,
+        );
+        // Then a grades-only run where every requested subject fails.
+        final source = TwoSectionGradeSource(
+          failingSubjects: {
+            TwoSectionGradeSource.sectionA,
+            TwoSectionGradeSource.sectionB,
+          },
+          maxFailuresBySubject: {
+            TwoSectionGradeSource.sectionA: 5,
+            TwoSectionGradeSource.sectionB: 5,
+          },
+          failure: const ClassicTimeoutException(),
+        );
+        final result = await sync.refreshClassicCore(
+          scope: scope,
+          api: ClassicApi(source),
+          includeSections: false,
+          includeSummary: false,
+          includeNews: false,
+          includeActivities: false,
+        );
+
+        // The failing run itself requested only grades, so its summary is
+        // failed; the snapshot overall still holds healthy news data, but the
+        // current run's failure is not masked into success.
+        expect(
+          (await cache.read(scope)).entry('syncSummary')!.lastOutcome,
+          ClassicCacheOutcome.failed,
+        );
+        expect(result.status.hasCachedData, isTrue);
+        expect(result.status.phase, ClassicSyncPhase.failed);
+        final entryOutcomes = (await cache.read(scope)).entries.values
+            .where((entry) => entry.resourceKey != 'syncSummary')
+            .map((entry) => entry.lastOutcome)
+            .toSet();
+        expect(entryOutcomes, contains(ClassicCacheOutcome.failed));
+        expect(entryOutcomes, contains(ClassicCacheOutcome.success));
+      },
+    );
+
+    test('status derivation: mixed entries with a partial run summary are partial', () {
+      final t1 = DateTime.utc(2026, 5, 1, 12);
+      final t2 = DateTime.utc(2026, 5, 1, 13);
+      final t3 = DateTime.utc(2026, 5, 1, 14);
+      ClassicCacheEntry entry(
+        String key,
+        ClassicCacheOutcome outcome,
+        DateTime attempt,
+      ) => ClassicCacheEntry(
+        resourceKey: key,
+        courseSectionId: null,
+        source: classicCacheSource,
+        lastAttemptAt: attempt,
+        lastSuccessAt: outcome == ClassicCacheOutcome.success ? attempt : null,
+        lastOutcome: outcome,
+        completeness: outcome == ClassicCacheOutcome.success
+            ? ClassicCacheCompleteness.complete
+            : ClassicCacheCompleteness.partial,
+        refreshRunning: false,
+      );
+
+      // One run failed news while sections succeeded: mixed → partial.
+      final mixed = ClassicCacheSnapshot(
+        schemaVersion: classicCacheSchemaVersion,
+        accountScope: classicCacheAccountScope('alice'),
+        revision: 1,
+        savedAt: t3,
+        entries: {
+          'courseSections': entry('courseSections', ClassicCacheOutcome.success, t1),
+          'portalNews': entry('portalNews', ClassicCacheOutcome.failed, t2),
+          classicCacheSummaryKey: ClassicCacheEntry(
+            resourceKey: classicCacheSummaryKey,
+            courseSectionId: null,
+            source: classicCacheSource,
+            lastAttemptAt: t3,
+            lastSuccessAt: null,
+            lastOutcome: ClassicCacheOutcome.partial,
+            completeness: ClassicCacheCompleteness.partial,
+            refreshRunning: false,
+            data: const {
+              'failedResources': ['portalNews'],
+            },
+          ),
+        },
+        recentChanges: const [],
+      );
+      final mixedStatus = sync.statusFromSnapshot(mixed);
+      expect(mixedStatus.phase, ClassicSyncPhase.partial);
+      expect(mixedStatus.lastOutcome, ClassicCacheOutcome.partial);
+
+      // A run where nothing requested succeeded stays failed even with older
+      // successful cached entries.
+      final allFailed = ClassicCacheSnapshot(
+        schemaVersion: classicCacheSchemaVersion,
+        accountScope: classicCacheAccountScope('alice'),
+        revision: 2,
+        savedAt: t3,
+        entries: {
+          'courseSections': entry('courseSections', ClassicCacheOutcome.success, t1),
+          'grades': entry('grades', ClassicCacheOutcome.failed, t2),
+          classicCacheSummaryKey: ClassicCacheEntry(
+            resourceKey: classicCacheSummaryKey,
+            courseSectionId: null,
+            source: classicCacheSource,
+            lastAttemptAt: t3,
+            lastSuccessAt: null,
+            lastOutcome: ClassicCacheOutcome.failed,
+            completeness: ClassicCacheCompleteness.partial,
+            refreshRunning: false,
+            data: const {
+              'failedResources': ['grades'],
+            },
+          ),
+        },
+        recentChanges: const [],
+      );
+      final failedStatus = sync.statusFromSnapshot(allFailed);
+      expect(failedStatus.phase, ClassicSyncPhase.failed);
+      expect(failedStatus.lastOutcome, ClassicCacheOutcome.failed);
+
+      // Part of the failed run's resources recovered afterwards: mixed →
+      // partial, not failed.
+      final partlyRecovered = ClassicCacheSnapshot(
+        schemaVersion: classicCacheSchemaVersion,
+        accountScope: classicCacheAccountScope('alice'),
+        revision: 3,
+        savedAt: t3,
+        entries: {
+          'portalNews': entry('portalNews', ClassicCacheOutcome.success, t3),
+          'activities': entry('activities', ClassicCacheOutcome.failed, t3),
+          classicCacheSummaryKey: ClassicCacheEntry(
+            resourceKey: classicCacheSummaryKey,
+            courseSectionId: null,
+            source: classicCacheSource,
+            lastAttemptAt: t2,
+            lastSuccessAt: null,
+            lastOutcome: ClassicCacheOutcome.failed,
+            completeness: ClassicCacheCompleteness.partial,
+            refreshRunning: false,
+            data: const {
+              'failedResources': ['portalNews', 'activities'],
+            },
+          ),
+        },
+        recentChanges: const [],
+      );
+      final recoveredStatus = sync.statusFromSnapshot(partlyRecovered);
+      expect(recoveredStatus.phase, ClassicSyncPhase.partial);
+      expect(recoveredStatus.lastOutcome, ClassicCacheOutcome.partial);
+    });
+
   });
 }
 

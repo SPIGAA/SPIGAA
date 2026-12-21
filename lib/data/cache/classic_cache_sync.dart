@@ -265,33 +265,73 @@ class ClassicAcademicSyncService {
             entry.lastOutcome == ClassicCacheOutcome.empty;
         final attempt = entry.lastAttemptAt;
         final superseded =
-            attempt != null &&
-            summaryAttempt != null &&
-            !attempt.isBefore(summaryAttempt);
+            attempt != null && summaryAttempt != null && !attempt.isBefore(summaryAttempt);
         return !(healthy && superseded);
       });
     }
 
     final summaryFailureActive = summaryFailureUnresolved();
+    var summaryRecoveredSome = false;
+    if (summaryFailureActive && !summaryOnly) {
+      final failedKeys = summaryFailedResources ?? const <String>[];
+      final summaryAttempt = summary?.lastAttemptAt;
+      var unresolved = 0;
+      var recovered = 0;
+      for (final key in failedKeys) {
+        final entry = snapshot.entry(key);
+        final healthy =
+            entry != null &&
+            (entry.lastOutcome == ClassicCacheOutcome.success ||
+                entry.lastOutcome == ClassicCacheOutcome.empty);
+        final attempt = entry?.lastAttemptAt;
+        final superseded =
+            attempt != null && summaryAttempt != null && !attempt.isBefore(summaryAttempt);
+        if (healthy && superseded) {
+          recovered++;
+        } else {
+          unresolved++;
+        }
+      }
+      summaryRecoveredSome = unresolved > 0 && recovered > 0;
+    }
+    final summaryOutcome = summaryFailureActive ? summary!.lastOutcome : null;
+    final summaryFailed = summaryOutcome == ClassicCacheOutcome.failed;
+    final summaryPartial = summaryOutcome == ClassicCacheOutcome.partial;
+    final summaryAuthRequired = summaryOutcome == ClassicCacheOutcome.authRequired;
     final hasAuthRequired =
         entries.any(
           (entry) => entry.lastOutcome == ClassicCacheOutcome.authRequired,
         ) ||
-        (summaryFailureActive &&
-            summary?.lastOutcome == ClassicCacheOutcome.authRequired);
-    final hasFailed =
+        summaryAuthRequired;
+    final hasFailedEntry = entries.any(
+      (entry) => entry.lastOutcome == ClassicCacheOutcome.failed,
+    );
+    // A failed entry alongside any resource that succeeded (or partially
+    // succeeded) in the snapshot is a mixed result: partial, not total
+    // failure. An active failed run summary (all requested work failed) stays
+    // authoritative even when older successful entries remain cached, but a
+    // summary whose failed resources were partly recovered is now mixed.
+    final hasSomeSuccess =
         entries.any(
-          (entry) => entry.lastOutcome == ClassicCacheOutcome.failed,
+          (entry) =>
+              entry.lastOutcome == ClassicCacheOutcome.success ||
+              entry.lastOutcome == ClassicCacheOutcome.empty ||
+              entry.lastOutcome == ClassicCacheOutcome.partial,
         ) ||
-        (summaryFailureActive &&
-            summary?.lastOutcome == ClassicCacheOutcome.failed);
+        grades?.completeness == ClassicCacheCompleteness.partial;
+    final mixedEntryFailure = hasFailedEntry && hasSomeSuccess;
+    final summaryHasSettledOutcome = summaryFailed || summaryPartial || summaryAuthRequired;
+    final hasFailed =
+        summaryFailed && !summaryRecoveredSome ||
+        (!summaryHasSettledOutcome && hasFailedEntry && !hasSomeSuccess);
     final hasPartial =
+        summaryPartial ||
+        summaryRecoveredSome ||
+        mixedEntryFailure ||
         entries.any(
           (entry) => entry.lastOutcome == ClassicCacheOutcome.partial,
         ) ||
-        grades?.completeness == ClassicCacheCompleteness.partial ||
-        (summaryFailureActive &&
-            summary?.lastOutcome == ClassicCacheOutcome.partial);
+        grades?.completeness == ClassicCacheCompleteness.partial;
     final latestEntryOutcome = entries.isEmpty
         ? null
         : entries.reduce((a, b) {
@@ -324,9 +364,7 @@ class ClassicAcademicSyncService {
       phase = ClassicSyncPhase.idle;
     }
     final errorSource = entries.where((entry) => entry.lastErrorKind != null).toList();
-    if (errorSource.isEmpty &&
-        summaryFailureActive &&
-        summary?.lastErrorKind != null) {
+    if (errorSource.isEmpty && summaryFailureActive && summary?.lastErrorKind != null) {
       errorSource.add(summary!);
     }
     for (var i = 0; i + 1 < errorSource.length; i++) {
