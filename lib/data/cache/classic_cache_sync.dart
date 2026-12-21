@@ -18,6 +18,7 @@ import 'package:spigaa/data/cache/classic_cache_codec.dart';
 import 'package:spigaa/data/cache/classic_cache_schema.dart';
 import 'package:spigaa/data/classic/classic_api.dart';
 import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/domain/classic_sync_progress.dart';
 
 /// Synthetic account-level entry key holding the overall last sync outcome.
 const String classicCacheSummaryKey = 'syncSummary';
@@ -830,8 +831,13 @@ class ClassicAcademicSyncService {
     bool includeSummary = true,
     bool includeNews = true,
     bool includeActivities = true,
+    void Function(ClassicSyncProgress progress)? onProgress,
   }) async {
     var currentSnapshot = true;
+    void emit(ClassicSyncProgress progress) {
+      if (currentSnapshot) onProgress?.call(progress);
+    }
+
     Future<bool> stillCurrent() async {
       final current = await _isCurrent(isCurrent);
       currentSnapshot = current;
@@ -852,7 +858,13 @@ class ClassicAcademicSyncService {
       // reconcile cached grades against the roster (D12).
       var sectionsFreshThisRun = false;
 
+      emit(const ClassicSyncProgress.preparing());
       if (includeSections && await stillCurrent()) {
+        emit(
+          const ClassicSyncProgress.stage(
+            ClassicSyncProgressStage.loadingCourses,
+          ),
+        );
         var sectionsFresh = false;
         try {
           final sections = await api.courseSections();
@@ -894,6 +906,11 @@ class ClassicAcademicSyncService {
       }
 
       if (includeGrades && await stillCurrent() && !authRequired) {
+        emit(
+          const ClassicSyncProgress.stage(
+            ClassicSyncProgressStage.loadingGrades,
+          ),
+        );
         final gradesPassId = _newRefreshPassId();
         await markGradesRefreshStarted(
           scope,
@@ -931,6 +948,13 @@ class ClassicAcademicSyncService {
 
         try {
           await api.gradeComponents(
+            onProgress: (progress) => emit(
+              ClassicSyncProgress(
+                stage: ClassicSyncProgressStage.loadingGrades,
+                completed: progress.completed,
+                total: progress.total,
+              ),
+            ),
             onGradeLoaded: (courseSectionId, grade) {
               trackWrite(
                 recordGradeSuccess(
@@ -1033,11 +1057,13 @@ class ClassicAcademicSyncService {
 
       Future<void> refreshSimple<T>({
         required ClassicCacheResource resource,
+        required ClassicSyncProgressStage stage,
         required Future<T> Function() fetch,
         required Map<String, dynamic> Function(T) encode,
         required int Function(T) itemCount,
       }) async {
         if (!await stillCurrent() || authRequired) return;
+        emit(ClassicSyncProgress.stage(stage));
         try {
           final result = await recordResource<T>(
             scope,
@@ -1060,6 +1086,7 @@ class ClassicAcademicSyncService {
       if (includeSummary) {
         await refreshSimple<AcademicSummary>(
           resource: ClassicCacheResource.academicSummary,
+          stage: ClassicSyncProgressStage.loadingSummary,
           fetch: api.academicSummary,
           encode: encodeAcademicSummary,
           itemCount: (value) => value.indices.length,
@@ -1068,6 +1095,7 @@ class ClassicAcademicSyncService {
       if (includeNews) {
         await refreshSimple<List<PortalNews>>(
           resource: ClassicCacheResource.portalNews,
+          stage: ClassicSyncProgressStage.loadingNews,
           fetch: api.portalNews,
           encode: (items) => {
             'items': [for (final item in items) encodePortalNews(item)],
@@ -1078,6 +1106,7 @@ class ClassicAcademicSyncService {
       if (includeActivities) {
         await refreshSimple<List<Activity>>(
           resource: ClassicCacheResource.activities,
+          stage: ClassicSyncProgressStage.loadingActivities,
           fetch: api.activities,
           encode: (items) => {
             'items': [for (final item in items) encodeActivity(item)],
@@ -1087,6 +1116,11 @@ class ClassicAcademicSyncService {
       }
 
       if (await stillCurrent()) {
+        emit(
+          const ClassicSyncProgress.stage(
+            ClassicSyncProgressStage.finalizing,
+          ),
+        );
         await _recordSyncSummary(
           scope,
           failures: failures,

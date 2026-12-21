@@ -13,6 +13,7 @@ import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
+import 'package:spigaa/integration/classic/classic_cache_notification.dart';
 import 'package:spigaa/integration/launcher/today_widget_sync.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 import 'package:workmanager/workmanager.dart';
@@ -117,6 +118,68 @@ class _ReadOnlyPrefsStore extends SharedPreferencesStorePlatform {
   Future<bool> clear() async => throw StateError('injected prefs write failure');
 }
 
+class _FakeNotificationClient implements ClassicCacheNotificationClient {
+  _FakeNotificationClient({this.acceptUpdates = true});
+
+  bool acceptUpdates;
+  int beginCalls = 0;
+  int clearCalls = 0;
+  String? activeToken;
+  final updates = <Map<String, Object?>>[];
+  final events = <String>[];
+
+  int get endedCount => events.where((event) => event.startsWith('end:')).length;
+
+  @override
+  Future<String?> begin({required String channelName}) async {
+    beginCalls++;
+    final token = 'tok-$beginCalls';
+    activeToken = token;
+    events.add('begin:$token:$channelName');
+    return token;
+  }
+
+  @override
+  Future<bool> update({
+    required String token,
+    required String title,
+    required String text,
+    required String channelName,
+    int? completed,
+    int? total,
+  }) async {
+    if (!acceptUpdates || token != activeToken) {
+      events.add('rejected');
+      return false;
+    }
+    events.add('update:$text');
+    updates.add({
+      'token': token,
+      'title': title,
+      'text': text,
+      'channelName': channelName,
+      'completed': completed,
+      'total': total,
+    });
+    return true;
+  }
+
+  @override
+  Future<bool> end(String token) async {
+    final wasActive = token == activeToken;
+    events.add('end:$token');
+    if (wasActive) activeToken = null;
+    return wasActive;
+  }
+
+  @override
+  Future<bool> clearIfIdle() async {
+    clearCalls++;
+    events.add('clearIfIdle');
+    return true;
+  }
+}
+
 class _RecordingWorkmanager extends WorkmanagerPlatform {
   final registered = <Map<String, Object?>>[];
   final cancelled = <String>[];
@@ -145,6 +208,7 @@ class _RecordingWorkmanager extends WorkmanagerPlatform {
       'existingWorkPolicy': existingWorkPolicy,
       'backoffPolicy': backoffPolicy,
       'backoffPolicyDelay': backoffPolicyDelay,
+      'foregroundServiceConfig': foregroundServiceConfig,
     });
   }
 
@@ -251,6 +315,22 @@ void main() {
     expect(task['existingWorkPolicy'], ExistingPeriodicWorkPolicy.update);
     expect(task['backoffPolicy'], BackoffPolicy.exponential);
     expect((task['constraints'] as Constraints?)?.networkType, NetworkType.connected);
+    final foreground = task['foregroundServiceConfig'] as ForegroundServiceConfig?;
+    expect(foreground, isNotNull);
+    expect(
+      foreground!.notificationTitle,
+      'Updating SIGAA cache',
+    );
+    expect(
+      foreground.notificationText,
+      'Syncing your academic data in the background.',
+    );
+    expect(
+      foreground.notificationChannelId,
+      classicCacheBackgroundNotificationChannelId,
+    );
+    expect(foreground.notificationId, classicCacheBackgroundNotificationId);
+    expect(foreground.foregroundServiceType, ForegroundServiceType.dataSync);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(classicLinkedPreferenceKey, false);
@@ -668,4 +748,206 @@ void main() {
     expect(sourceCalls, 0);
   });
 
+  test('successful worker reports real dynamic stages and ends its token', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-progress-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    final notifications = _FakeNotificationClient();
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'secret'),
+      ),
+      sourceFactory: (_, _) => _coreSource(),
+      notificationClient: notifications,
+    );
+
+    expect(ok, isTrue);
+    expect(notifications.beginCalls, 1);
+    expect(notifications.endedCount, 1);
+    final texts = notifications.updates.map((u) => u['text']).toList();
+    expect(texts.first, 'Preparing sync...');
+    expect(texts, contains('Loading courses...'));
+    expect(texts, contains('Loading academic summary...'));
+    expect(texts, contains('Loading news...'));
+    expect(texts, contains('Loading activities...'));
+    expect(texts.last, 'Saving cache...');
+    expect(
+      texts.any((text) => text!.toString().startsWith('Loading grades (')),
+      isTrue,
+    );
+    expect(notifications.updates.every((u) => u['title'] == 'Updating SIGAA cache'), isTrue);
+    expect(
+      notifications.updates.every((u) => u['channelName'] == 'SIGAA cache sync'),
+      isTrue,
+    );
+    // Determinate grades only; other stages are indeterminate (null args).
+    final determinate = notifications.updates
+        .where((u) => u['completed'] != null || u['total'] != null)
+        .toList();
+    expect(determinate, isNotEmpty);
+    for (final update in determinate) {
+      expect(update['text'].toString(), startsWith('Loading grades ('));
+      expect(update['completed'] as int, inInclusiveRange(0, update['total'] as int));
+      expect(update['total'] as int, greaterThan(0));
+    }
+    // No credentials, account identifier, course names, or grades leak.
+    final serialized = notifications.updates.map((u) => '${u['title']} ${u['text']}').join('\n');
+    expect(serialized, isNot(contains('alice')));
+    expect(serialized, isNot(contains('secret')));
+    expect(serialized, isNot(contains('Synthetic')));
+    expect(serialized, isNot(contains('Math')));
+    expect(notifications.events.last, 'end:tok-1');
+  });
+
+  test('worker finishes notification ownership on transient failure and retry', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-notify-fail-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    final notifications = _FakeNotificationClient();
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'secret'),
+      ),
+      sourceFactory: (_, _) => _FailingClassicSource(),
+      notificationClient: notifications,
+    );
+
+    expect(ok, isFalse);
+    expect(notifications.beginCalls, 1);
+    expect(notifications.endedCount, 1);
+    expect(notifications.updates, isNotEmpty);
+    expect(notifications.events.last, 'end:tok-1');
+  });
+
+  test('worker skips notification ownership when unlinked or logged out', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-notify-skip-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
+      classicLinkedPreferenceKey: false,
+    });
+    final notifications = _FakeNotificationClient();
+
+    expect(
+      await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: _FakeCredentialsStore(
+          const ClassicCredentials(username: 'alice', password: 'secret'),
+        ),
+        sourceFactory: (_, _) => _coreSource(),
+        notificationClient: notifications,
+      ),
+      isTrue,
+    );
+    expect(notifications.beginCalls, 0);
+    expect(notifications.updates, isEmpty);
+    expect(notifications.endedCount, 0);
+  });
+
+  test('worker ends notification ownership when the session switches mid-sync', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-notify-switch-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    final scope = classicCacheAccountScope('alice');
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    final source =
+        _SwitchingSource(() async {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(
+              sessionRecordKey,
+              'access_b|refresh_b|1900000000000',
+            );
+          })
+          ..onGet(ClassicApi.portalPath, fixture('grades_portal.html'))
+          ..onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+    final notifications = _FakeNotificationClient();
+
+    await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'pw'),
+      ),
+      sourceFactory: (_, _) => source,
+      notificationClient: notifications,
+    );
+
+    expect(notifications.beginCalls, 1);
+    expect(notifications.endedCount, 1);
+    expect((await cache.read(scope)).entries, isEmpty);
+  });
+
+  test('notification permission denial never changes sync success', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-notify-denied-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+    final notifications = _FakeNotificationClient(acceptUpdates: false);
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'secret'),
+      ),
+      sourceFactory: (_, _) => _coreSource(),
+      notificationClient: notifications,
+    );
+
+    expect(ok, isTrue);
+    expect(notifications.beginCalls, 1);
+    expect(notifications.updates, isEmpty);
+    expect(notifications.endedCount, 1);
+    final snapshot = await cache.read(classicCacheAccountScope('alice'));
+    expect(snapshot.entry('courseSections')?.hasData, isTrue);
+    expect(decodeGradeEntries(snapshot.dataFor('grades')), isNotEmpty);
+  });
+
+  test('scheduler clears orphaned notification when authorization is lost', () async {
+    Workmanager();
+    final previous = WorkmanagerPlatform.instance;
+    final scheduler = _RecordingWorkmanager();
+    WorkmanagerPlatform.instance = scheduler;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      WorkmanagerPlatform.instance = previous;
+      debugDefaultTargetPlatformOverride = null;
+    });
+    SharedPreferences.setMockInitialValues({});
+    final notifications = _FakeNotificationClient();
+
+    await synchronizeClassicCacheBackgroundRefresh(
+      credentialsStore: _FakeCredentialsStore(null),
+      notificationClient: notifications,
+    );
+
+    expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
+    expect(notifications.clearCalls, 1);
+  });
 }

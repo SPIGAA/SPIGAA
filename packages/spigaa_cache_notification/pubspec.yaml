@@ -1,0 +1,19 @@
+name: spigaa_cache_notification
+description: Android foreground-service progress updates for the SPIGAA classic cache sync notification.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.spigaa.cache_notification
+        pluginClass: SpigaaCacheNotificationPlugin

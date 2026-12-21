@@ -15,12 +15,14 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/logging.dart';
 import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/tls_policy.dart';
+import 'package:spigaa/integration/classic/classic_cache_notification.dart';
 import 'package:spigaa/integration/classic/classic_login_js.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 import 'package:webview_all/webview_all.dart';
@@ -576,8 +578,10 @@ Future<bool> runClassicCacheBackgroundSync({
   ClassicBackgroundSourceFactory? sourceFactory,
   Future<Directory> Function()? supportDirectory,
   Uri? origin,
+  ClassicCacheNotificationClient? notificationClient,
 }) async {
   ClassicHtmlSource? source;
+  ClassicCacheNotificationReporter? reporter;
   try {
     installPinnedRootTlsPolicy();
     final linkState = await SessionRecordStore.exclusive((prefs) async {
@@ -634,11 +638,22 @@ Future<bool> runClassicCacheBackgroundSync({
             origin: resolvedOrigin,
           );
     final api = ClassicApi(_GuardedClassicSource(source, stillCurrent));
+    final l10n = await loadAppLocalizations();
+    reporter = ClassicCacheNotificationReporter(
+      client:
+          notificationClient ??
+          const MethodChannelClassicCacheNotificationClient(),
+      title: l10n.classicCacheBackgroundNotificationTitle,
+      channelName: l10n.classicCacheBackgroundNotificationChannelName,
+      formatText: l10n.classicSyncProgressMessage,
+    );
+    await reporter.start();
     final result = await sync.refreshClassicCore(
       scope: scope,
       api: api,
       isCurrent: stillCurrent,
       waitForOperationLock: false,
+      onProgress: reporter.report,
     );
     // Auth-required / skipped wait for the next periodic cycle instead of
     // hammering WorkManager retries. Successful complete refresh resets the
@@ -657,6 +672,7 @@ Future<bool> runClassicCacheBackgroundSync({
     appLog('cache: background sync failed (${error.runtimeType})');
     return await _recordTransientFailure();
   } finally {
+    await reporter?.finish();
     final created = source;
     if (created is HeadlessClassicHtmlSource) {
       await created.close();

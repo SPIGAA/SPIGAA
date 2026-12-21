@@ -10,7 +10,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show basicLocaleListResolution;
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/app/l10n.dart';
@@ -20,6 +19,7 @@ import 'package:spigaa/data/tls_policy.dart';
 import 'package:spigaa/domain/next_class_widget_snapshot.dart';
 import 'package:spigaa/domain/today_widget_snapshot.dart';
 import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
+import 'package:spigaa/integration/classic/classic_cache_notification.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 import 'package:spigaa/state/session_reauth.dart';
@@ -51,12 +51,15 @@ const String _uniqueWorkName = 'spigaaHourlyWidgetRefresh';
 const String classicCacheBackgroundTaskName = 'syncClassicAcademicCache';
 const String classicCacheBackgroundUniqueWorkName = 'spigaaPeriodicClassicSync';
 
-Future<AppLocalizations> _l10n() {
-  final locale = basicLocaleListResolution([
-    PlatformDispatcher.instance.locale,
-  ], AppLocalizations.supportedLocales);
-  return AppLocalizations.delegate.load(locale);
-}
+/// Persistent foreground-service notification shown while the classic cache
+/// background worker is running on Android.
+const String classicCacheBackgroundNotificationChannelId = 'spigaa_classic_cache_sync';
+const int classicCacheBackgroundNotificationId = 0x5350;
+
+const String _notificationPermissionChannel = 'spigaa/notifications';
+
+/// Loads localizations for the device locale, falling back to the app default.
+Future<AppLocalizations> _l10n() => loadAppLocalizations();
 
 Future<String> _resolvedAppGroupId() async {
   if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -468,6 +471,7 @@ Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
 /// Best-effort: failures never escape to callers.
 Future<void> synchronizeClassicCacheBackgroundRefresh({
   ClassicCredentialsStore? credentialsStore,
+  ClassicCacheNotificationClient? notificationClient,
 }) async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   try {
@@ -515,8 +519,13 @@ Future<void> synchronizeClassicCacheBackgroundRefresh({
       await Workmanager().cancelByUniqueName(
         classicCacheBackgroundUniqueWorkName,
       );
+      await clearClassicCacheBackgroundNotificationIfIdle(
+        client: notificationClient,
+      );
       return;
     }
+    await _requestCacheNotificationPermission();
+    final l10n = await _l10n();
     await Workmanager().registerPeriodicTask(
       classicCacheBackgroundUniqueWorkName,
       classicCacheBackgroundTaskName,
@@ -525,11 +534,37 @@ Future<void> synchronizeClassicCacheBackgroundRefresh({
       constraints: Constraints(networkType: NetworkType.connected),
       backoffPolicy: BackoffPolicy.exponential,
       backoffPolicyDelay: const Duration(minutes: 15),
+      foregroundServiceConfig: ForegroundServiceConfig(
+        notificationTitle: l10n.classicCacheBackgroundNotificationTitle,
+        notificationText: l10n.classicCacheBackgroundNotificationText,
+        notificationChannelId: classicCacheBackgroundNotificationChannelId,
+        notificationChannelName: l10n.classicCacheBackgroundNotificationChannelName,
+        notificationId: classicCacheBackgroundNotificationId,
+        foregroundServiceType: ForegroundServiceType.dataSync,
+      ),
     );
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
         '[spigaa/cache] background scheduling failed: '
+        '${error.runtimeType}',
+      );
+    }
+  }
+}
+
+/// Requests the Android 13+ notification permission so the cache worker's
+/// ongoing foreground-service notification is visible. Best-effort: denial or
+/// a missing platform channel must not block scheduling the worker.
+Future<void> _requestCacheNotificationPermission() async {
+  try {
+    await const MethodChannel(
+      _notificationPermissionChannel,
+    ).invokeMethod<void>('ensureCacheNotificationPermission');
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/cache] notification permission request failed: '
         '${error.runtimeType}',
       );
     }

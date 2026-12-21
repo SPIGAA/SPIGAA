@@ -159,9 +159,7 @@ class _ClassicCacheStatusSection extends StatelessWidget {
               Chip(
                 visualDensity: VisualDensity.compact,
                 label: Text(
-                  status.stale
-                      ? l10n.classicCacheStatusStale
-                      : l10n.classicCacheStatusFresh,
+                  status.stale ? l10n.classicCacheStatusStale : l10n.classicCacheStatusFresh,
                   style: theme.textTheme.labelSmall,
                 ),
               ),
@@ -169,6 +167,15 @@ class _ClassicCacheStatusSection extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(lastSyncText, style: theme.textTheme.bodySmall),
+        if (status.phase == ClassicSyncPhase.refreshing && state.classicSyncProgress != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            l10n.classicSyncProgressMessage(state.classicSyncProgress!),
+            style: theme.textTheme.bodySmall?.copyWith(color: color),
+          ),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(value: state.classicSyncProgress!.fraction),
+        ],
         if (status.recentChanges.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(

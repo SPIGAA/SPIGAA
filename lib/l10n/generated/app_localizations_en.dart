@@ -523,6 +523,52 @@ class AppLocalizationsEn extends AppLocalizations {
   String get classicCacheClearButton => 'Clear cache';
 
   @override
+  String get backgroundExecutionTitle => 'Background activity is limited';
+
+  @override
+  String get backgroundExecutionDescription =>
+      'Android may pause background updates to save battery. Allow SPIGAA to run in the background so grades, news and widgets stay up to date.';
+
+  @override
+  String get backgroundExecutionAllow => 'Allow';
+
+  @override
+  String get classicCacheBackgroundNotificationTitle => 'Updating SIGAA cache';
+
+  @override
+  String get classicCacheBackgroundNotificationText =>
+      'Syncing your academic data in the background.';
+
+  @override
+  String get classicCacheBackgroundNotificationChannelName => 'SIGAA cache sync';
+
+  @override
+  String get classicSyncProgressPreparing => 'Preparing sync...';
+
+  @override
+  String get classicSyncProgressCourses => 'Loading courses...';
+
+  @override
+  String get classicSyncProgressGradesUnknown => 'Loading grades...';
+
+  @override
+  String classicSyncProgressGrades(int completed, int total) {
+    return 'Loading grades ($completed/$total)';
+  }
+
+  @override
+  String get classicSyncProgressSummary => 'Loading academic summary...';
+
+  @override
+  String get classicSyncProgressNews => 'Loading news...';
+
+  @override
+  String get classicSyncProgressActivities => 'Loading activities...';
+
+  @override
+  String get classicSyncProgressFinalizing => 'Saving cache...';
+
+  @override
   String get retryButton => 'Try again';
 
   @override

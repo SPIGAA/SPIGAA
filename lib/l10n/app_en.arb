@@ -267,6 +267,30 @@
   "classicCacheRefreshButton": "Refresh now",
   "classicCacheChangesDetected": "{count} change(s) detected",
   "classicCacheClearButton": "Clear cache",
+  "backgroundExecutionTitle": "Background activity is limited",
+  "backgroundExecutionDescription": "Android may pause background updates to save battery. Allow SPIGAA to run in the background so grades, news and widgets stay up to date.",
+  "backgroundExecutionAllow": "Allow",
+  "classicCacheBackgroundNotificationTitle": "Updating SIGAA cache",
+  "classicCacheBackgroundNotificationText": "Syncing your academic data in the background.",
+  "classicCacheBackgroundNotificationChannelName": "SIGAA cache sync",
+  "classicSyncProgressPreparing": "Preparing sync...",
+  "classicSyncProgressCourses": "Loading courses...",
+  "classicSyncProgressGradesUnknown": "Loading grades...",
+  "classicSyncProgressGrades": "Loading grades ({completed}/{total})",
+  "@classicSyncProgressGrades": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "classicSyncProgressSummary": "Loading academic summary...",
+  "classicSyncProgressNews": "Loading news...",
+  "classicSyncProgressActivities": "Loading activities...",
+  "classicSyncProgressFinalizing": "Saving cache...",
   "retryButton": "Try again",
   "loadingGeneric": "Loading...",
   "navCourses": "Classes",

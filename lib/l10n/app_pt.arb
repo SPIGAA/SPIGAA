@@ -267,6 +267,30 @@
   "classicCacheRefreshButton": "Atualizar agora",
   "classicCacheChangesDetected": "{count} mudança(s) detectada(s)",
   "classicCacheClearButton": "Limpar cache",
+  "backgroundExecutionTitle": "Atividade em segundo plano limitada",
+  "backgroundExecutionDescription": "O Android pode pausar atualizações em segundo plano para economizar bateria. Permita que o SPIGAA seja executado em segundo plano para manter notas, notícias e widgets atualizados.",
+  "backgroundExecutionAllow": "Permitir",
+  "classicCacheBackgroundNotificationTitle": "Atualizando o cache do SIGAA",
+  "classicCacheBackgroundNotificationText": "Sincronizando seus dados acadêmicos em segundo plano.",
+  "classicCacheBackgroundNotificationChannelName": "Sincronização do cache do SIGAA",
+  "classicSyncProgressPreparing": "Preparando sincronização...",
+  "classicSyncProgressCourses": "Carregando turmas...",
+  "classicSyncProgressGradesUnknown": "Carregando notas...",
+  "classicSyncProgressGrades": "Carregando notas ({completed}/{total})",
+  "@classicSyncProgressGrades": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "classicSyncProgressSummary": "Carregando resumo acadêmico...",
+  "classicSyncProgressNews": "Carregando notícias...",
+  "classicSyncProgressActivities": "Carregando atividades...",
+  "classicSyncProgressFinalizing": "Salvando cache...",
   "retryButton": "Tentar novamente",
   "loadingGeneric": "Carregando...",
   "navCourses": "Turmas",

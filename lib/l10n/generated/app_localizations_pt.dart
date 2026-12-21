@@ -523,6 +523,52 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classicCacheClearButton => 'Limpar cache';
 
   @override
+  String get backgroundExecutionTitle => 'Atividade em segundo plano limitada';
+
+  @override
+  String get backgroundExecutionDescription =>
+      'O Android pode pausar atualizações em segundo plano para economizar bateria. Permita que o SPIGAA seja executado em segundo plano para manter notas, notícias e widgets atualizados.';
+
+  @override
+  String get backgroundExecutionAllow => 'Permitir';
+
+  @override
+  String get classicCacheBackgroundNotificationTitle => 'Atualizando o cache do SIGAA';
+
+  @override
+  String get classicCacheBackgroundNotificationText =>
+      'Sincronizando seus dados acadêmicos em segundo plano.';
+
+  @override
+  String get classicCacheBackgroundNotificationChannelName => 'Sincronização do cache do SIGAA';
+
+  @override
+  String get classicSyncProgressPreparing => 'Preparando sincronização...';
+
+  @override
+  String get classicSyncProgressCourses => 'Carregando turmas...';
+
+  @override
+  String get classicSyncProgressGradesUnknown => 'Carregando notas...';
+
+  @override
+  String classicSyncProgressGrades(int completed, int total) {
+    return 'Carregando notas ($completed/$total)';
+  }
+
+  @override
+  String get classicSyncProgressSummary => 'Carregando resumo acadêmico...';
+
+  @override
+  String get classicSyncProgressNews => 'Carregando notícias...';
+
+  @override
+  String get classicSyncProgressActivities => 'Carregando atividades...';
+
+  @override
+  String get classicSyncProgressFinalizing => 'Salvando cache...';
+
+  @override
   String get retryButton => 'Tentar novamente';
 
   @override

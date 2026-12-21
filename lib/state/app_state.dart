@@ -178,6 +178,8 @@ class AppState extends ChangeNotifier {
     stale: true,
   );
 
+  ClassicSyncProgress? _classicSyncProgress;
+
   bool _viewingCachedData = false;
 
   /// Whether the user chose to view saved classic data after a transient
@@ -199,8 +201,18 @@ class AppState extends ChangeNotifier {
   /// User-visible state of the persistent classic cache.
   ClassicCacheStatus get classicCacheStatus => _classicCacheStatus;
 
+  /// Latest typed progress stage of the active classic cache refresh, shared
+  /// with the Android foreground notification formatter.
+  ClassicSyncProgress? get classicSyncProgress => _classicSyncProgress;
+
   void _setClassicCacheStatus(ClassicCacheStatus status) {
     _classicCacheStatus = status;
+    if (!_isDisposed) notifyListeners();
+  }
+
+  void _setClassicSyncProgress(ClassicSyncProgress? progress) {
+    if (_classicSyncProgress == progress) return;
+    _classicSyncProgress = progress;
     if (!_isDisposed) notifyListeners();
   }
 
@@ -818,6 +830,9 @@ class AppState extends ChangeNotifier {
         api: createClassicApi(),
         isCurrent: isCurrent,
         waitForOperationLock: false,
+        onProgress: (progress) {
+          if (isCurrent()) _setClassicSyncProgress(progress);
+        },
       );
       if (isCurrent() && !result.skipped) {
         final snapshot = result.snapshot;
@@ -897,6 +912,7 @@ class AppState extends ChangeNotifier {
       return null;
     } finally {
       _classicCacheRefreshInFlight = false;
+      if (isCurrent()) _setClassicSyncProgress(null);
     }
   }
 
@@ -3696,6 +3712,7 @@ class AppState extends ChangeNotifier {
       hasCachedData: false,
       stale: true,
     );
+    _classicSyncProgress = null;
     // Link identity was already dropped at the start of the logout; keep the
     // assignments here as the authoritative pre-cleanup-state reset.
     _needsRelinkSeen = false;

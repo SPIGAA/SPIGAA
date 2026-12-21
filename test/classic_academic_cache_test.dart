@@ -15,6 +15,7 @@ import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/core/models/grades.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
+import 'package:spigaa/domain/classic_sync_progress.dart';
 
 import 'classic_fixtures.dart';
 
@@ -490,6 +491,81 @@ void main() {
         decodeGradeEntries(afterFailure.dataFor('grades')).keys.toSet(),
         grades.keys.toSet(),
       );
+    });
+
+    test('emits real typed progress stages with determinate grade counts', () async {
+      final scope = classicCacheAccountScope('alice');
+      final fake = FakeClassicSource();
+      fake.onGet(ClassicApi.portalPath, fixture('portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', _gradeCourseBase());
+      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+      final api = ClassicApi(fake);
+      final progress = <ClassicSyncProgress>[];
+
+      final result = await sync.refreshClassicCore(
+        scope: scope,
+        api: api,
+        onProgress: progress.add,
+      );
+      expect(result.status.phase, ClassicSyncPhase.success);
+
+      final stages = progress.map((p) => p.stage).toList();
+      expect(stages.first, ClassicSyncProgressStage.preparing);
+      expect(
+        stages,
+        containsAllInOrder([
+          ClassicSyncProgressStage.loadingCourses,
+          ClassicSyncProgressStage.loadingGrades,
+          ClassicSyncProgressStage.loadingSummary,
+          ClassicSyncProgressStage.loadingNews,
+          ClassicSyncProgressStage.loadingActivities,
+          ClassicSyncProgressStage.finalizing,
+        ]),
+      );
+      final gradeProgress = progress
+          .where((p) => p.stage == ClassicSyncProgressStage.loadingGrades)
+          .toList();
+      expect(gradeProgress.first.isDeterminate, isFalse);
+      expect(gradeProgress.any((p) => p.isDeterminate), isTrue);
+      final lastGrade = gradeProgress.lastWhere((p) => p.isDeterminate);
+      expect(lastGrade.total, greaterThan(0));
+      expect(lastGrade.completed, lastGrade.total);
+      expect(lastGrade.fraction, 1.0);
+      // Only grade progress can be determinate; all other stages are
+      // indeterminate.
+      expect(
+        progress
+            .where((p) => p.stage != ClassicSyncProgressStage.loadingGrades)
+            .where((p) => p.isDeterminate),
+        isEmpty,
+      );
+    });
+
+    test('omits progress stages for skipped resources', () async {
+      final scope = classicCacheAccountScope('alice');
+      final fake = FakeClassicSource();
+      fake.onGet(ClassicApi.portalPath, fixture('grades_portal.html'));
+      fake.onGet(ClassicApi.coursesPath, fixture('turmas.html'));
+      fake.onPost('/sigaa/portais/discente/turmas.jsf', _gradeCourseBase());
+      fake.onPost('/sigaa/ava/index.jsf', fixture('grades.html'));
+      final progress = <ClassicSyncProgress>[];
+
+      await sync.refreshClassicCore(
+        scope: scope,
+        api: ClassicApi(fake),
+        includeGrades: false,
+        includeSummary: false,
+        includeNews: false,
+        includeActivities: false,
+        onProgress: progress.add,
+      );
+      final stages = progress.map((p) => p.stage).toSet();
+      expect(stages, {
+        ClassicSyncProgressStage.preparing,
+        ClassicSyncProgressStage.loadingCourses,
+        ClassicSyncProgressStage.finalizing,
+      });
     });
 
     test('operation lock skips background sync when a classic op is running', () async {
