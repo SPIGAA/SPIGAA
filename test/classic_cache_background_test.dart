@@ -12,6 +12,7 @@ import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/integration/classic/background_execution_permission.dart';
 import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
 import 'package:spigaa/integration/classic/classic_cache_notification.dart';
 import 'package:spigaa/integration/launcher/today_widget_sync.dart';
@@ -116,6 +117,19 @@ class _ReadOnlyPrefsStore extends SharedPreferencesStorePlatform {
 
   @override
   Future<bool> clear() async => throw StateError('injected prefs write failure');
+}
+
+class _FakeBackgroundPermissionClient implements BackgroundExecutionPermissionClient {
+  int requestCalls = 0;
+
+  @override
+  Future<bool?> isIgnoringBatteryOptimizations() async => false;
+
+  @override
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    requestCalls++;
+    return true;
+  }
 }
 
 class _FakeNotificationClient implements ClassicCacheNotificationClient {
@@ -283,7 +297,7 @@ void main() {
     expect(classicCacheBackgroundUniqueWorkName, 'spigaaPeriodicClassicSync');
   });
 
-  test('schedules a 6h network-constrained task only while linked', () async {
+  test('schedules a 1h network-constrained task only while linked', () async {
     Workmanager();
     final previous = WorkmanagerPlatform.instance;
     final scheduler = _RecordingWorkmanager();
@@ -297,20 +311,25 @@ void main() {
     final store = _FakeCredentialsStore(
       const ClassicCredentials(username: 'alice', password: 'pw'),
     );
+    final background = _FakeBackgroundPermissionClient();
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
-    await synchronizeClassicCacheBackgroundRefresh(credentialsStore: store);
+    await synchronizeClassicCacheBackgroundRefresh(
+      credentialsStore: store,
+      backgroundPermissionClient: background,
+    );
 
     expect(scheduler.cancelled, isEmpty);
+    expect(background.requestCalls, 1);
     expect(scheduler.registered, hasLength(1));
     final task = scheduler.registered.single;
     expect(task['uniqueName'], classicCacheBackgroundUniqueWorkName);
     expect(task['taskName'], classicCacheBackgroundTaskName);
-    expect(task['frequency'], const Duration(hours: 6));
+    expect(task['frequency'], const Duration(hours: 1));
     expect(task['inputData'], isNull);
     expect(task['existingWorkPolicy'], ExistingPeriodicWorkPolicy.update);
     expect(task['backoffPolicy'], BackoffPolicy.exponential);
@@ -334,8 +353,13 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(classicLinkedPreferenceKey, false);
-    await synchronizeClassicCacheBackgroundRefresh(credentialsStore: store);
+    await synchronizeClassicCacheBackgroundRefresh(
+      credentialsStore: store,
+      backgroundPermissionClient: background,
+    );
     expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
+    // The one-time prompt is not repeated on later scheduling passes.
+    expect(background.requestCalls, 1);
   });
 
   test('scheduler cancels fail-closed when credentials cannot be read', () async {

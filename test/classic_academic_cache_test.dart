@@ -846,6 +846,13 @@ void main() {
       expect(changed.changes.map((c) => c.resourceKey), ['grades']);
     });
 
+    test('freshness TTL is 30 minutes', () {
+      expect(
+        ClassicAcademicSyncService(cache: cache).freshnessTtl,
+        const Duration(minutes: 30),
+      );
+    });
+
     test('grade-specific freshness is separate from account-level freshness', () async {
       var current = DateTime.utc(2026, 5, 1, 12);
       final movingSync = ClassicAcademicSyncService(
@@ -863,10 +870,10 @@ void main() {
       );
       await movingSync.finishGradesRefresh(scope, succeededAll: true);
 
-      // A news refresh five hours later, then read the status two hours
-      // after that: the account last-sync (news, 2h ago) is fresh while the
-      // grade pass (7h ago) is stale on its own clock.
-      current = current.add(const Duration(hours: 5));
+      // A news refresh 35 minutes later, then read the status five minutes
+      // after that: the account last-sync (news, 5m ago) is fresh while the
+      // grade pass (40m ago) is stale on its own clock under the 30m TTL.
+      current = current.add(const Duration(minutes: 35));
       await movingSync.recordResource<List<PortalNews>>(
         scope,
         resource: ClassicCacheResource.portalNews,
@@ -876,12 +883,12 @@ void main() {
         },
         itemCount: (items) => items.length,
       );
-      current = current.add(const Duration(hours: 2));
+      current = current.add(const Duration(minutes: 5));
 
       final status = movingSync.statusFromSnapshot(await cache.read(scope));
       // Account-level last-sync is fresh…
       expect(status.stale, isFalse);
-      // …but the grade pass is 7h old and must trigger SWR on its own clock.
+      // …but the grade pass is 40m old and must trigger SWR on its own clock.
       expect(status.gradesStale, isTrue);
     });
 

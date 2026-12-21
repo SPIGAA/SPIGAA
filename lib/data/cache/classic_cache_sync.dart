@@ -133,7 +133,7 @@ class ClassicAcademicSyncService {
   ClassicAcademicSyncService({
     required this.cache,
     DateTime Function()? clock,
-    this.freshnessTtl = const Duration(hours: 6),
+    this.freshnessTtl = const Duration(minutes: 30),
   }) : _clock = clock ?? DateTime.now;
 
   final ClassicAcademicCache cache;

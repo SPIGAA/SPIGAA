@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/features/classic/classic_link_screen.dart';
+import 'package:spigaa/integration/classic/background_execution_permission.dart';
 import 'package:spigaa/state/app_state.dart';
 
 /// Card that links (or shows as linked) the SIGAA website using the
@@ -68,6 +71,8 @@ class ClassicCard extends StatelessWidget {
             if (state.classicLinked) ...[
               const Divider(height: 24),
               _ClassicCacheStatusSection(state: state),
+              const SizedBox(height: 12),
+              const _BackgroundExecutionNotice(),
             ],
           ],
         ),
@@ -208,6 +213,97 @@ class _ClassicCacheStatusSection extends StatelessWidget {
               label: Text(l10n.classicCacheClearButton),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Smartwatch-style "run in the background at all times" notice.
+///
+/// Hidden when Android reports the app already exempt (or cannot answer), so
+/// it only appears after the user declined or never saw the first prompt.
+class _BackgroundExecutionNotice extends StatefulWidget {
+  const _BackgroundExecutionNotice();
+
+  @override
+  State<_BackgroundExecutionNotice> createState() => _BackgroundExecutionNoticeState();
+}
+
+class _BackgroundExecutionNoticeState extends State<_BackgroundExecutionNotice>
+    with WidgetsBindingObserver {
+  bool _checking = true;
+  bool _allowed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Re-read after returning from the Android battery settings screen.
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final allowed = await isBackgroundExecutionAllowed();
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _allowed = allowed ?? true;
+    });
+  }
+
+  Future<void> _request() async {
+    await requestBackgroundExecutionPermission();
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking || _allowed) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.battery_alert,
+              size: 18,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                l10n.backgroundExecutionTitle,
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l10n.backgroundExecutionDescription,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => unawaited(_request()),
+          icon: const Icon(Icons.battery_saver_outlined, size: 18),
+          label: Text(l10n.backgroundExecutionAllow),
         ),
       ],
     );
