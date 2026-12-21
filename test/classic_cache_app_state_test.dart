@@ -755,6 +755,56 @@ void main() {
   );
 
   test(
+    'foreground grades report partial then failed while keeping cached data',
+    () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'spigaa-state-outcome-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordCourseSections(scope, []);
+      SharedPreferences.setMockInitialValues({});
+      final failing = <String>{TwoSectionGradeSource.sectionA};
+      final state = AppState(
+        auth: _StubAuth(),
+        client: _loginClient(),
+        classicSourceOverride: TwoSectionGradeSource(
+          failingSubjects: failing,
+          maxFailuresBySubject: {
+            TwoSectionGradeSource.sectionA: 20,
+            TwoSectionGradeSource.sectionB: 20,
+          },
+          failure: const ClassicFormatException('injected format failure'),
+        ),
+        classicCredentials: _FixedOwnerCreds(
+          const ClassicCredentials(username: 'alice', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      )..classicLinked = true;
+      addTearDown(state.dispose);
+      await state.login('student', 'password');
+
+      await state.refreshGrades();
+      expect(state.classicCacheStatus.phase, ClassicSyncPhase.partial);
+      final partial = (await cache.read(scope)).entry('grades')!;
+      expect(partial.lastOutcome, ClassicCacheOutcome.partial);
+      expect(partial.hasData, isTrue);
+
+      failing.add(TwoSectionGradeSource.sectionB);
+      await state.refreshGrades();
+      final failed = (await cache.read(scope)).entry('grades')!;
+      expect(failed.lastOutcome, ClassicCacheOutcome.failed);
+      expect(failed.data, partial.data);
+      expect(state.classicCacheStatus.phase, ClassicSyncPhase.failed);
+      expect(state.classicCacheStatus.lastOutcome, ClassicCacheOutcome.failed);
+      expect(state.classicCacheStatus.hasCachedData, isTrue);
+    },
+  );
+
+  test(
     'a superseded grades load releases only its own cached pass marker',
     () async {
       final temp = await Directory.systemTemp.createTemp('spigaa-state-pass-');
@@ -796,6 +846,8 @@ void main() {
       expect(entry!.lastOutcome, ClassicCacheOutcome.success);
       // Load 1 still owns a live pass, so the marker must stay running.
       expect(entry.refreshRunning, isTrue);
+      expect(state.classicCacheStatus.refreshRunning, isTrue);
+      expect(state.classicCacheStatus.lastOutcome, ClassicCacheOutcome.success);
 
       // Releasing the held load: it finishes stale and must release only its
       // own ownership without overwriting load 2's settled outcome.
@@ -807,6 +859,9 @@ void main() {
       expect(entry.refreshPassIds, isEmpty);
       expect(entry.lastOutcome, ClassicCacheOutcome.success);
       expect(entry.completeness, ClassicCacheCompleteness.complete);
+      expect(state.classicCacheStatus.refreshRunning, isFalse);
+      expect(state.classicCacheStatus.phase, ClassicSyncPhase.success);
+      expect(state.classicCacheStatus.lastOutcome, ClassicCacheOutcome.success);
     },
   );
 

@@ -308,32 +308,31 @@ class ClassicAcademicSyncService {
     final hasFailedEntry = entries.any(
       (entry) => entry.lastOutcome == ClassicCacheOutcome.failed,
     );
-    // A failed entry alongside any resource that succeeded (or partially
-    // succeeded) in the snapshot is a mixed result: partial, not total
-    // failure. An active failed run summary (all requested work failed) stays
-    // authoritative even when older successful entries remain cached, but a
-    // summary whose failed resources were partly recovered is now mixed.
-    final hasSomeSuccess =
-        entries.any(
-          (entry) =>
-              entry.lastOutcome == ClassicCacheOutcome.success ||
-              entry.lastOutcome == ClassicCacheOutcome.empty ||
-              entry.lastOutcome == ClassicCacheOutcome.partial,
-        ) ||
-        grades?.completeness == ClassicCacheCompleteness.partial;
-    final mixedEntryFailure = hasFailedEntry && hasSomeSuccess;
+    // Only a settled resource outcome or run summary can establish that a
+    // pass was mixed. Other cached entries may come from unrelated attempts.
+    final hasPartialEntry = entries.any(
+      (entry) => entry.lastOutcome == ClassicCacheOutcome.partial,
+    );
     final summaryHasSettledOutcome = summaryFailed || summaryPartial || summaryAuthRequired;
+    final gradeAttempt = grades?.lastAttemptAt;
+    final summaryAttempt = summary?.lastAttemptAt;
+    // A full sync writes its summary after settling grades. An earlier
+    // summary cannot supply successes to a later, failed grades pass.
+    final gradeFailureAfterSummary =
+        grades?.lastOutcome == ClassicCacheOutcome.failed &&
+        gradeAttempt != null &&
+        summaryAttempt != null &&
+        gradeAttempt.isAfter(summaryAttempt);
     final hasFailed =
-        summaryFailed && !summaryRecoveredSome ||
-        (!summaryHasSettledOutcome && hasFailedEntry && !hasSomeSuccess);
+        gradeFailureAfterSummary ||
+        (summaryFailed && !summaryRecoveredSome) ||
+        (!summaryHasSettledOutcome && hasFailedEntry && !hasPartialEntry);
     final hasPartial =
         summaryPartial ||
         summaryRecoveredSome ||
-        mixedEntryFailure ||
-        entries.any(
-          (entry) => entry.lastOutcome == ClassicCacheOutcome.partial,
-        ) ||
-        grades?.completeness == ClassicCacheCompleteness.partial;
+        hasPartialEntry ||
+        (grades?.lastOutcome == null &&
+            grades?.completeness == ClassicCacheCompleteness.partial);
     final latestEntryOutcome = entries.isEmpty
         ? null
         : entries.reduce((a, b) {

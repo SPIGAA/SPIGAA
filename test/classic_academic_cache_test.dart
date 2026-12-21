@@ -1316,6 +1316,22 @@ void main() {
       expect(mixedStatus.phase, ClassicSyncPhase.partial);
       expect(mixedStatus.lastOutcome, ClassicCacheOutcome.partial);
 
+      final t4 = t3.add(const Duration(minutes: 1));
+      final laterGradeFailure = ClassicCacheSnapshot(
+        schemaVersion: classicCacheSchemaVersion,
+        accountScope: mixed.accountScope,
+        revision: mixed.revision + 1,
+        savedAt: t4,
+        entries: {
+          ...mixed.entries,
+          'grades': entry('grades', ClassicCacheOutcome.failed, t4),
+        },
+        recentChanges: const [],
+      );
+      final laterStatus = sync.statusFromSnapshot(laterGradeFailure);
+      expect(laterStatus.phase, ClassicSyncPhase.failed);
+      expect(laterStatus.lastOutcome, ClassicCacheOutcome.failed);
+
       // A run where nothing requested succeeded stays failed even with older
       // successful cached entries.
       final allFailed = ClassicCacheSnapshot(

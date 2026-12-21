@@ -661,7 +661,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> _finishCachedGradesRefresh(
     ({String scope, String passId})? pass, {
+    required int sessionEpoch,
     required bool succeededAll,
+    required bool anySucceeded,
     String? errorKind,
     bool authRequired = false,
     required bool Function() isCurrent,
@@ -672,12 +674,33 @@ class AppState extends ChangeNotifier {
         pass.scope,
         passId: pass.passId,
         succeededAll: succeededAll,
+        anySucceeded: anySucceeded,
         errorKind: errorKind,
         authRequired: authRequired,
         isCurrent: isCurrent,
       );
+      if (sessionEpoch != _sessionEpoch ||
+          !classicLinked ||
+          _isDisposed ||
+          pass.scope != _classicCacheScope) {
+        return;
+      }
+      final status = _classicSync!.statusFromSnapshot(
+        result.snapshot,
+        refreshing: _classicCacheRefreshInFlight,
+      );
       if (isCurrent()) {
-        _updateClassicStatusFromSnapshot(result.snapshot);
+        _setClassicCacheStatus(status);
+      } else if (_classicCacheStatus.refreshRunning && !status.refreshRunning) {
+        // This pass only released its marker. Keep the newer pass's outcome.
+        _setClassicCacheStatus(
+          _classicCacheStatus.copyWith(
+            refreshRunning: false,
+            phase: _classicCacheStatus.phase == ClassicSyncPhase.refreshing
+                ? status.phase
+                : _classicCacheStatus.phase,
+          ),
+        );
       }
     } catch (e) {
       appLog('cache: finish grades refresh failed (${e.runtimeType})');
@@ -2400,7 +2423,9 @@ class AppState extends ChangeNotifier {
     List<RestGradeRecord>? restRecords;
     MappedApiGrades? mappedRest;
     var restApplied = false;
-    bool cacheCurrent() => _isCurrentGradesOp(request, epoch);
+    final sessionEpoch = _sessionEpoch;
+    bool cacheCurrent() =>
+        sessionEpoch == _sessionEpoch && _isCurrentGradesOp(request, epoch);
     final cachePassFuture = _beginCachedGradesRefresh(isCurrent: cacheCurrent);
     // Subject cache writes launched from the grade callbacks, drained before
     // the cached pass settles so a failed write is never reported fresh.
@@ -2761,7 +2786,11 @@ class AppState extends ChangeNotifier {
       }
       await _finishCachedGradesRefresh(
         cachePass,
+        sessionEpoch: sessionEpoch,
         succeededAll: cacheSucceededAll,
+        // Live reports and authoritative empty results count even when a
+        // cache write fails. Retained grades do not count.
+        anySucceeded: classicResolved.isNotEmpty,
         errorKind: cacheErrorKind,
         authRequired: cacheAuthRequired,
         isCurrent: cacheCurrent,
