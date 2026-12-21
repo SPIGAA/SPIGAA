@@ -3,6 +3,7 @@
 /// Pure Dart on purpose: no Flutter import, so `tool/` scripts can reuse it.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -22,6 +23,22 @@ class AuthService {
   /// Per-request timeout; injectable so tests don't wait 20s.
   final Duration timeout;
   final Map<String, String> _cookies = {};
+  Future<void> _operationTail = Future<void>.value();
+
+  /// Serializes login and refresh operations because both mutate the shared
+  /// cookie jar. Primary-session recovery may run while an API refresh is in
+  /// flight; sharing the queue prevents one flow from corrupting the other.
+  Future<T> _serialize<T>(Future<T> Function() operation) async {
+    final previous = _operationTail;
+    final gate = Completer<void>();
+    _operationTail = gate.future;
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      gate.complete();
+    }
+  }
 
   // Test/diagnostic hooks (tool/verify_flow.dart).
   Map<String, String> get debugCookies => Map.unmodifiable(_cookies);
@@ -107,7 +124,10 @@ class AuthService {
   }
 
   /// Logs in with username/password against the IFSC auth server.
-  Future<Session> login(String username, String password) async {
+  Future<Session> login(String username, String password) =>
+      _serialize(() => _login(username, password));
+
+  Future<Session> _login(String username, String password) async {
     authLog('login started @ ${Uri.parse(AppConfig.authBase).host}');
     _cookies.clear();
 
@@ -271,7 +291,10 @@ class AuthService {
     return session;
   }
 
-  Future<Session> refresh(Session session) async {
+  Future<Session> refresh(Session session) =>
+      _serialize(() => _refresh(session));
+
+  Future<Session> _refresh(Session session) async {
     final res = await _send(
       http.Request('POST', Uri.parse('${AppConfig.authBase}/oauth/token'))
         ..followRedirects = false

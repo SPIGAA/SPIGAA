@@ -14,6 +14,14 @@
 Redirects and cookies are handled explicitly so the callback and replacement session cookie are not
 lost. A 401 triggers one token refresh and one retry.
 
+When the refresh token is rejected, `ApiClient` asks `AppState` to reauthenticate once with the
+saved account credentials and retries the failed request. Reauthentication is single-flight and
+requires a durable `session_account_binding` matching the persisted session record and the saved
+credential username, so stale credentials from an interrupted logout or account switch can never
+silently sign in another account. Rejected credentials stop automatic attempts; transient
+network/server failures keep the session and remain retryable. Logout clears the binding and saved
+credentials, disabling automatic reauthentication.
+
 The provider-approved OAuth client values are embedded in the app. They are public in a distributed
 mobile binary and must not be treated as confidential.
 

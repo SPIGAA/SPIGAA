@@ -26,6 +26,7 @@ import 'package:spigaa/integration/launcher/today_widget_sync.dart';
 import 'package:spigaa/models.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 import 'package:spigaa/state/service_health_controller.dart';
+import 'package:spigaa/state/session_reauth.dart';
 import 'package:spigaa/state/ui/ui_state.dart';
 import 'package:spigaa/state/update_controller.dart';
 
@@ -57,6 +58,32 @@ enum _LogoutOutcome {
   sessionRemovalFailed,
   credentialRemovalFailed,
 }
+
+/// Result of the automatic SIGAA background authorization write.
+class _AutoAuthorizeOutcome {
+  const _AutoAuthorizeOutcome._(this.kind, {this.photo, this.linked = false});
+
+  static const skipped = _AutoAuthorizeOutcome._(_AutoAuthorizeKind.skipped);
+  static const failed = _AutoAuthorizeOutcome._(_AutoAuthorizeKind.failed);
+  static const unchanged = _AutoAuthorizeOutcome._(_AutoAuthorizeKind.unchanged);
+
+  factory _AutoAuthorizeOutcome.changed({
+    String? photo,
+    required bool linked,
+  }) => _AutoAuthorizeOutcome._(
+    _AutoAuthorizeKind.changed,
+    photo: photo,
+    linked: linked,
+  );
+
+  final _AutoAuthorizeKind kind;
+  final String? photo;
+  final bool linked;
+
+  bool get isChanged => kind == _AutoAuthorizeKind.changed;
+}
+
+enum _AutoAuthorizeKind { skipped, failed, unchanged, changed }
 
 /// Internal cache sink that forwards classic content to the persistent cache.
 /// Only called from [ClassicContentController] when [cacheSink] is provided.
@@ -1184,6 +1211,13 @@ class AppState extends ChangeNotifier {
   int _sessionEpoch = 0;
   Future<_LogoutOutcome>? _logoutInFlight;
 
+  /// Single-flight automatic primary-session reauthentication.
+  Future<Session>? _primaryReauthInFlight;
+
+  /// Session record whose saved credentials were rejected/missing. Repeated
+  /// API calls for that same expired session do not hammer the auth server.
+  String? _reauthBlockedRecord;
+
   /// Tail of the credentials save/clear chain. Null when no operation has run;
   /// created on demand so it is never bound to an earlier async zone.
   Future<void>? _classicCredentialsQueue;
@@ -1670,6 +1704,111 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Automatically authorizes the SIGAA background cache for the signed-in
+  /// account when the saved SIGAA credentials belong to that same account.
+  ///
+  /// This replaces the one-time manual Link requirement while keeping the
+  /// worker's owner/session/credential checks strict. A missing session-account
+  /// binding or mismatched credentials never grants authorization, and a stale
+  /// owner from another account is always cleared.
+  Future<void> _autoAuthorizeClassicForActiveAccount({required int epoch}) async {
+    final username = userProfile?.username;
+    if (username == null || username.isEmpty) return;
+
+    final previousOperation = _classicCredentialsQueue;
+    final completed = Completer<void>();
+    _classicCredentialsQueue = completed.future;
+    try {
+      if (previousOperation != null) await previousOperation;
+      if (epoch != _sessionEpoch || _logoutInFlight != null || userProfile?.username != username) {
+        return;
+      }
+
+      ClassicCredentials? credentials;
+      try {
+        credentials = await _classicCredentials.read();
+      } catch (error) {
+        appLog(
+          'classicAutoAuthorize: credentials unavailable '
+          '(${error.runtimeType})',
+        );
+      }
+      if (epoch != _sessionEpoch || _logoutInFlight != null || userProfile?.username != username) {
+        return;
+      }
+      final matchingCredentials = credentials != null && credentials.username == username;
+
+      final outcome = await SessionRecordStore.exclusive((prefs) async {
+        final sessionRaw = prefs.getString(_kToken);
+        if (sessionRaw == null || parseSessionRecord(sessionRaw) == null) {
+          return _AutoAuthorizeOutcome.skipped;
+        }
+        if (sessionAccountForRecord(prefs, sessionRaw) != username) {
+          return _AutoAuthorizeOutcome.skipped;
+        }
+
+        final previousOwner = classicLinkOwnerFor(prefs);
+        final previousLinked = prefs.getBool(_kClassicLinked) == true;
+        final staleOwner = previousOwner != null && previousOwner != username;
+        final staleLink = previousOwner == null && previousLinked;
+        final clearedStaleState = staleOwner || staleLink;
+        if (clearedStaleState) {
+          await prefs.remove(classicLinkOwnerPreferenceKey);
+          await prefs.remove(_kClassicLinked);
+          await prefs.remove(_kClassicPhoto);
+        }
+        if (!matchingCredentials) {
+          if (!clearedStaleState) return _AutoAuthorizeOutcome.skipped;
+          // The remove result only reports success; a cleared key is absent
+          // now, which is what both the foreground and worker require.
+          return _AutoAuthorizeOutcome.changed(photo: null, linked: false);
+        }
+
+        final linkedWrote = await prefs.setBool(_kClassicLinked, true);
+        final ownerWrote = await prefs.setString(
+          classicLinkOwnerPreferenceKey,
+          username,
+        );
+        if (!linkedWrote || !ownerWrote) {
+          appLog('classicAutoAuthorize: could not persist link authorization');
+          return _AutoAuthorizeOutcome.failed;
+        }
+        final photo = clearedStaleState ? null : prefs.getString(_kClassicPhoto);
+        final changed =
+            clearedStaleState ||
+            !previousLinked ||
+            previousOwner != username ||
+            classicLinked != true ||
+            classicPhotoUrl != ((photo == null || photo.isEmpty) ? null : photo);
+        return changed
+            ? _AutoAuthorizeOutcome.changed(
+                photo: photo == null || photo.isEmpty ? null : photo,
+                linked: true,
+              )
+            : _AutoAuthorizeOutcome.unchanged;
+      });
+      if (outcome.kind == _AutoAuthorizeKind.skipped || outcome.kind == _AutoAuthorizeKind.failed) {
+        return;
+      }
+      if (epoch != _sessionEpoch || _logoutInFlight != null) return;
+      if (outcome.isChanged) {
+        classicLinked = outcome.linked;
+        classicPhotoUrl = outcome.photo;
+        if (!_isDisposed) notifyListeners();
+      }
+      if (matchingCredentials) {
+        appLog('classicAutoAuthorize: background SIGAA sync authorized');
+      }
+      if (outcome.isChanged || matchingCredentials) {
+        unawaited(synchronizeClassicCacheBackgroundRefresh());
+      }
+    } catch (error) {
+      appLog('classicAutoAuthorize: failed (${error.runtimeType})');
+    } finally {
+      completed.complete();
+    }
+  }
+
   /// Called by the SIGAA link screen once the portal was reached.
   Future<void> markClassicLinked({
     String? photoUrl,
@@ -1770,6 +1909,8 @@ class AppState extends ChangeNotifier {
     }
 
     final epoch = ++_sessionEpoch;
+    _reauthBlockedRecord = null;
+    _primaryReauthInFlight = null;
     // A restore may attach a different account than the one that populated
     // any in-memory academic state. Invalidate it before starting the new
     // session's requests. The previous session's resolved cache scope and
@@ -1821,12 +1962,7 @@ class AppState extends ChangeNotifier {
         refreshToken: parts[1],
         expiresAt: DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2])),
       );
-      _api = ApiClient(
-        auth: _auth,
-        session: _session!,
-        client: _client,
-        healthObserver: _scopedHealthObserver(),
-      );
+      _api = _createApiClient(_session!);
     } catch (e) {
       if (epoch != _sessionEpoch) return;
       appLog(
@@ -1851,8 +1987,8 @@ class AppState extends ChangeNotifier {
       unawaited(_restoreClassicCacheForSession(epoch: epoch));
     } on AuthException catch (e) {
       if (epoch != _sessionEpoch) return;
-      if (e.kind == AuthFailure.sessionExpired) {
-        appLog('restore: saved session expired; requesting sign-in');
+      if (e.kind == AuthFailure.sessionExpired || e.kind == AuthFailure.badCredentials) {
+        appLog('restore: automatic session reauthentication failed; requesting sign-in');
         try {
           final outcome = await _beginLogout(
             expectedSessionRecord: raw,
@@ -1922,6 +2058,8 @@ class AppState extends ChangeNotifier {
     }
 
     final epoch = ++_sessionEpoch;
+    _reauthBlockedRecord = null;
+    _primaryReauthInFlight = null;
     _api = null;
     // The prior session's resolved cache scope and signed-out deletion handoff
     // belong to another identity; never attribute them to this account.
@@ -1945,17 +2083,13 @@ class AppState extends ChangeNotifier {
       final authenticatedSession = await _auth.login(username, password);
       if (epoch != _sessionEpoch) return;
       _session = authenticatedSession;
-      final api = ApiClient(
-        auth: _auth,
-        session: _session!,
-        client: _client,
-        healthObserver: _scopedHealthObserver(),
-      );
+      final api = _createApiClient(_session!);
       _api = api;
       if (await _persistIfCurrent(
             epoch: epoch,
             api: api,
             replaceExisting: true,
+            accountUsername: username,
           ) ==
           null) {
         return;
@@ -2003,6 +2137,10 @@ class AppState extends ChangeNotifier {
       if (epoch != _sessionEpoch || !identical(_api, api)) return;
       appLog('refresh FAILED [${e.kind.name}]');
       unawaited(markNextClassWidgetOffline());
+      if (e.kind == AuthFailure.badCredentials || e.kind == AuthFailure.sessionExpired) {
+        await logout();
+        return;
+      }
       _fail(e.kind, e.message);
     } catch (e) {
       if (epoch != _sessionEpoch || !identical(_api, api)) return;
@@ -2070,12 +2208,14 @@ class AppState extends ChangeNotifier {
       epoch: currentEpoch,
       api: api,
       expectedPersistedRecord: expectedPersistedRecord,
+      accountUsername: loadedProfile.username,
     );
     if (persistedRecord == null) return false;
     expectedPersistedRecord = persistedRecord;
     if (!isCurrent()) return false;
     status = AppStatus.ready;
     notifyListeners();
+    unawaited(_autoAuthorizeClassicForActiveAccount(epoch: currentEpoch));
     // Keep the launcher widget in sync; never blocks the UI.
     unawaited(
       pushTodayWidget(
@@ -2424,8 +2564,7 @@ class AppState extends ChangeNotifier {
     MappedApiGrades? mappedRest;
     var restApplied = false;
     final sessionEpoch = _sessionEpoch;
-    bool cacheCurrent() =>
-        sessionEpoch == _sessionEpoch && _isCurrentGradesOp(request, epoch);
+    bool cacheCurrent() => sessionEpoch == _sessionEpoch && _isCurrentGradesOp(request, epoch);
     final cachePassFuture = _beginCachedGradesRefresh(isCurrent: cacheCurrent);
     // Subject cache writes launched from the grade callbacks, drained before
     // the cached pass settles so a failed write is never reported fresh.
@@ -2963,11 +3102,134 @@ class AppState extends ChangeNotifier {
     return completer.future;
   }
 
+  ApiClient _createApiClient(Session session) {
+    late final ApiClient api;
+    api = ApiClient(
+      auth: _auth,
+      session: session,
+      client: _client,
+      healthObserver: _scopedHealthObserver(),
+      reauthenticate: (expired) => _renewPrimarySession(api, expired),
+    );
+    return api;
+  }
+
+  /// Automatically logs in again with the saved credentials when the primary
+  /// meu IFSC session expires. Concurrent callers share one attempt; logout,
+  /// account switches, missing credentials, and rejected passwords stop it.
+  Future<Session> _renewPrimarySession(ApiClient caller, Session expired) {
+    if (!identical(_api, caller)) {
+      return Future<Session>.error(
+        AuthException(
+          friendlyMessage(AuthFailure.sessionExpired),
+          kind: AuthFailure.sessionExpired,
+          hop: 'reauth',
+          cause: 'stale api client',
+        ),
+      );
+    }
+    final inFlight = _primaryReauthInFlight;
+    if (inFlight != null) return inFlight;
+
+    final completer = Completer<Session>();
+    final future = completer.future;
+    _primaryReauthInFlight = future;
+    unawaited(() async {
+      final epoch = _sessionEpoch;
+      String? attemptedRecord;
+      bool attemptCurrent() =>
+          epoch == _sessionEpoch && identical(_api, caller) && _logoutInFlight == null;
+      try {
+        if (_logoutInFlight != null) {
+          throw AuthException(
+            friendlyMessage(AuthFailure.sessionExpired),
+            kind: AuthFailure.sessionExpired,
+            hop: 'reauth',
+            cause: 'logout in progress',
+          );
+        }
+        final expectedRecord = await SessionRecordStore.exclusive(
+          (prefs) async => prefs.getString(_kToken),
+        );
+        if (expectedRecord == null) {
+          throw AuthException(
+            friendlyMessage(AuthFailure.sessionExpired),
+            kind: AuthFailure.sessionExpired,
+            hop: 'reauth',
+            cause: 'no saved session',
+          );
+        }
+        if (_reauthBlockedRecord == expectedRecord) {
+          throw AuthException(
+            friendlyMessage(AuthFailure.badCredentials),
+            kind: AuthFailure.badCredentials,
+            hop: 'reauth',
+            cause: 'previous saved-credential login failed',
+          );
+        }
+        attemptedRecord = expectedRecord;
+        appLog('reauth: primary session expired; using saved credentials');
+        final renewed = await reauthenticateSavedSession(
+          expectedRecord: expectedRecord,
+          auth: _auth,
+          credentialsStore: _classicCredentials,
+          isCurrent: attemptCurrent,
+        );
+        if (!attemptCurrent()) {
+          throw AuthException(
+            friendlyMessage(AuthFailure.sessionExpired),
+            kind: AuthFailure.sessionExpired,
+            hop: 'reauth',
+            cause: 'session changed during reauthentication',
+          );
+        }
+        caller.session = renewed;
+        _session = renewed;
+        _reauthBlockedRecord = null;
+        appLog('reauth: primary session restored');
+        if (!_isDisposed) notifyListeners();
+        if (!completer.isCompleted) completer.complete(renewed);
+      } on AuthException catch (error) {
+        if (error.kind == AuthFailure.badCredentials || error.kind == AuthFailure.sessionExpired) {
+          // Only remember a failure that belongs to the still-current attempt.
+          // A superseded attempt (logout/restore/record rotation) must not
+          // block automatic reauthentication for the next valid session.
+          if (attemptedRecord != null && attemptCurrent()) {
+            try {
+              final current = await SessionRecordStore.exclusive(
+                (prefs) async => prefs.getString(_kToken),
+              );
+              if (current != null &&
+                  (error.kind == AuthFailure.badCredentials || current == attemptedRecord)) {
+                _reauthBlockedRecord = current;
+              }
+            } catch (_) {
+              // Blocking is an optimization; failure classification remains.
+            }
+          }
+        }
+        appLog('reauth: failed (${error.kind.name})');
+        if (!completer.isCompleted) completer.completeError(error);
+      } catch (error, stackTrace) {
+        appLog('reauth: failed (${error.runtimeType})');
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      } finally {
+        if (identical(_primaryReauthInFlight, future)) {
+          _primaryReauthInFlight = null;
+        }
+      }
+    }());
+    return future;
+  }
+
   Future<String?> _persistIfCurrent({
     required int epoch,
     required ApiClient api,
     String? expectedPersistedRecord,
     bool replaceExisting = false,
+    String? accountUsername,
   }) async {
     return SessionRecordStore.exclusive((prefs) async {
       if (epoch != _sessionEpoch || !identical(_api, api)) return null;
@@ -2984,7 +3246,13 @@ class AppState extends ChangeNotifier {
         _session = latestSession;
         return previousRaw;
       }
+      // Carry the account binding across same-account token rotations. New
+      // sign-ins provide the authenticated username explicitly and replace
+      // any previous account binding.
+      final bindingUsername =
+          accountUsername ?? (replaceExisting ? null : sessionAccountForRecord(prefs, previousRaw));
       if (replaceExisting && previousRaw != raw) {
+        await prefs.remove(sessionAccountBindingKey);
         await prefs.remove(sessionOwnerKey);
         await prefs.remove(sessionOwnerTransferKey);
         await prefs.reload();
@@ -3014,11 +3282,27 @@ class AppState extends ChangeNotifier {
           continue;
         }
 
+        // Bind before publishing the session so a crash between the writes
+        // disables automatic reauthentication rather than authorizing the
+        // wrong account.
+        final bindingWrote = bindingUsername == null
+            ? await prefs.remove(sessionAccountBindingKey)
+            : await writeSessionAccountBinding(prefs, raw, bindingUsername);
+        if (!bindingWrote) {
+          throw StateError('The session account binding could not be saved.');
+        }
         final wrote = await prefs.setString(_kToken, raw);
         if (!wrote) {
           await prefs.reload();
           if (epoch != _sessionEpoch || !identical(_api, api)) return null;
           if (prefs.getString(_kToken) != raw) {
+            if (persistedRaw != null && bindingUsername != null) {
+              await writeSessionAccountBinding(
+                prefs,
+                persistedRaw,
+                bindingUsername,
+              );
+            }
             throw StateError('The session record could not be saved.');
           }
         }
@@ -3207,9 +3491,14 @@ class AppState extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         final linkedRemoved = await prefs.remove(_kClassicLinked);
         final photoRemoved = await prefs.remove(_kClassicPhoto);
-        // Owner-bound background authorization must die with the link.
-        await prefs.remove(classicLinkOwnerPreferenceKey);
-        if (!linkedRemoved || !photoRemoved) {
+        // Owner-bound background authorization and automatic primary
+        // reauthentication must die with the explicit logout.
+        final ownerRemoved = await prefs.remove(classicLinkOwnerPreferenceKey);
+        final bindingRemoved = await prefs.remove(sessionAccountBindingKey);
+        if (!linkedRemoved ||
+            !photoRemoved ||
+            !ownerRemoved ||
+            !bindingRemoved) {
           throw StateError('The classic link preferences were not removed.');
         }
       } catch (error) {
@@ -3317,6 +3606,8 @@ class AppState extends ChangeNotifier {
     if (pendingLogout != null) return pendingLogout;
 
     final epoch = ++_sessionEpoch;
+    _reauthBlockedRecord = null;
+    _primaryReauthInFlight = null;
     final logout = _performLogout(
       epoch,
       expectedSessionRecord: expectedSessionRecord,

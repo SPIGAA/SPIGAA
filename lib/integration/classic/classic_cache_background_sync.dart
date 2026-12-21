@@ -589,6 +589,7 @@ Future<bool> runClassicCacheBackgroundSync({
       if (owner == null) return null;
       final raw = prefs.getString(sessionRecordKey);
       if (raw == null || parseSessionRecord(raw) == null) return null;
+      if (sessionAccountForRecord(prefs, raw) != owner) return null;
       return (session: raw, owner: owner);
     });
     if (linkState == null) return true;
@@ -617,7 +618,8 @@ Future<bool> runClassicCacheBackgroundSync({
           return prefs.getBool(classicLinkedPreferenceKey) == true &&
               classicLinkOwnerFor(prefs) == credentials.username &&
               prefs.getString(sessionRecordKey) == expectedSession &&
-              parseSessionRecord(expectedSession) != null;
+              parseSessionRecord(expectedSession) != null &&
+              sessionAccountForRecord(prefs, expectedSession) == credentials.username;
         });
       } catch (_) {
         return false;

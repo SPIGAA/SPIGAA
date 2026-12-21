@@ -1,6 +1,7 @@
 // Background classic-cache sync: WorkManager scheduling/routing and the
 // worker lifecycle over fake classic transports and a temporary cache.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -153,6 +154,9 @@ class _RecordingWorkmanager extends WorkmanagerPlatform {
   }
 }
 
+String _bindingFor(String record, String username) =>
+    jsonEncode({'username': username, 'record': sessionOwnerFor(record)});
+
 String _gradeCourseBase() => fixture('course_base.html').replaceFirst(
   '/sigaa/ensino/turma/consultar_turma.jsf',
   '/sigaa/ava/index.jsf',
@@ -231,6 +235,7 @@ void main() {
     );
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -266,6 +271,7 @@ void main() {
 
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -325,6 +331,7 @@ void main() {
     final cache = ClassicAcademicCache(rootDirectory: temp);
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -361,6 +368,7 @@ void main() {
     final cache = ClassicAcademicCache(rootDirectory: temp);
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -385,6 +393,7 @@ void main() {
     final cache = ClassicAcademicCache(rootDirectory: temp);
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -414,6 +423,7 @@ void main() {
     final cache = ClassicAcademicCache(rootDirectory: temp);
     final mockValues = <String, Object>{
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     };
@@ -454,6 +464,7 @@ void main() {
     final scope = classicCacheAccountScope('alice');
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -528,6 +539,37 @@ void main() {
     expect(rejected.changed, isFalse);
   });
 
+  test('mismatched session account binding blocks worker scraping', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-binding-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    var sourceCalls = 0;
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'bob'),
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    });
+
+    final ok = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: _FakeCredentialsStore(
+        const ClassicCredentials(username: 'alice', password: 'secret'),
+      ),
+      sourceFactory: (_, _) {
+        sourceCalls++;
+        return _coreSource();
+      },
+    );
+
+    expect(ok, isTrue);
+    expect(sourceCalls, 0);
+    expect(
+      (await cache.read(classicCacheAccountScope('alice'))).entries,
+      isEmpty,
+    );
+  });
+
   test('mismatched link owner blocks worker scraping', () async {
     final temp = await Directory.systemTemp.createTemp('spigaa-bg-owner-');
     addTearDown(() => temp.delete(recursive: true));
@@ -535,6 +577,7 @@ void main() {
     var sourceCalls = 0;
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -574,6 +617,7 @@ void main() {
 
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
@@ -623,4 +667,5 @@ void main() {
     );
     expect(sourceCalls, 0);
   });
+
 }

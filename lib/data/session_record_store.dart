@@ -565,6 +565,66 @@ String? sessionOwnerFor(String? sessionRecord) => sessionRecord == null
     ? null
     : sha256.convert(utf8.encode(sessionRecord)).toString();
 
+/// Durable binding between the saved session record and the authenticated
+/// account it belongs to. Automatic primary-session reauthentication requires
+/// this binding to match both the current session record and the saved
+/// credentials, so stale credentials left by an interrupted logout or account
+/// switch can never silently sign the app into another account.
+const String sessionAccountBindingKey = 'session_account_binding';
+
+String _sessionAccountBindingValue(String username, String record) =>
+    jsonEncode({'username': username, 'record': sessionOwnerFor(record)});
+
+/// Returns the account bound to [record], or null when the binding is absent
+/// or belongs to a different session record.
+String? sessionAccountForRecord(SharedPreferences prefs, String? record) {
+  if (record == null) return null;
+  final raw = prefs.getString(sessionAccountBindingKey);
+  if (raw == null) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return null;
+    final username = decoded['username'];
+    final boundRecord = decoded['record'];
+    if (username is! String || username.isEmpty) return null;
+    if (boundRecord != sessionOwnerFor(record)) return null;
+    return username;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Persists the account binding for [record]. Returns whether the write was
+/// confirmed by the preferences implementation.
+Future<bool> writeSessionAccountBinding(
+  SharedPreferences prefs,
+  String record,
+  String username,
+) {
+  if (username.isEmpty) {
+    return prefs.remove(sessionAccountBindingKey);
+  }
+  return prefs.setString(
+    sessionAccountBindingKey,
+    _sessionAccountBindingValue(username, record),
+  );
+}
+
+/// Carries an existing account binding across a same-account token rotation.
+/// A missing/mismatched previous binding is removed rather than guessed.
+Future<bool> carrySessionAccountBinding(
+  SharedPreferences prefs, {
+  required String? previousRecord,
+  required String nextRecord,
+}) async {
+  final username = sessionAccountForRecord(prefs, previousRecord);
+  if (username == null) {
+    await prefs.remove(sessionAccountBindingKey);
+    return true;
+  }
+  return writeSessionAccountBinding(prefs, nextRecord, username);
+}
+
 Session? parseSessionRecord(String? record) {
   if (record == null) return null;
   final parts = record.split('|');
