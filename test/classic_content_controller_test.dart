@@ -614,6 +614,101 @@ void main() {
     );
 
     test(
+      'retained cached counts keep their provenance across a later failed refresh',
+      () async {
+        final source = FlakySource()
+          ..onGet(_portalPath, fixture('portal_two_courses.html'))
+          ..onPost(_courseOpenPath, fixture('course_base.html'))
+          ..onPost(_attendancePath, '<html><body>bad attendance page</body></html>')
+          ..onPost(_attendancePath, fixture('attendance.html'));
+        final sink = _RecordingCacheSink();
+        final controller = ClassicContentController(
+          source: source,
+          cacheSink: sink,
+        );
+        final sections = attendanceSections();
+        const cachedA = AbsenceList(list: [], totalAbsences: 3, maxAbsences: 20);
+        const cachedB = AbsenceList(list: [], totalAbsences: 4, maxAbsences: 20);
+        controller.hydrateFromCache(
+          attendance: [
+            SubjectAttendance(courseSection: sections.first, absences: cachedA),
+            SubjectAttendance(courseSection: sections.last, absences: cachedB),
+          ],
+        );
+
+        // A's page read fails (retained cached counts), B's read succeeds.
+        await controller.refreshAttendance();
+        var rows = controller.attendance!;
+        expect(rows, hasLength(2));
+        expect(rows.first.absences?.totalAbsences, 3);
+        expect(rows.first.error, isNotNull);
+        expect(rows.last.absences, isNotNull);
+        expect(rows.last.error, isNull);
+        // Only the fresh row is recorded to the cache.
+        expect(
+          sink.attendance!.single.courseSection.courseSectionId,
+          sections.last.courseSectionId,
+        );
+
+        // The next refresh fails entirely. The list still contains retained
+        // cache-backed counts, so they must survive as known-good fallback.
+        source
+          ..failGets = 1
+          ..getError = const ClassicTimeoutException();
+        await controller.refreshAttendance();
+
+        expect(controller.attendanceError, isNotNull);
+        rows = controller.attendance!;
+        expect(rows, hasLength(2));
+        expect(rows.first.absences?.totalAbsences, 3);
+        expect(rows.last.absences, isNotNull);
+        // The failed load recorded nothing to the cache.
+        expect(
+          sink.attendance!.single.courseSection.courseSectionId,
+          sections.last.courseSectionId,
+        );
+      },
+    );
+
+    test(
+      'fully live attendance clears the cache provenance',
+      () async {
+        final source = FlakySource()
+          ..onGet(_portalPath, fixture('portal_two_courses.html'))
+          ..onPost(_courseOpenPath, fixture('course_base.html'))
+          ..onPost(_attendancePath, fixture('attendance.html'));
+        final controller = ClassicContentController(source: source);
+        final sections = attendanceSections();
+        const cachedA = AbsenceList(list: [], totalAbsences: 3, maxAbsences: 20);
+        const cachedB = AbsenceList(list: [], totalAbsences: 4, maxAbsences: 20);
+        controller.hydrateFromCache(
+          attendance: [
+            SubjectAttendance(courseSection: sections.first, absences: cachedA),
+            SubjectAttendance(courseSection: sections.last, absences: cachedB),
+          ],
+        );
+
+        // Every row is replaced by live counts: no cache-backed row remains.
+        await controller.refreshAttendance();
+        expect(controller.attendance, hasLength(2));
+        expect(
+          controller.attendance!.every((row) => row.error == null),
+          isTrue,
+        );
+
+        // A later failed refresh has no cache-backed fallback to keep: the
+        // provenance was consumed when live data replaced every row.
+        source
+          ..failGets = 1
+          ..getError = const ClassicTimeoutException();
+        await controller.refreshAttendance();
+
+        expect(controller.attendanceError, isNotNull);
+        expect(controller.attendance, isNull);
+      },
+    );
+
+    test(
       'retry before any rows is a no-op with no transport request',
       () async {
         final source = attendanceSource();

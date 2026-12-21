@@ -63,6 +63,12 @@ class ClassicContentController extends ChangeNotifier {
   final _attendanceRetryOverrides = <String, SubjectAttendance>{};
   int _attendanceRetryEpoch = 0;
 
+  /// Row ids whose visible absence counts came from the persistent cache and
+  /// have not been replaced by live reads yet. Tracked per row so a partial
+  /// refresh that retains cached counts keeps their cache provenance: a later
+  /// failed refresh must not wipe rows that are still cache-backed.
+  final _attendanceCacheBackedIds = <String>{};
+
   int _epoch = 0;
   bool _disposed = false;
   bool _notificationPending = false;
@@ -225,6 +231,11 @@ class ClassicContentController extends ChangeNotifier {
           if (index >= 0) {
             next[index] = result;
             _attendance.value = List<SubjectAttendance>.unmodifiable(next);
+            // A live retry result replaces that row's cached counts; when no
+            // cache-backed row remains the slot is fully live again.
+            if (result.absences != null && _attendanceCacheBackedIds.remove(id)) {
+              if (_attendanceCacheBackedIds.isEmpty) _attendance.fromCache = false;
+            }
           }
         }
         // The summary that owned this row may still be loading and would
@@ -328,11 +339,17 @@ class ClassicContentController extends ChangeNotifier {
         // not fresh success for the cache: exclude them so their original
         // freshness metadata is preserved.
         final retainedIds = <String>{};
+        // Rows still carrying cache-derived counts after this load keep their
+        // provenance; live counts (including retry results) consume it.
+        final nextCacheBackedIds = <String>{};
         for (final row in result) {
           final id = row.courseSection.courseSectionId;
           final preserved = knownGood[id];
           if (row.absences == null && preserved != null) {
             retainedIds.add(id);
+            if (_attendanceCacheBackedIds.contains(id)) {
+              nextCacheBackedIds.add(id);
+            }
             merged.add(
               SubjectAttendance(
                 courseSection: preserved.courseSection,
@@ -362,14 +379,18 @@ class ClassicContentController extends ChangeNotifier {
             } else {
               merged[index] = entry.value;
               retainedIds.remove(entry.key);
+              nextCacheBackedIds.remove(entry.key);
             }
           } else {
             merged.add(entry.value);
           }
         }
+        _attendanceCacheBackedIds
+          ..clear()
+          ..addAll(nextCacheBackedIds);
         slot
           ..value = List<SubjectAttendance>.unmodifiable(merged)
-          ..fromCache = false
+          ..fromCache = _attendanceCacheBackedIds.isNotEmpty
           ..loading = false;
         _attendanceProgress = null;
         _attendanceRetryOverrides.clear();
@@ -457,6 +478,12 @@ class ClassicContentController extends ChangeNotifier {
       _attendance
         ..value = attendance
         ..fromCache = true;
+      _attendanceCacheBackedIds
+        ..clear()
+        ..addAll([
+          for (final row in attendance)
+            if (row.absences != null) row.courseSection.courseSectionId,
+        ]);
       changed = true;
     }
     if (changed) _notify();
@@ -585,6 +612,7 @@ class ClassicContentController extends ChangeNotifier {
     _activities.reset();
     _academicSummary.reset();
     _attendance.reset();
+    _attendanceCacheBackedIds.clear();
     _attendanceProgress = null;
     _invalidateAttendanceRetries();
   }
