@@ -37,6 +37,23 @@ class _StubCredentials extends ClassicCredentialsStore {
   Future<void> clear() async {}
 }
 
+/// Credential store whose read always fails, modeling an unreadable secure
+/// storage during restore (distinct from a genuinely missing owner).
+class _FailingReadCredentials extends ClassicCredentialsStore {
+  _FailingReadCredentials(this.credentials);
+
+  final ClassicCredentials? credentials;
+
+  @override
+  Future<ClassicCredentials?> read() async => throw StateError('injected credential read failure');
+
+  @override
+  Future<void> save(String username, String password) async {}
+
+  @override
+  Future<void> clear() async {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -199,6 +216,91 @@ void main() {
       expect(state.classicContent.courses?.single.name, 'Cached Course');
       state.viewCachedClassicData();
       expect(state.viewingCachedData, isTrue);
+    },
+  );
+
+  test(
+    'a failed credential read defers outstanding cache deletions on restore',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-restore-defer-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final bobScope = classicCacheAccountScope('bob');
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A', name: 'Alice Cache'),
+      ]);
+      await sync.recordCourseSections(bobScope, const [
+        CourseSection(courseSectionId: 'B', name: 'Bob Cache'),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        'session_json': 'saved-access|saved-refresh|1900000000000',
+        classicLinkedPreferenceKey: true,
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+      final client = MockClient((_) async => http.Response('Unavailable', 503));
+      // Bob is the active account, but the credential read fails: the restore
+      // cannot verify which outstanding scope belongs to the offline account.
+      final state = AppState(
+        client: client,
+        classicCredentials: _FailingReadCredentials(
+          const ClassicCredentials(username: 'bob', password: 'pw'),
+        ),
+        classicCache: cache,
+        classicSync: sync,
+      );
+      addTearDown(state.dispose);
+
+      await state.restore();
+      expect(state.status, AppStatus.restoreError);
+
+      // An unreadable owner must not authorize draining the ledger: alice's
+      // outstanding deletion and both caches stay intact for a later retry.
+      expect((await cache.read(aliceScope)).entries, isNotEmpty);
+      expect((await cache.read(bobScope)).entries, isNotEmpty);
+      expect(
+        (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey),
+        [aliceScope],
+      );
+    },
+  );
+
+  test(
+    'genuinely missing credentials still drain outstanding scopes on restore',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('spigaa-restore-drain-');
+      addTearDown(() => temp.delete(recursive: true));
+      final aliceScope = classicCacheAccountScope('alice');
+      final cache = ClassicAcademicCache(rootDirectory: temp);
+      final sync = ClassicAcademicSyncService(cache: cache);
+      await sync.recordCourseSections(aliceScope, const [
+        CourseSection(courseSectionId: 'A', name: 'Alice Cache'),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        'session_json': 'saved-access|saved-refresh|1900000000000',
+        classicLinkedPreferenceKey: true,
+        classicPendingCacheDeletionsKey: <String>[aliceScope],
+      });
+      final client = MockClient((_) async => http.Response('Unavailable', 503));
+      // The read succeeds and reports no owner: nothing is being viewed
+      // offline, so the outstanding obligation can be drained safely.
+      final state = AppState(
+        client: client,
+        classicCredentials: _StubCredentials(),
+        classicCache: cache,
+        classicSync: sync,
+      );
+      addTearDown(state.dispose);
+
+      await state.restore();
+      expect(state.status, AppStatus.restoreError);
+
+      expect((await cache.read(aliceScope)).entries, isEmpty);
+      expect(
+        (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey),
+        isEmpty,
+      );
     },
   );
 

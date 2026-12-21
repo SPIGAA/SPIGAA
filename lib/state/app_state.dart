@@ -204,23 +204,32 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Gets the classic cache scope for the current account.
-  /// Returns null if not linked, cache unavailable, or credentials missing.
-  Future<String?> _getClassicCacheScope() async {
+  /// Resolves the classic cache scope for the current account, preserving
+  /// whether the credential read itself failed. A failed read is not the same
+  /// as a genuinely missing owner: callers that delete outstanding scopes must
+  /// defer instead of treating null as permission to drain everything.
+  Future<({String? scope, bool credentialsReadFailed})> _resolveClassicCacheScope() async {
     if (!classicLinked || _classicCache == null || _classicSync == null) {
-      return null;
+      return (scope: null, credentialsReadFailed: false);
     }
     try {
       final credentials = await _classicCredentials.read();
-      if (credentials == null) return null;
+      if (credentials == null) {
+        return (scope: null, credentialsReadFailed: false);
+      }
       final scope = classicCacheAccountScope(credentials.username);
       _classicCacheScope = scope;
-      return scope;
+      return (scope: scope, credentialsReadFailed: false);
     } catch (e) {
       appLog('cache: credentials unavailable (${e.runtimeType})');
-      return null;
+      return (scope: null, credentialsReadFailed: true);
     }
   }
+
+  /// Gets the classic cache scope for the current account.
+  /// Returns null if not linked, cache unavailable, credentials missing, or
+  /// credentials unreadable.
+  Future<String?> _getClassicCacheScope() async => (await _resolveClassicCacheScope()).scope;
 
   Future<void> _recordCacheSafely(
     String label,
@@ -567,10 +576,18 @@ class AppState extends ChangeNotifier {
     // This runs independently of the in-memory scope and of foreground
     // hydration state, so obligations recorded before a process death are
     // still honored here.
-    final activeScope = await _getClassicCacheScope();
+    final scopeResolution = await _resolveClassicCacheScope();
     if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
-    if (activeScope != null) await _removePendingCacheDeletionScope(activeScope);
-    await _drainPendingCacheDeletions(exclude: activeScope);
+    final activeScope = scopeResolution.scope;
+    if (scopeResolution.credentialsReadFailed) {
+      // Without a readable owner we cannot tell whether an outstanding ledger
+      // scope is the active offline account. Defer the drain so a transient
+      // credential read failure can never delete the cache being viewed.
+      appLog('cache: pending deletions deferred (credentials unavailable)');
+    } else {
+      if (activeScope != null) await _removePendingCacheDeletionScope(activeScope);
+      await _drainPendingCacheDeletions(exclude: activeScope);
+    }
     if (epoch != _sessionEpoch || !classicLinked || _isDisposed) return;
     // Recover a grades refresh marker abandoned by a dead process; a live
     // refresh's fresh lease is never touched.
