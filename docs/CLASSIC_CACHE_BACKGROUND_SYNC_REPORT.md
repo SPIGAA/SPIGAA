@@ -27,6 +27,40 @@ Classic SIGAA transport (ClassicHtmlSource)
 
 ---
 
+## 1.1 Foreground-service notification and dynamic progress (2026-12-21)
+
+**Ownership and configuration**
+- WorkManager remains the scheduler: task `syncClassicAcademicCache`, unique periodic work `spigaaPeriodicClassicSync`, 1 h interval, `NetworkType.connected`, exponential backoff 15 min, no credentials in `inputData`.
+- The worker is promoted with `ForegroundServiceConfig(..., foregroundServiceType: ForegroundServiceType.dataSync)`; `android/gradle.properties` sets `workmanager.enableDataSyncForegroundService=true` so the merged manifest declares `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, and `POST_NOTIFICATIONS`.
+- Dedicated channel `spigaa_classic_cache_sync` (localized name, `IMPORTANCE_LOW`, no sound/vibration, no badge) and stable notification ID `0x5350` (21328). WorkManager's `SystemForegroundService` owns posting and removal, so the ongoing notification exists only while a real sync worker runs.
+- The notification is ongoing (`setOngoing(true)`, `ONGOING_EVENT | NO_CLEAR | FOREGROUND_SERVICE`) but the app does not promise it is non-dismissible. If the system/user dismisses or hides it, the native bridge returns `false` and never re-posts it; the sync itself continues unaffected.
+
+**Dynamic bridge (`packages/spigaa_cache_notification`)**
+- `workmanager`'s `reportProgress` persists/forwards progress but does not update the foreground notification. A local Android-only Flutter plugin exposes MethodChannel `spigaa/cache_notification`; Flutter auto-registers it in both the UI engine and the WorkManager background engine, so no `MainActivity` channel is needed in the background.
+- `NotificationTokenStore` is process-shared and fences operations with tokens: `begin()` returns a fresh token and supersedes older ones; `update(token, ...)` only writes when the token is current, `POST_NOTIFICATIONS` is granted (API 33+), and an active notification with ID `0x5350` belonging to this package exists. It never re-posts a missing/dismissed notification; `SecurityException` is swallowed as `false`.
+- `CacheNotificationController.update` builds a `NotificationCompat` progress notification on the same channel/ID with localized title/text, determinate `setProgress(total, completed, false)` when a reliable total exists, otherwise `setProgress(0, 0, true)`, plus `setOnlyAlertOnce(true)`, `setSilent(true)`, `setAutoCancel(false)`, `setForegroundServiceBehavior(FOREGROUND_SERVICE_IMMEDIATE)`.
+- `end(token)` clears only the matching active token. `clearIfIdle()` cancels an orphaned notification only when no operation token is active (used by scheduling cancellation on logout/unlink/invalid ownership); while a worker owns the service it is a native no-op because WorkManager owns removal when the foreground service stops.
+- Dart `ClassicCacheNotificationReporter` serializes platform calls, coalesces identical consecutive progress reports, ignores reports after finish, swallows bridge errors, never lets notification failures alter the sync result, and always calls `end(token)` in `finally` (success, failure/retry, session switch). A native `false` (permission denied, dismissed, or a race before WorkManager posts the initial notification) does not disable later stage reports; native re-checks active ownership on every update, so later stages still appear once the notification is posted without ever recreating one.
+
+**Shared typed progress flow**
+- `lib/domain/classic_sync_progress.dart` defines `ClassicSyncProgressStage` (`preparing`, `loadingCourses`, `loadingGrades`, `loadingSummary`, `loadingNews`, `loadingActivities`, `finalizing`) and `ClassicSyncProgress(completed, total)` with `isDeterminate` (`total > 0 && completed != null`) and clamped `fraction`.
+- `ClassicAcademicSyncService.refreshClassicCore(onProgress:)` emits real stages only when work actually runs: `preparing`, `loadingCourses` before fetching sections, `loadingGrades` indeterminate then determinate from `gradeComponents(onProgress:)`, each `loadingSummary`/`loadingNews`/`loadingActivities` only for enabled resources before its fetch, and `finalizing` before writing the sync summary. Only grades are determinate; all other stages are indeterminate.
+- `lib/app/l10n.dart` provides shared `loadAppLocalizations()` and `ClassicSyncProgressL10n.classicSyncProgressMessage` using the en/pt ARB strings. The same formatter/state feeds both the Flutter UI (`AppState.classicSyncProgress`, `ClassicCard` text + `LinearProgressIndicator`) and the background notification; there is no second tracker.
+- No progress text includes credentials, cookies, tokens, usernames, student identifiers, course names, or grades.
+
+**Background-execution permission (battery-optimization exemption, 2026-12-21)**
+- Smartwatch-style request to run in the background at all times: manifest declares `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `MainActivity` exposes channel `spigaa/background_execution` (`isIgnoringBatteryOptimizations`, `requestIgnoreBatteryOptimizations`).
+- `requestIgnoreBatteryOptimizations` opens Android's system exemption dialog (`Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for `package:<id>`); on OEMs missing that dialog it falls back to `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`. Failures are swallowed and never block scheduling or sync.
+- Dart bridge `lib/integration/classic/background_execution_permission.dart` prompts at most once per install (`background_execution_prompted` preference) from the scheduler, only while the app is not already exempt. If declined, the SIGAA profile card shows a "Background activity is limited" notice with an "Allow" button that opens the same system request (re-checked on app resume).
+- Freshness TTL is 30 minutes; the periodic WorkManager cache sync runs every 1 hour (network-constrained, exponential backoff 15 min). WorkManager periodic timing is best-effort: OS batching/Doze and OEM battery managers can defer runs, so "fixed" means the configured repeat interval, not exact wall-clock execution.
+
+**Permission, restrictions, and failure behavior**
+- Android 13+ `POST_NOTIFICATIONS` is requested from `MainActivity` via channel `spigaa/notifications` when scheduling runs from the foreground (the background engine cannot request permissions). Denial/revocation never blocks scheduling or fails sync; notifications simply remain unavailable.
+- Android 8+ uses the low-importance channel; Android 14+ uses the declared `dataSync` foreground-service type. Android 12+ background-FGS-start restrictions still apply: normal WorkManager JobScheduler execution is allowed, while forcing a job with `cmd jobscheduler run -f` from a cached/force-stopped state can be denied (`Background started FGS: Disallowed`, e.g. `uidState CEM`/`TRNB`) and falls back to non-foreground execution without a notification. Android Settings Force stop still suspends all jobs until the user opens the app.
+- If permission is revoked, the notification is dismissed, or the platform bridge is unavailable, all bridge calls return `null`/`false` and are swallowed; cache writes, retry policy, account isolation, and session guards are unchanged.
+
+---
+
 ## 2. Resource Inventory
 
 | Resource key | Classic origin | Scope | Persisted data |
@@ -37,11 +71,11 @@ Classic SIGAA transport (ClassicHtmlSource)
 | `portalNews` | `ClassicApi.portalNews()` | account | `PortalNews` list |
 | `activities` | `ClassicApi.activities()` | account | `Activity` list |
 | `attendance:<id>` | `ClassicApi.attendanceFor()` | per section | `AbsenceList` |
-| `lessons:<id>` | `ClassicApi.lessons()` | per section | lessons with attachment name/link only |
-| `participants:<id>` | `ClassicApi.participants()` | per section | `ParticipantsPage` |
-| `courseNews:<id>` | `ClassicApi.courseNews()` | per section | id/title/dateText only |
-| `tasks:<id>` | `ClassicApi.tasks()` | per section | task fields without JsfForm |
-| `quizzes:<id>` | `ClassicApi.quizzes()` | per section | quiz fields without JsfForm |
+| `lessons:<id>` | `ClassicApi.lessons()` | per section | schema/codec only — no production writer |
+| `participants:<id>` | `ClassicApi.participants()` | per section | schema/codec only — no production writer |
+| `courseNews:<id>` | `ClassicApi.courseNews()` | per section | schema/codec only — no production writer |
+| `tasks:<id>` | `ClassicApi.tasks()` | per section | schema/codec only — no production writer |
+| `quizzes:<id>` | `ClassicApi.quizzes()` | per section | schema/codec only — no production writer |
 | `syncSummary` | synthetic (orchestration) | account | overall outcome + change log summary |
 
 **Storage layout:**
@@ -93,13 +127,15 @@ Classic SIGAA transport (ClassicHtmlSource)
 ## 5. Visible Status Behavior
 
 **UI** (`lib/features/profile/classic_card.dart`):
-- `ClassicCacheStatusCard` shows: phase (idle/refreshing/success/partial/failed/authRequired), freshness (6h TTL), last sync timestamp, change count, last error kind.
+- `ClassicCacheStatusCard` shows: phase (idle/refreshing/success/partial/failed/authRequired), freshness (30 min TTL), last sync timestamp, change count, last error kind.
 - Actions: "Refresh now" (disabled while refreshing), "Clear cache".
 - Localized (pt/en ARB keys added, `flutter gen-l10n` run).
 
-**AppState stream**: `classicCacheStatus` emits `ClassicCacheStatus` on every sync cycle.
+**AppState stream**: `classicCacheStatus` emits a `ClassicCacheStatus` on every sync cycle.
 
-**Device observation**: Card displayed `phase=success`, `freshness=<1m`, `changeCount=6`, last sync time; "Refresh now" triggered full foreground re-scrape; "Clear cache" deleted scope and card returned to `idle`.
+**Progress (foreground and background)**: While `phase == refreshing`, `ClassicCard` shows the shared localized stage text from `AppState.classicSyncProgress` and a `LinearProgressIndicator` using the shared fraction (determinate only for known grade totals, indeterminate otherwise). The background worker feeds its notification from the same `ClassicSyncProgress` stream and formatter.
+
+**Device observation**: Card displayed `phase=success`, `freshness=<1m`, `changeCount=6`, last sync time; "Refresh now" triggered full foreground re-scrape; "Clear cache" deleted scope and card returned to `idle`. During foreground/background refresh the progress stage text and bar updated from the same typed progress source.
 
 ---
 
@@ -115,14 +151,14 @@ Classic SIGAA transport (ClassicHtmlSource)
 - Profile card displayed status correctly; Refresh/Clear actions functional.
 
 **Background verification** (WorkManager + offscreen WebView, app process killed):
-- Unique periodic task `spigaaPeriodicClassicSync` (id 157) registered: 6h interval, `NetworkType.connected`, exponential backoff 15m.
+- Unique periodic task `spigaaPeriodicClassicSync` (id 157) registered: 6h interval at validation time (current schedule is 1 h), `NetworkType.connected`, exponential backoff 15m.
 - `inputData` contains only task name/unique name constants — **no credentials/tokens/cookies**.
 - Forced run via `cmd jobscheduler run -f -n androidx.work.systemjobscheduler` with app process killed:
   - WorkManager started fresh process (PID 7325, then 7879 on cold start).
   - `HeadlessClassicHtmlSource` created `OffscreenWebViewSession` → loaded SIGAA portal.
   - Login: filled `user.login`/`user.senha`, waited for `#btSubmit` enabled (Turnstile-gated), clicked.
   - Full classic scrape executed (9 grade reports, portal news, activities) → cache updated (revision 58→81).
-  - Worker returned `SUCCESS` → WorkManager `reschedule=false`, next run ~6h.
+  - Worker returned `SUCCESS` → WorkManager `reschedule=false`, next run scheduled for the interval (6h at validation time; now 1h).
 - Cold-start background run (no process, app not launched): identical success.
 - Process-death handling (verified): `am kill` terminated the process and
   `ForceStopRunnable` observed `ApplicationExitInfo` reason=10 (user-requested
@@ -136,6 +172,20 @@ Classic SIGAA transport (ClassicHtmlSource)
 - Network: no firewall blocking for UID 10242; socket cleanup observed via `InetDiagMessage`.
 
 **Feasibility conclusion**: **Offscreen WebView background transport is fully viable on Android 17**. No blocker encountered.
+
+### Foreground-service notification device validation (2026-12-21)
+
+- Release experimental arm64 APK installed over existing app data (`adb install -r`) on the same device (`1083d7e30409`, Android 17/API 37).
+- Triggered real WorkManager classic sync runs and captured `dumpsys notification --noredact` every ~0.5 s:
+  - Initial WorkManager notification: `channel=spigaa_classic_cache_sync`, `id=21328`, title `Updating SIGAA cache`, text `Syncing your academic data in the background.`, flags `ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE`, channel importance `2` (`IMPORTANCE_LOW`), no sensitive data.
+  - Dynamic updates observed in order across runs (fast stages may fall between `dumpsys` samples): `Loading courses...` (indeterminate), `Loading grades...` (indeterminate), `Loading grades (0/9)` through `Loading grades (8/9)` (determinate: `progress` 0–8, `progressMax` 9, `progressIndeterminate` false), `Loading academic summary...`, `Loading news...`, `Loading activities...` (indeterminate); updated flags included `ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE|SILENT`.
+  - Notification was removed by WorkManager when the worker finished, both for `SUCCESS` and `RETRY` (partial grades) outcomes; no orphaned notification remained.
+  - Notification text contained only localized stage labels/counts — no username, credentials, course names, grades, or student identifiers.
+- A start-up race found during device validation (first stage arriving before WorkManager posted its foreground notification) was fixed so a rejected early update no longer disables later stages; a repeat run confirmed progressive dynamic updates.
+- Background-execution permission validation: on app start the system dialog `Let app always run in background?` (`com.android.settings/.fuelgauge.RequestIgnoreBatteryOptimizations`) appeared for `SPIGAA Dev`; tapping `Allow` produced `dumpsys deviceidle whitelist` entry `user,com.SPIGAA.SPIGAA.dev,10242`.
+- Hourly interval validation: after re-registration, the WorkManager DB `WorkSpec.interval_duration` for `4a0f1ae3-7217-4626-aed7-105bdc8dfab8` was `3600000` ms (1 h).
+- Full background run with the app UI closed (HOME pressed; cache cleared to force real work): `Loading courses...` (indeterminate) → `Loading grades...` → `Loading grades (0/9)`…`(8/9)` (determinate, `progressMax=9`) → `Loading academic summary...` → `Loading news...` (indeterminate), flags `ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE|SILENT`, removed when the worker returned `RETRY` after a partial run. Screenshots and `dumpsys notification --noredact` captured; WorkManager DB backup restored and app force-stopped afterwards.
+- Forced `cmd jobscheduler run -f` from a cached/force-stopped state was denied FGS start by Android 17 (`Background started FGS: Disallowed`, `uidState CEM`/`TRNB`) and the worker had no notification; this is a test-harness artifact, not the normal WorkManager path. Validation used normal WorkManager-triggered execution. The device's original WorkManager database backup was restored after validation.
 
 ---
 
@@ -158,13 +208,13 @@ Classic SIGAA transport (ClassicHtmlSource)
 
 - **Task name**: `syncClassicAcademicCache` (routed via existing `todayWidgetCallbackDispatcher`).
 - **Unique work name**: `spigaaPeriodicClassicSync` (one periodic task).
-- **Interval**: 6 hours (`PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS` respected).
+- **Interval**: 1 hour (`PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS` respected; WorkManager may defer runs under OS batching/Doze).
 - **Constraints**: `NetworkType.connected` only (no charging/idle/device-idle constraints).
 - **Backoff**: Exponential, 15 min initial (`BackoffPolicy.EXPONENTIAL`).
 - **Scheduling**: Only while `classic_linked==true` && valid `session_json` (checked via `SessionRecordStore.exclusive`).
 - **Cancellation**: On logout/unlink via `WorkManager.cancelUniqueWork('spigaaPeriodicClassicSync')`.
 - **InputData**: Empty except task routing constants — **no credentials**.
-- **Retry budget**: 3 attempts per cycle (`maxClassicCacheBackgroundAttempts=3`), then reset + wait next 6h cycle.
+- **Retry budget**: 3 attempts per cycle (`maxClassicCacheBackgroundAttempts=3`), then reset + wait next 1h cycle.
 
 ---
 
@@ -185,15 +235,20 @@ Classic SIGAA transport (ClassicHtmlSource)
 |---|---|
 | `flutter analyze` | ✅ Clean (0 issues) |
 | `(cd tool && dart analyze .)` | ✅ Clean |
-| `flutter test` | ✅ 671 tests passed (EXIT:0) |
+| `flutter test` | ✅ 768 tests passed (EXIT:0) |
+| `JAVA_HOME=<jdk21> ./gradlew :spigaa_cache_notification:testDebugUnitTest --offline` | ✅ 10 tests passed (4 token-store + 6 Robolectric controller) |
+| Python release tool tests | ✅ All passed (`experimental_release_version_test.py`, `experimental_release_assets_test.py`, `fetch_experimental_state_test.py`, `generate_experimental_icons_test.py`) |
 | `git diff --check` | ✅ Clean |
-| Pre-existing test regressions | None (669 → 671, all preserved) |
+| Pre-existing test regressions | None |
 
 **New tests added**:
-- `test/classic_academic_cache_test.dart`: 21 tests
-- `test/classic_cache_background_test.dart`: 8 tests
-- `test/classic_cache_app_state_test.dart`: 2 tests
-- `test/classic_content_controller_test.dart`: +2 SWR/hydration tests (20 total)
+- `test/classic_academic_cache_test.dart`: +2 typed progress stage/determinate tests (23 total)
+- `test/classic_cache_background_test.dart`: +5 notification lifecycle/token/failure/session-switch/permission/scheduler-cleanup tests (20 total)
+- `test/background_execution_permission_test.dart`: 7 tests — channel mapping, missing bridge, one-time prompt, exempt/unknown/non-Android, denial
+- `test/classic_cache_notification_test.dart`: 11 tests — progress validity/equality, localized formatting, ordered/coalesced determinate+indeterminate reports, serialization, permission/dismissal/false handling, exceptions, null token, superseded token, clearIfIdle, MethodChannel mapping
+- `test/session_reauth_test.dart`: automatic reauthentication single-flight/binding/retry coverage
+- `packages/spigaa_cache_notification/android/src/test/kotlin/...`: `NotificationTokenStoreTest` (4 tests) and `CacheNotificationControllerTest` (6 Robolectric tests: token fencing, determinate/indeterminate updates, clamping, low-importance/ongoing flags, permission denial, dismissed notification never reposted, clearIfIdle)
+- Existing background/widget/logout/restore tests updated for notification injection/cleanup; all existing behavior preserved.
 
 ---
 
@@ -207,12 +262,13 @@ Classic SIGAA transport (ClassicHtmlSource)
 | **UI status card** | `lib/features/profile/classic_card.dart` | +138 |
 | **WorkManager routing** | `lib/integration/launcher/today_widget_sync.dart` | +72 |
 | **Shared constant** | `lib/state/classic_credentials.dart` | +4 |
-| **Localization** | `lib/l10n/app_{en,pt}.arb` + generated | +15 each |
-| **Tests (new)** | `test/classic_academic_cache_test.dart`, `test/classic_cache_background_test.dart`, `test/classic_cache_app_state_test.dart` | ~600 |
-| **Tests (updated)** | `test/classic_content_controller_test.dart` | +45 |
-| **Backup exclusion** | `android/app/src/main/res/xml/{backup_rules,data_extraction_rules}.xml` | +3 |
+| **Localization** | `lib/l10n/app_{en,pt}.arb` + generated; `lib/app/l10n.dart` |
+| **Progress / notification** | `lib/domain/classic_sync_progress.dart`, `lib/integration/classic/classic_cache_notification.dart`, `packages/spigaa_cache_notification/` (Kotlin plugin + tests), `android/gradle.properties`, `android/app/src/main/AndroidManifest.xml`, `MainActivity.kt` permission channel, worker/scheduler/card/AppState wiring |
+| **Automatic session reauth** | `lib/state/session_reauth.dart`, `lib/data/api_client.dart`, `lib/data/auth_service.dart`, `lib/data/session_record_store.dart`, `lib/state/classic_credentials.dart`, `AppState` wiring |
+| **Tests (new)** | `test/classic_academic_cache_test.dart`, `test/classic_cache_background_test.dart`, `test/classic_cache_notification_test.dart`, `test/session_reauth_test.dart`; plugin `android/src/test/kotlin` |
+| **Tests (updated)** | `test/classic_content_controller_test.dart` |
 
-**Total**: 13 modified tracked files (+1269/-16), 7 new untracked files.
+**Total**: existing tracked files modified plus new files listed above; all changes remain uncommitted per instructions.
 
 ---
 
@@ -226,9 +282,9 @@ Working tree: clean
 
 **After (all changes uncommitted per instructions)**:
 ```
-Modified (tracked): 13 files
-Untracked (new): 7 files/directories
-No commits, no pushes, no rebases.
+Branch: cache
+All existing user changes and unrelated docs preserved.
+No commits, no pushes, no resets, no rebases, no history rewrites.
 ```
 
 ---
@@ -237,12 +293,16 @@ No commits, no pushes, no rebases.
 
 1. **iOS background**: Not implemented — requires `BGProcessingTask` + WKWebView (no offscreen equivalent); cache remains foreground-only on iOS.
 2. **Emulator CI**: Physical device is the validated target; emulator CI for background requires WebView + WorkManager parity.
-3. **Cache TTL UI**: 6h freshness TTL implemented; "stale" badge appears in card — no automatic foreground refresh on app open.
-4. **Subject-scoped resources** (`attendance:<id>`, `lessons:<id>`, etc.): schema supports them; will populate when data exists in account.
+3. **Cache TTL UI**: 30 min freshness TTL implemented; "stale" badge appears in card and foreground stale-while-revalidate refreshes stale grades on app open.
+4. **Subject-scoped resources**: only `attendance:<id>` is written by production code (`AppState._recordAttendanceToCache`). The schema/codecs also define `lessons:<id>`, `participants:<id>`, `courseNews:<id>`, `tasks:<id>` and `quizzes:<id>`, but no production caller writes them; they remain live-only and uncached.
 5. **Backup exclusion verification**: XML rules added; full device backup/restore test pending (adb backup deprecated on Android 17+).
 6. **Retry budget edge case**: If 3 attempts exhaust and 4th periodic fire also fails, worker returns `true` (wait next cycle) — prevents infinite hammering but may skip one full cycle during prolonged outage.
-7. **Concurrency with foreground**: Background skips operation lock; if foreground holds lock, background returns `partial`/`failed` → retries next cycle. Acceptable for 6h interval.
+7. **Concurrency with foreground**: Background skips operation lock; if foreground holds lock, background returns `partial`/`failed` → retries next cycle. Acceptable for 1h interval.
 8. **Turnstile long-term**: If challenge persists beyond 3×45s attempts, background reports `authRequired` and stops until user relinks in foreground (by design — no CAPTCHA automation).
+9. **Notification bridge scope**: Dynamic notification updates rely on a local Android-only plugin and a process-shared in-memory token store. This assumes WorkManager runs workers in the app process (current configuration). If the app process is killed, system/WorkManager tears down the foreground service/notification; a fresh worker starts with a new token. A separate process would not share the token store, so `clearIfIdle` could not observe another process's worker token; multi-process WorkManager is not configured.
+10. **Best-effort notification**: Permission denial, a disabled/hidden channel, user dismissal, or a platform-channel failure makes updates no-ops; sync still runs/fails/retries normally. Ongoing notifications are normally not dismissible while the foreground service is active, but the app does not rely on that and never re-posts a dismissed notification. Progress updates are coalesced and may skip very fast stages on the notification surface, though every real stage is emitted by the shared model and tested deterministically.
+11. **Determinate progress scope**: Only the grades stage has a reliable total (per-subject report count); all other stages are intentionally indeterminate to avoid inventing totals. Stage text is localized only in en/pt.
+12. **Background-FGS-start limits**: Android 12+ restricts starting foreground services from the background; normal WorkManager scheduling works (validated), but forced `cmd jobscheduler run -f` from cached/force-stopped state can be denied FGS and run without a notification. OEM battery managers/notification settings can also suppress or defer notifications; the sync result is unaffected.
 
 ---
 
