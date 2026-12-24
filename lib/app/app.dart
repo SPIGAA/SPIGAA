@@ -125,10 +125,16 @@ class _SPIGAAAppState extends State<SPIGAAApp> with WidgetsBindingObserver {
   /// the failure reason is visible where the user is looking.
   /// Routing `error` to HomeShell — as this used to do — swallowed every
   /// error and showed an empty shell instead.
+  ///
+  /// A transient restore failure keeps the saved session and its cached data,
+  /// so returning users land on the home shell with the offline banner
+  /// instead of a full-screen retry prompt.
   Widget _root(AppStatus status) {
     if (_state.viewingCachedData) return HomeShell(state: _state);
     return switch (status) {
-      AppStatus.restoring || AppStatus.restoreError => SessionRestoreScreen(state: _state),
+      AppStatus.restoring => SessionRestoreScreen(state: _state),
+      AppStatus.restoreError when _state.hasSession => HomeShell(state: _state),
+      AppStatus.restoreError => SessionRestoreScreen(state: _state),
       AppStatus.ready || AppStatus.refreshing => HomeShell(state: _state),
       AppStatus.error when _state.hasSession => SessionRestoreScreen(
         state: _state,

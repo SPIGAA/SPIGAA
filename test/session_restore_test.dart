@@ -208,7 +208,8 @@ void main() {
 
       await state.restore();
 
-      // The transient failure keeps the retry screen state…
+      // The transient failure keeps the retryable status (rendered as the
+      // home shell plus offline banner)…
       expect(state.status, AppStatus.restoreError);
       // …while the session-scoped cache is hydrated and viewable offline.
       expect(state.hasCachedClassicData, isTrue);
@@ -305,7 +306,7 @@ void main() {
   );
 
   testWidgets(
-    'keeps a saved session and offers retry when restore is offline',
+    'keeps a saved session and opens the home shell when restore is offline',
     (tester) async {
       const savedSession = 'saved-access|saved-refresh|1900000000000';
       SharedPreferences.setMockInitialValues({'session_json': savedSession});
@@ -317,9 +318,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(SessionRestoreScreen), findsOneWidget);
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.byType(SessionRestoreScreen), findsNothing);
       expect(find.byType(LoginScreen), findsNothing);
-      expect(find.text("Couldn't restore your session"), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('offline-cache-banner')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Your saved session is still available, but we couldn\'t load your '
+          'data. Check your connection and try again.',
+        ),
+        findsOneWidget,
+      );
       expect(
         (await SharedPreferences.getInstance()).getString('session_json'),
         savedSession,
