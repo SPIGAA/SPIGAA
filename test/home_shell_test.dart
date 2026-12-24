@@ -46,9 +46,13 @@ Future<AppState> _restoreErrorState() async {
   addTearDown(() => temp.delete(recursive: true));
   final cache = ClassicAcademicCache(rootDirectory: temp);
   final sync = ClassicAcademicSyncService(cache: cache);
-  await sync.recordCourseSections(classicCacheAccountScope('alice'), const [
+  final scope = classicCacheAccountScope('alice');
+  await sync.recordCourseSections(scope, const [
     CourseSection(courseSectionId: 'A', name: 'Cached Course'),
   ]);
+  // Seed a fresh completed grades pass so restore's unawaited
+  // stale-while-revalidate load cannot race the test's temp-dir teardown.
+  await sync.finishGradesRefresh(scope, succeededAll: true);
   SharedPreferences.setMockInitialValues({
     'session_json': 'saved-access|saved-refresh|1900000000000',
     classicLinkedPreferenceKey: true,
