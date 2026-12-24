@@ -1,20 +1,16 @@
-/// Android "run in the background at all times" bridge.
+/// Android battery-optimization exemption bridge.
 ///
-/// Smartwatch-style companion apps ask Android to exempt them from battery
-/// optimization so periodic background work keeps running. The classic cache
-/// scheduler asks once automatically, while the SIGAA profile card keeps a
-/// manual entry point for users who declined the first prompt.
+/// Requesting the exemption is strictly opt-in: the user initiates it from the
+/// SIGAA profile card. Login, restore, and background scheduling never open
+/// the system prompt; normal WorkManager scheduling works without the
+/// exemption, and declining leaves it untouched.
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Method channel handled by `MainActivity`.
 const String backgroundExecutionChannelName = 'spigaa/background_execution';
-
-/// Records that the one-time system prompt was already shown on this install.
-const String backgroundExecutionPromptedKey = 'background_execution_prompted';
 
 /// Native battery-optimization exemption operations.
 abstract interface class BackgroundExecutionPermissionClient {
@@ -79,8 +75,9 @@ Future<bool?> isBackgroundExecutionAllowed({
 
 /// Opens Android's battery-optimization exemption request.
 ///
-/// Best-effort: a missing bridge, a denied permission, or the user closing the
-/// dialog all report `false` without throwing.
+/// Call only from an explicit user action. Best-effort: a missing bridge, a
+/// denied permission, or the user closing the dialog all report `false`
+/// without throwing.
 Future<bool> requestBackgroundExecutionPermission({
   BackgroundExecutionPermissionClient? client,
   TargetPlatform? platform,
@@ -89,37 +86,4 @@ Future<bool> requestBackgroundExecutionPermission({
   if (target != TargetPlatform.android) return false;
   return (client ?? const MethodChannelBackgroundExecutionPermissionClient())
       .requestIgnoreBatteryOptimizations();
-}
-
-/// Asks Android for the battery-optimization exemption at most once per
-/// install, and only while the app is not exempt yet.
-///
-/// Returns `true` when the app is already exempt or the request was opened.
-Future<bool> promptBackgroundExecutionOnce({
-  BackgroundExecutionPermissionClient? client,
-  TargetPlatform? platform,
-}) async {
-  final allowed = await isBackgroundExecutionAllowed(
-    client: client,
-    platform: platform,
-  );
-  if (allowed == null || allowed) return allowed ?? false;
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(backgroundExecutionPromptedKey) == true) return false;
-    // Mark before opening the system dialog so an early return or a crash
-    // cannot make the next app start prompt again.
-    if (!await prefs.setBool(backgroundExecutionPromptedKey, true)) {
-      return false;
-    }
-  } catch (error) {
-    if (kDebugMode) {
-      debugPrint(
-        '[spigaa/background] prompt bookkeeping failed: '
-        '${error.runtimeType}',
-      );
-    }
-    return false;
-  }
-  return requestBackgroundExecutionPermission(client: client, platform: platform);
 }

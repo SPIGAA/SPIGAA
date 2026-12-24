@@ -18,7 +18,6 @@ import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/tls_policy.dart';
 import 'package:spigaa/domain/next_class_widget_snapshot.dart';
 import 'package:spigaa/domain/today_widget_snapshot.dart';
-import 'package:spigaa/integration/classic/background_execution_permission.dart';
 import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
 import 'package:spigaa/integration/classic/classic_cache_notification.dart';
 import 'package:spigaa/models.dart';
@@ -473,7 +472,6 @@ Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
 Future<void> synchronizeClassicCacheBackgroundRefresh({
   ClassicCredentialsStore? credentialsStore,
   ClassicCacheNotificationClient? notificationClient,
-  BackgroundExecutionPermissionClient? backgroundPermissionClient,
 }) async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   try {
@@ -545,10 +543,6 @@ Future<void> synchronizeClassicCacheBackgroundRefresh({
         foregroundServiceType: ForegroundServiceType.dataSync,
       ),
     );
-    // Smartwatch-style: ask Android once to exempt this app from battery
-    // optimization so periodic syncs and widget refreshes keep running.
-    // Best-effort; denial never changes the already-registered schedule.
-    await promptBackgroundExecutionOnce(client: backgroundPermissionClient);
   } catch (error) {
     if (kDebugMode) {
       debugPrint(

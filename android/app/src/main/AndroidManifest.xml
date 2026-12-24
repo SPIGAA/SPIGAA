@@ -4,9 +4,9 @@
          builds could not make any request. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- Lets the app ask Android to keep background cache sync/widget refresh
-         running without battery-optimization pauses (the smartwatch-app
-         pattern). Declining leaves normal scheduler behavior untouched. -->
+    <!-- Supports the user-initiated, opt-in request to keep background cache
+         sync/widget refresh running without battery-optimization pauses.
+         Normal scheduler behavior is unchanged if the user declines. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 

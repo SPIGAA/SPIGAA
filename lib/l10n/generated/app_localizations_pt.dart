@@ -523,14 +523,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String get classicCacheClearButton => 'Limpar cache';
 
   @override
-  String get backgroundExecutionTitle => 'Atividade em segundo plano limitada';
+  String get backgroundExecutionTitle => 'A sincronização em segundo plano pode atrasar';
 
   @override
   String get backgroundExecutionDescription =>
-      'O Android pode pausar atualizações em segundo plano para economizar bateria. Permita que o SPIGAA seja executado em segundo plano para manter notas, notícias e widgets atualizados.';
+      'A otimização de bateria do Android pode adiar sincronizações do cache e atualizações de widgets. Permitir que o SPIGAA seja executado em segundo plano é opcional e pode reduzir atrasos; a sincronização horária continua funcionando se você recusar, mas o Android pode executá-la com menos frequência.';
 
   @override
-  String get backgroundExecutionAllow => 'Permitir';
+  String get backgroundExecutionAllow => 'Permitir atividade em segundo plano';
+
+  @override
+  String get backgroundExecutionAllowedTitle => 'Atividade em segundo plano permitida';
 
   @override
   String get classicCacheBackgroundNotificationTitle => 'Atualizando o cache do SIGAA';

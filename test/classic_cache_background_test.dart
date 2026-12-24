@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -142,19 +143,6 @@ class _FalseWritePrefsStore extends SharedPreferencesStorePlatform {
 
   @override
   Future<bool> clear() async => false;
-}
-
-class _FakeBackgroundPermissionClient implements BackgroundExecutionPermissionClient {
-  int requestCalls = 0;
-
-  @override
-  Future<bool?> isIgnoringBatteryOptimizations() async => false;
-
-  @override
-  Future<bool> requestIgnoreBatteryOptimizations() async {
-    requestCalls++;
-    return true;
-  }
 }
 
 class _FakeNotificationClient implements ClassicCacheNotificationClient {
@@ -322,7 +310,7 @@ void main() {
     expect(classicCacheBackgroundUniqueWorkName, 'spigaaPeriodicClassicSync');
   });
 
-  test('schedules a 1h network-constrained task only while linked', () async {
+  test('schedules a 1h network-constrained task only while linked without prompting for battery exemption', () async {
     Workmanager();
     final previous = WorkmanagerPlatform.instance;
     final scheduler = _RecordingWorkmanager();
@@ -336,20 +324,26 @@ void main() {
     final store = _FakeCredentialsStore(
       const ClassicCredentials(username: 'alice', password: 'pw'),
     );
-    final background = _FakeBackgroundPermissionClient();
+    var batteryPermissionCalls = 0;
+    const batteryChannel = MethodChannel(backgroundExecutionChannelName);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(batteryChannel, (call) async {
+      batteryPermissionCalls++;
+      return false;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(batteryChannel, null),
+    );
     SharedPreferences.setMockInitialValues({
       sessionRecordKey: session,
       sessionAccountBindingKey: _bindingFor(session, 'alice'),
       classicLinkedPreferenceKey: true,
       classicLinkOwnerPreferenceKey: 'alice',
     });
-    await synchronizeClassicCacheBackgroundRefresh(
-      credentialsStore: store,
-      backgroundPermissionClient: background,
-    );
+    await synchronizeClassicCacheBackgroundRefresh(credentialsStore: store);
 
     expect(scheduler.cancelled, isEmpty);
-    expect(background.requestCalls, 1);
+    expect(batteryPermissionCalls, 0);
     expect(scheduler.registered, hasLength(1));
     final task = scheduler.registered.single;
     expect(task['uniqueName'], classicCacheBackgroundUniqueWorkName);
@@ -378,13 +372,13 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(classicLinkedPreferenceKey, false);
-    await synchronizeClassicCacheBackgroundRefresh(
-      credentialsStore: store,
-      backgroundPermissionClient: background,
-    );
+    await synchronizeClassicCacheBackgroundRefresh(credentialsStore: store);
     expect(scheduler.cancelled, [classicCacheBackgroundUniqueWorkName]);
-    // The one-time prompt is not repeated on later scheduling passes.
-    expect(background.requestCalls, 1);
+    expect(
+      batteryPermissionCalls,
+      0,
+      reason: 'scheduling must never open the battery-optimization prompt',
+    );
   });
 
   test('scheduler cancels fail-closed when credentials cannot be read', () async {

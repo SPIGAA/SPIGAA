@@ -523,14 +523,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get classicCacheClearButton => 'Clear cache';
 
   @override
-  String get backgroundExecutionTitle => 'Background activity is limited';
+  String get backgroundExecutionTitle => 'Background syncing may be delayed';
 
   @override
   String get backgroundExecutionDescription =>
-      'Android may pause background updates to save battery. Allow SPIGAA to run in the background so grades, news and widgets stay up to date.';
+      'Android battery optimization can postpone background cache syncs and widget updates. Allowing SPIGAA to run in the background is optional and can reduce delays; hourly sync still works if you decline, but Android may run it less often.';
 
   @override
-  String get backgroundExecutionAllow => 'Allow';
+  String get backgroundExecutionAllow => 'Allow background activity';
+
+  @override
+  String get backgroundExecutionAllowedTitle => 'Background activity allowed';
 
   @override
   String get classicCacheBackgroundNotificationTitle => 'Updating SIGAA cache';

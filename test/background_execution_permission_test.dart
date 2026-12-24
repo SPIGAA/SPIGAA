@@ -1,24 +1,32 @@
-// Android "run in the background at all times" bridge: method-channel mapping,
-// one-time battery-optimization prompt, and best-effort failure handling.
+// Android battery-optimization exemption bridge: method-channel mapping,
+// explicit opt-in request, system-state reflection, and best-effort failures.
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/features/profile/classic_card.dart';
 import 'package:spigaa/integration/classic/background_execution_permission.dart';
+
+import 'localized_app.dart';
 
 class _FakeClient implements BackgroundExecutionPermissionClient {
   _FakeClient({this.exempt = false, this.requestResult = true});
 
   bool? exempt;
   bool requestResult;
+  int statusCalls = 0;
   int requestCalls = 0;
 
   @override
-  Future<bool?> isIgnoringBatteryOptimizations() async => exempt;
+  Future<bool?> isIgnoringBatteryOptimizations() async {
+    statusCalls++;
+    return exempt;
+  }
 
   @override
   Future<bool> requestIgnoreBatteryOptimizations() async {
     requestCalls++;
+    if (requestResult) exempt = true;
     return requestResult;
   }
 }
@@ -55,63 +63,7 @@ void main() {
     expect(await client.requestIgnoreBatteryOptimizations(), isFalse);
   });
 
-  test('prompts once while not exempt, then stays quiet', () async {
-    SharedPreferences.setMockInitialValues({});
-    final client = _FakeClient();
-
-    expect(
-      await promptBackgroundExecutionOnce(
-        client: client,
-        platform: TargetPlatform.android,
-      ),
-      isTrue,
-    );
-    expect(client.requestCalls, 1);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool(backgroundExecutionPromptedKey), isTrue);
-
-    expect(
-      await promptBackgroundExecutionOnce(
-        client: client,
-        platform: TargetPlatform.android,
-      ),
-      isFalse,
-    );
-    expect(client.requestCalls, 1);
-  });
-
-  test('never prompts when the app is already exempt', () async {
-    SharedPreferences.setMockInitialValues({});
-    final client = _FakeClient(exempt: true);
-
-    expect(
-      await promptBackgroundExecutionOnce(
-        client: client,
-        platform: TargetPlatform.android,
-      ),
-      isTrue,
-    );
-    expect(client.requestCalls, 0);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool(backgroundExecutionPromptedKey), isNull);
-  });
-
-  test('unknown platform state is not treated as denied', () async {
-    SharedPreferences.setMockInitialValues({});
-    final client = _FakeClient(exempt: null);
-
-    expect(
-      await promptBackgroundExecutionOnce(
-        client: client,
-        platform: TargetPlatform.android,
-      ),
-      isFalse,
-    );
-    expect(client.requestCalls, 0);
-  });
-
   test('other platforms never touch the bridge', () async {
-    SharedPreferences.setMockInitialValues({});
     final client = _FakeClient();
 
     expect(
@@ -128,27 +80,122 @@ void main() {
       ),
       isFalse,
     );
-    expect(
-      await promptBackgroundExecutionOnce(
-        client: client,
-        platform: TargetPlatform.iOS,
-      ),
-      isFalse,
-    );
+    expect(client.statusCalls, 0);
     expect(client.requestCalls, 0);
   });
 
-  test('a denied request is reported without throwing', () async {
-    SharedPreferences.setMockInitialValues({});
+  test('a declined opt-in request is reported without throwing', () async {
     final client = _FakeClient(requestResult: false);
 
     expect(
-      await promptBackgroundExecutionOnce(
+      await requestBackgroundExecutionPermission(
         client: client,
         platform: TargetPlatform.android,
       ),
       isFalse,
     );
     expect(client.requestCalls, 1);
+  });
+
+  testWidgets('notice reflects the current system state and is opt-in', (
+    tester,
+  ) async {
+    final client = _FakeClient(exempt: false);
+    await pumpLocalized(
+      tester,
+      Scaffold(
+        body: BackgroundExecutionNotice(
+          client: client,
+          platform: TargetPlatform.android,
+        ),
+      ),
+    );
+
+    expect(find.text('A sincronização em segundo plano pode atrasar'), findsOneWidget);
+    expect(find.textContaining('é opcional'), findsOneWidget);
+    expect(find.textContaining('funcionando se você recusar'), findsOneWidget);
+    expect(client.requestCalls, 0, reason: 'showing the setting must not prompt');
+    expect(client.statusCalls, 1);
+
+    await tester.tap(find.text('Permitir atividade em segundo plano'));
+    await tester.pumpAndSettle();
+    expect(client.requestCalls, 1);
+    expect(client.statusCalls, 2);
+    expect(find.text('Atividade em segundo plano permitida'), findsOneWidget);
+    expect(find.text('Permitir atividade em segundo plano'), findsNothing);
+  });
+
+  testWidgets('declining leaves the limited state visible without error', (
+    tester,
+  ) async {
+    final client = _FakeClient(exempt: false, requestResult: false);
+    await pumpLocalized(
+      tester,
+      Scaffold(
+        body: BackgroundExecutionNotice(
+          client: client,
+          platform: TargetPlatform.android,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Permitir atividade em segundo plano'));
+    await tester.pumpAndSettle();
+    expect(client.requestCalls, 1);
+    expect(client.statusCalls, 2);
+    expect(find.text('A sincronização em segundo plano pode atrasar'), findsOneWidget);
+    expect(find.text('Permitir atividade em segundo plano'), findsOneWidget);
+  });
+
+  testWidgets('already allowed state shows status without an action', (
+    tester,
+  ) async {
+    final client = _FakeClient(exempt: true);
+    await pumpLocalized(
+      tester,
+      Scaffold(
+        body: BackgroundExecutionNotice(
+          client: client,
+          platform: TargetPlatform.android,
+        ),
+      ),
+    );
+
+    expect(find.text('Atividade em segundo plano permitida'), findsOneWidget);
+    expect(find.text('Permitir atividade em segundo plano'), findsNothing);
+    expect(client.requestCalls, 0);
+  });
+
+  testWidgets('unsupported platform and unknown state hide the setting', (
+    tester,
+  ) async {
+    final iosClient = _FakeClient();
+    await pumpLocalized(
+      tester,
+      Scaffold(
+        body: BackgroundExecutionNotice(
+          client: iosClient,
+          platform: TargetPlatform.iOS,
+        ),
+      ),
+    );
+    expect(find.text('A sincronização em segundo plano pode atrasar'), findsNothing);
+    expect(find.text('Atividade em segundo plano permitida'), findsNothing);
+    expect(iosClient.statusCalls, 0);
+    expect(iosClient.requestCalls, 0);
+
+    final unknownClient = _FakeClient(exempt: null);
+    await pumpLocalized(
+      tester,
+      Scaffold(
+        body: BackgroundExecutionNotice(
+          client: unknownClient,
+          platform: TargetPlatform.android,
+        ),
+      ),
+    );
+    expect(find.text('A sincronização em segundo plano pode atrasar'), findsNothing);
+    expect(find.text('Atividade em segundo plano permitida'), findsNothing);
+    expect(unknownClient.requestCalls, 0);
   });
 }

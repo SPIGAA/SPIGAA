@@ -1024,20 +1024,26 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundExecutionTitle.
   ///
   /// In pt, this message translates to:
-  /// **'Atividade em segundo plano limitada'**
+  /// **'A sincronização em segundo plano pode atrasar'**
   String get backgroundExecutionTitle;
 
   /// No description provided for @backgroundExecutionDescription.
   ///
   /// In pt, this message translates to:
-  /// **'O Android pode pausar atualizações em segundo plano para economizar bateria. Permita que o SPIGAA seja executado em segundo plano para manter notas, notícias e widgets atualizados.'**
+  /// **'A otimização de bateria do Android pode adiar sincronizações do cache e atualizações de widgets. Permitir que o SPIGAA seja executado em segundo plano é opcional e pode reduzir atrasos; a sincronização horária continua funcionando se você recusar, mas o Android pode executá-la com menos frequência.'**
   String get backgroundExecutionDescription;
 
   /// No description provided for @backgroundExecutionAllow.
   ///
   /// In pt, this message translates to:
-  /// **'Permitir'**
+  /// **'Permitir atividade em segundo plano'**
   String get backgroundExecutionAllow;
+
+  /// No description provided for @backgroundExecutionAllowedTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atividade em segundo plano permitida'**
+  String get backgroundExecutionAllowedTitle;
 
   /// No description provided for @classicCacheBackgroundNotificationTitle.
   ///

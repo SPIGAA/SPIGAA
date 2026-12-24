@@ -127,16 +127,18 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
   and removal when worker finished (`SUCCESS` and `RETRY`). Verified no username/credentials/courses/
   grades in notification. Device WorkManager DB backup restored afterwards.
 
-### Background-execution permission (2026-12-21)
+### Background-execution permission (opt-in)
 
 - Manifest declares `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `MainActivity` handles channel
   `spigaa/background_execution` (`isIgnoringBatteryOptimizations`,
   `requestIgnoreBatteryOptimizations`) using `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
   with fallback to `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`.
-- `lib/integration/classic/background_execution_permission.dart` wraps the channel
-  best-effort and prompts once per install (`background_execution_prompted`) from the
-  scheduler while not exempt. The SIGAA profile card shows a notice + "Allow" button when
-  background activity is limited, re-checked on app resume.
+- The exemption is strictly opt-in from the SIGAA profile card: login, session restore, and
+  background scheduling never open the system request. The card reflects the platform's
+  current state (allowed/limited) and hides itself on non-Android targets or when the bridge
+  cannot report state. Its limited-state copy explains that the exemption is optional, that
+  hourly WorkManager sync still runs if declined, and that Android may defer it more often.
+  The setting re-checks state on app resume; declining leaves scheduling and sync untouched.
 - Freshness TTL is 30 minutes; periodic classic cache sync runs every 1 hour (configured
   WorkManager repeat interval; OS batching/Doze may defer actual execution).
 

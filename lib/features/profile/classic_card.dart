@@ -72,7 +72,7 @@ class ClassicCard extends StatelessWidget {
               const Divider(height: 24),
               _ClassicCacheStatusSection(state: state),
               const SizedBox(height: 12),
-              const _BackgroundExecutionNotice(),
+              const BackgroundExecutionNotice(),
             ],
           ],
         ),
@@ -219,21 +219,25 @@ class _ClassicCacheStatusSection extends StatelessWidget {
   }
 }
 
-/// Smartwatch-style "run in the background at all times" notice.
+/// Opt-in Android battery-optimization setting for background sync.
 ///
-/// Hidden when Android reports the app already exempt (or cannot answer), so
-/// it only appears after the user declined or never saw the first prompt.
-class _BackgroundExecutionNotice extends StatefulWidget {
-  const _BackgroundExecutionNotice();
+/// Hidden on non-Android targets and when the platform cannot report state.
+/// The exemption is only requested after the user taps the action; declining
+/// leaves WorkManager scheduling and the sync result unchanged.
+class BackgroundExecutionNotice extends StatefulWidget {
+  const BackgroundExecutionNotice({super.key, this.client, this.platform});
+
+  final BackgroundExecutionPermissionClient? client;
+  final TargetPlatform? platform;
 
   @override
-  State<_BackgroundExecutionNotice> createState() => _BackgroundExecutionNoticeState();
+  State<BackgroundExecutionNotice> createState() => _BackgroundExecutionNoticeState();
 }
 
-class _BackgroundExecutionNoticeState extends State<_BackgroundExecutionNotice>
+class _BackgroundExecutionNoticeState extends State<BackgroundExecutionNotice>
     with WidgetsBindingObserver {
   bool _checking = true;
-  bool _allowed = true;
+  bool? _allowed;
 
   @override
   void initState() {
@@ -255,22 +259,29 @@ class _BackgroundExecutionNoticeState extends State<_BackgroundExecutionNotice>
   }
 
   Future<void> _refresh() async {
-    final allowed = await isBackgroundExecutionAllowed();
+    final allowed = await isBackgroundExecutionAllowed(
+      client: widget.client,
+      platform: widget.platform,
+    );
     if (!mounted) return;
     setState(() {
       _checking = false;
-      _allowed = allowed ?? true;
+      _allowed = allowed;
     });
   }
 
   Future<void> _request() async {
-    await requestBackgroundExecutionPermission();
+    await requestBackgroundExecutionPermission(
+      client: widget.client,
+      platform: widget.platform,
+    );
     await _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_checking || _allowed) return const SizedBox.shrink();
+    final allowed = _allowed;
+    if (_checking || allowed == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Column(
@@ -279,32 +290,34 @@ class _BackgroundExecutionNoticeState extends State<_BackgroundExecutionNotice>
         Row(
           children: [
             Icon(
-              Icons.battery_alert,
+              allowed ? Icons.check_circle_outline : Icons.battery_alert,
               size: 18,
-              color: theme.colorScheme.error,
+              color: allowed ? theme.colorScheme.primary : theme.colorScheme.error,
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                l10n.backgroundExecutionTitle,
+                allowed ? l10n.backgroundExecutionAllowedTitle : l10n.backgroundExecutionTitle,
                 style: theme.textTheme.labelLarge,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          l10n.backgroundExecutionDescription,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        if (!allowed) ...[
+          const SizedBox(height: 4),
+          Text(
+            l10n.backgroundExecutionDescription,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => unawaited(_request()),
-          icon: const Icon(Icons.battery_saver_outlined, size: 18),
-          label: Text(l10n.backgroundExecutionAllow),
-        ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => unawaited(_request()),
+            icon: const Icon(Icons.battery_saver_outlined, size: 18),
+            label: Text(l10n.backgroundExecutionAllow),
+          ),
+        ],
       ],
     );
   }

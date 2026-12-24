@@ -45,9 +45,10 @@ See [PRIVACY.md](../PRIVACY.md) for local storage and deletion behavior.
 
 On Android, background classic cache sync runs hourly as a WorkManager `dataSync` foreground service with
 a low-importance ongoing notification (`spigaa_classic_cache_sync`, ID `0x5350`) that reports the
-shared typed sync stages (determinate only for known grade counts). The app also requests the
-battery-optimization exemption once (smartwatch-style) so background sync is not paused; declining
-never blocks scheduling or sync. Freshness is 30 minutes. Denying `POST_NOTIFICATIONS`
+shared typed sync stages (determinate only for known grade counts). An optional battery-optimization
+exemption is available only through an explicit user action in the SIGAA profile card; the app
+never prompts automatically at login, restore, or scheduling. Declining never blocks scheduling or
+sync, and the card reflects the current system state. Freshness is 30 minutes. Denying `POST_NOTIFICATIONS`
 or dismissing/hiding the notification never cancels or fails sync. See
 [CLASSIC_CACHE_BACKGROUND_SYNC_REPORT.md](CLASSIC_CACHE_BACKGROUND_SYNC_REPORT.md) for the
 notification architecture, permission semantics, and Android restrictions.
