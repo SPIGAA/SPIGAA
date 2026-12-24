@@ -695,6 +695,9 @@ void main() {
         description: 'Synthetic Course',
         component: _gradeComponent('Cached B', average: 5),
       );
+      // Seed as a fresh completed pass so login's unawaited cache restore does
+      // not start a concurrent stale-while-revalidate grade load.
+      await sync.finishGradesRefresh(scope, succeededAll: true);
       SharedPreferences.setMockInitialValues({});
       final failing = <String>{TwoSectionGradeSource.sectionA};
       final source = TwoSectionGradeSource(
@@ -765,6 +768,9 @@ void main() {
       final sync = ClassicAcademicSyncService(cache: cache);
       final scope = classicCacheAccountScope('alice');
       await sync.recordCourseSections(scope, []);
+      // Seed a fresh completed pass so login's unawaited cache restore does
+      // not start a concurrent stale-while-revalidate grade load.
+      await sync.finishGradesRefresh(scope, succeededAll: true);
       SharedPreferences.setMockInitialValues({});
       final failing = <String>{TwoSectionGradeSource.sectionA};
       final state = AppState(
@@ -812,6 +818,9 @@ void main() {
       final cache = ClassicAcademicCache(rootDirectory: temp);
       final sync = ClassicAcademicSyncService(cache: cache);
       final scope = classicCacheAccountScope('alice');
+      // Seed a fresh completed pass so login's unawaited cache restore does
+      // not start a concurrent stale-while-revalidate grade load.
+      await sync.finishGradesRefresh(scope, succeededAll: true);
       SharedPreferences.setMockInitialValues({});
       final source = _GatedTwoSectionSource();
       final state = AppState(
@@ -1119,6 +1128,9 @@ void main() {
       await sync.recordCourseSections(bobScope, const [
         CourseSection(courseSectionId: 'B1', name: 'Physics'),
       ]);
+      // Seed a fresh completed pass so login's unawaited cache restore does
+      // not start a concurrent stale-while-revalidate grade load.
+      await sync.finishGradesRefresh(aliceScope, succeededAll: true);
       SharedPreferences.setMockInitialValues({
         classicPendingCacheDeletionsKey: <String>[aliceScope],
       });
@@ -1170,6 +1182,11 @@ void main() {
 
       gate.complete();
       await drain;
+
+      // Login starts an unawaited cache restore that triggers the stale grades
+      // load and its tracked cache writes. Join it so the temp directory is not
+      // deleted while those writes are still landing.
+      await stateA.ensureGradesLoaded();
 
       // The reactivation canceled the obligation before the drain resumed.
       expect((await cache.read(aliceScope)).entries, isNotEmpty);
