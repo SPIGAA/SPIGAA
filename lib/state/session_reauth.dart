@@ -23,8 +23,11 @@ import 'package:spigaa/state/classic_credentials.dart';
 ///
 /// Throws [AuthException] with:
 /// - [AuthFailure.badCredentials] when the saved password is rejected;
-/// - [AuthFailure.sessionExpired] when the saved credentials are missing or no
-///   longer belong to [expectedRecord] (logout, account switch, stale binding);
+/// - [AuthFailure.sessionExpired] when the credential store successfully
+///   reports that credentials are missing, or they no longer belong to
+///   [expectedRecord] (logout, account switch, stale binding);
+/// - [AuthFailure.unknown] when reading the credential store itself fails
+///   temporarily, so the failure stays retryable;
 /// - the underlying transient failure kind for network/server errors.
 ///
 /// A transient failure leaves the persisted session and credentials untouched.
@@ -83,6 +86,18 @@ Future<Session> reauthenticateSavedSession({
   } catch (error) {
     credentialsReadError = error;
   }
+  if (credentialsReadError != null) {
+    // A temporary Keychain/Keystore read error is not an expired session and
+    // not evidence that credentials are absent. Classify it as retryable so
+    // the persisted session, account binding, credentials, and cache deletion
+    // obligations stay intact for a later attempt.
+    throw AuthException(
+      'Saved credentials are temporarily unavailable.',
+      kind: AuthFailure.unknown,
+      hop: 'reauth credentials',
+      cause: credentialsReadError.runtimeType.toString(),
+    );
+  }
   if (credentials == null) {
     throw AuthException(
       friendlyMessage(AuthFailure.sessionExpired),
@@ -103,15 +118,6 @@ Future<Session> reauthenticateSavedSession({
     );
   }
   if (boundUsername == null) {
-    // Unbound legacy session: the credentials are the only account identity,
-    // so an unreadable credential store cannot be verified and fails closed.
-    if (credentialsReadError != null) {
-      throw AuthException(
-        'Saved credentials are temporarily unavailable.',
-        kind: AuthFailure.sessionExpired,
-        hop: 'reauth credentials',
-      );
-    }
     // A pending cache deletion for the credentials' scope means a logout
     // already claimed this account (the obligation is recorded before the
     // binding is cleared), so these credentials are stale.
@@ -131,13 +137,6 @@ Future<Session> reauthenticateSavedSession({
         cause: 'stale credentials from an interrupted logout',
       );
     }
-  } else if (credentialsReadError != null) {
-    throw AuthException(
-      'Saved credentials are temporarily unavailable.',
-      kind: AuthFailure.unknown,
-      hop: 'reauth credentials',
-      cause: credentialsReadError.runtimeType.toString(),
-    );
   }
 
   requireCurrent('session superseded while reading credentials');

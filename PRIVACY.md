@@ -51,6 +51,8 @@ IFSC's policies for those practices.
   platform secure-storage facility (Android Keystore or iOS Keychain). On iOS, newly saved
   credentials use a this-device-only Keychain accessibility class; credentials saved by older
   builds may keep their earlier accessibility setting until they are saved or removed again.
+  If that secure storage cannot be read temporarily, the app treats it as a retryable error and
+  keeps the stored session, credentials, link ownership, and pending deletion state unchanged.
 - App preferences also hold the SIGAA link flag and photo URL, theme and language settings, widget
   owner metadata (hashes derived from the session record), update metadata (last check time, ETag,
   cached manifest, and skipped version), and launcher-widget schedule snapshots. On iOS, widget

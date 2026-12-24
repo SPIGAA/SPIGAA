@@ -83,6 +83,22 @@ class _MemoryCreds extends ClassicCredentialsStore {
   }
 }
 
+class _FlakyReadCreds extends _MemoryCreds {
+  _FlakyReadCreds(super.credentials);
+
+  bool failReads = true;
+  int readCalls = 0;
+
+  @override
+  Future<ClassicCredentials?> read() async {
+    readCalls++;
+    if (failReads) {
+      throw StateError('injected temporary credential read failure');
+    }
+    return super.read();
+  }
+}
+
 MockClient _expiredClient({
   String acceptedToken = 'fresh-access',
   String acceptedProfileUser = 'student',
@@ -281,6 +297,103 @@ void main() {
     expect(auth.loginCalls, 2);
     expect(prefs.getString(sessionRecordKey), _freshRecord);
     expect(sessionAccountForRecord(prefs, _freshRecord), 'student');
+  });
+
+  test('credential store read failure preserves session and recovers later', () async {
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: _oldRecord,
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'student',
+      classicPendingCacheDeletionsKey: [classicCacheAccountScope('student')],
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await writeSessionAccountBinding(prefs, _oldRecord, 'student');
+    final creds = _FlakyReadCreds(
+      const ClassicCredentials(username: 'student', password: 'pw'),
+    );
+    final auth = _ScriptedAuth(
+      onLogin: (username, password) async => _sessionFor(_freshRecord),
+    );
+    final (cache, sync) = await _cacheFor('read-failure');
+    final state = AppState(
+      auth: auth,
+      client: _expiredClient(),
+      classicCredentials: creds,
+      classicCache: cache,
+      classicSync: sync,
+    );
+    addTearDown(state.dispose);
+
+    await state.restore();
+    expect(state.status, AppStatus.restoreError);
+    expect(state.failure, AuthFailure.unknown);
+    expect(auth.loginCalls, 0);
+    expect(creds.readCalls, greaterThanOrEqualTo(1));
+    expect(creds.clears, 0);
+    expect(creds.saves, 0);
+    expect(creds.credentials?.username, 'student');
+    expect(prefs.getString(sessionRecordKey), _oldRecord);
+    expect(sessionAccountForRecord(prefs, _oldRecord), 'student');
+    expect(prefs.getBool(classicLinkedPreferenceKey), isTrue);
+    expect(classicLinkOwnerFor(prefs), 'student');
+    expect(prefs.getStringList(classicPendingCacheDeletionsKey), [
+      classicCacheAccountScope('student'),
+    ]);
+
+    creds.failReads = false;
+    await state.restore();
+    expect(state.status, AppStatus.ready);
+    expect(auth.loginCalls, 1);
+    expect(creds.readCalls, greaterThan(1));
+    expect(prefs.getString(sessionRecordKey), _freshRecord);
+    expect(sessionAccountForRecord(prefs, _freshRecord), 'student');
+  });
+
+  test('unbound credential store read failure is retryable, not expiry', () async {
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: _oldRecord,
+      classicPendingCacheDeletionsKey: [classicCacheAccountScope('student')],
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final creds = _FlakyReadCreds(
+      const ClassicCredentials(username: 'student', password: 'pw'),
+    );
+    final auth = _ScriptedAuth(
+      onLogin: (username, password) async => _sessionFor(_freshRecord),
+    );
+    final state = AppState(
+      auth: auth,
+      client: _expiredClient(),
+      classicCredentials: creds,
+    );
+    addTearDown(state.dispose);
+
+    await state.restore();
+    expect(state.status, AppStatus.restoreError);
+    expect(state.failure, AuthFailure.unknown);
+    expect(auth.loginCalls, 0);
+    expect(creds.clears, 0);
+    expect(creds.credentials?.username, 'student');
+    expect(prefs.getString(sessionRecordKey), _oldRecord);
+    expect(prefs.getStringList(classicPendingCacheDeletionsKey), [
+      classicCacheAccountScope('student'),
+    ]);
+  });
+
+  test('confirmed absent saved credentials still expire the session', () async {
+    final prefs = await seedBoundSession();
+    final creds = _MemoryCreds(null);
+    final state = AppState(
+      auth: _ScriptedAuth(),
+      client: _expiredClient(),
+      classicCredentials: creds,
+    );
+    addTearDown(state.dispose);
+
+    await state.restore();
+    expect(state.status, AppStatus.loggedOut);
+    expect(prefs.getString(sessionRecordKey), isNull);
+    expect(sessionAccountForRecord(prefs, _oldRecord), isNull);
   });
 
   test('rejected saved credentials stop and clear the session', () async {

@@ -30,8 +30,7 @@ import 'package:spigaa/state/session_reauth.dart';
 import 'package:spigaa/state/ui/ui_state.dart';
 import 'package:spigaa/state/update_controller.dart';
 
-export 'package:spigaa/data/session_record_store.dart'
-    show classicPendingCacheDeletionsKey;
+export 'package:spigaa/data/session_record_store.dart' show classicPendingCacheDeletionsKey;
 
 enum AppStatus {
   restoring,
@@ -1770,7 +1769,8 @@ class AppState extends ChangeNotifier {
 
             final previousOwner = classicLinkOwnerFor(prefs);
             final previousLinked = prefs.getBool(_kClassicLinked) == true;
-            final staleLink = previousOwner != username && (previousOwner != null || previousLinked);
+            final staleLink =
+                previousOwner != username && (previousOwner != null || previousLinked);
             if (staleLink) {
               await prefs.remove(classicLinkOwnerPreferenceKey);
               await prefs.remove(_kClassicLinked);
@@ -2027,6 +2027,22 @@ class AppState extends ChangeNotifier {
           _restoreFailed(storageError);
         }
       } else {
+        // If another request/isolate rotated the persisted session while this
+        // restore was validating the old record, follow the newer record
+        // instead of treating the stale attempt's transient failure as final.
+        String? currentRecord;
+        try {
+          currentRecord = await SessionRecordStore.exclusive(
+            (prefs) async => prefs.getString(_kToken),
+          );
+        } catch (_) {
+          currentRecord = null;
+        }
+        if (epoch != _sessionEpoch) return;
+        if (currentRecord != null && currentRecord != raw) {
+          await restore();
+          return;
+        }
         // Preserve a valid token when the API is temporarily unavailable.
         unawaited(markNextClassWidgetOffline());
         // A transient failure keeps the persisted session: hydrate the
@@ -3529,10 +3545,7 @@ class AppState extends ChangeNotifier {
         // reauthentication must die with the explicit logout.
         final ownerRemoved = await prefs.remove(classicLinkOwnerPreferenceKey);
         final bindingRemoved = await prefs.remove(sessionAccountBindingKey);
-        if (!linkedRemoved ||
-            !photoRemoved ||
-            !ownerRemoved ||
-            !bindingRemoved) {
+        if (!linkedRemoved || !photoRemoved || !ownerRemoved || !bindingRemoved) {
           throw StateError('The classic link preferences were not removed.');
         }
       } catch (error) {

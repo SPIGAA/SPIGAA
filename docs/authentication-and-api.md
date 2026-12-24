@@ -19,8 +19,11 @@ saved account credentials and retries the failed request. Reauthentication is si
 requires a durable `session_account_binding` matching the persisted session record and the saved
 credential username, so stale credentials from an interrupted logout or account switch can never
 silently sign in another account. Rejected credentials stop automatic attempts; transient
-network/server failures keep the session and remain retryable. Logout clears the binding and saved
-credentials, disabling automatic reauthentication.
+network/server failures keep the session and remain retryable. A credential-store read failure
+(for example a temporary Keychain/Keystore error) is distinct from successfully confirming that no
+credentials are stored: it is reported as a retryable failure, never as an expired session, and
+does not clear the session, credentials, link ownership, or pending cache-deletion obligations.
+Logout clears the binding and saved credentials, disabling automatic reauthentication.
 
 The provider-approved OAuth client values are embedded in the app. They are public in a distributed
 mobile binary and must not be treated as confidential.
