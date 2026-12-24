@@ -1300,6 +1300,46 @@ void main() {
       ]));
     });
 
+    test('empty roster pass releases ownership with a malformed cached grade', () async {
+      final scope = classicCacheAccountScope('alice');
+      const sectionId = 'synthetic-section';
+      await sync.recordGradeEmpty(scope, courseSectionId: sectionId, description: 'Synthetic');
+      await cache.mutate(scope, (current) {
+        final grades = current.entry('grades')!;
+        return ClassicCacheUpdate(
+          entries: {
+            ...current.entries,
+            'grades': grades.copyWith(
+              data: {
+                sectionId: {
+                  ...(grades.data![sectionId] as Map<String, dynamic>),
+                  'scrapedAt': 123,
+                },
+              },
+            ),
+          },
+        );
+      });
+      expect((await cache.read(scope)).dataFor('grades'), contains(sectionId));
+
+      const passId = 'empty-roster';
+      await sync.markGradesRefreshStarted(scope, passId: passId);
+      await sync.finishGradesRefresh(
+        scope,
+        passId: passId,
+        succeededAll: true,
+        currentSectionIds: const {},
+        anySucceeded: false,
+      );
+
+      final grades = (await cache.read(scope)).entry('grades')!;
+      expect(grades.refreshRunning, isFalse);
+      expect(grades.refreshPassIds, isEmpty);
+      expect(grades.lastOutcome, ClassicCacheOutcome.success);
+      expect(grades.lastSuccessAt, now);
+      expect(grades.data, isEmpty);
+    });
+
     test('complete pass reconciles cached grades against the current roster', () async {
       final scope = classicCacheAccountScope('alice');
       // A subject that is NOT part of the authoritative roster.

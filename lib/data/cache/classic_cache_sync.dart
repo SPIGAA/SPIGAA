@@ -719,9 +719,8 @@ class ClassicAcademicSyncService {
         var removed = 0;
         if (succeededAll && currentSectionIds != null) {
           final subjects = Map<String, CachedGradeEntry>.of(decodeGradeEntries(data));
-          final before = subjects.length;
           subjects.removeWhere((id, _) => !currentSectionIds.contains(id));
-          removed = before - subjects.length;
+          removed = (data?.length ?? 0) - subjects.length;
           if (removed > 0) data = encodeGradeEntries(subjects);
         }
         final entry = existing.copyWith(

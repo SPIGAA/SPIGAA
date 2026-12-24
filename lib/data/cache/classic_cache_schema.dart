@@ -86,7 +86,8 @@ class CachedGradeEntry {
     final status = GradeEntryStatus.values
         .where((value) => value.name == raw['status'])
         .firstOrNull;
-    final scrapedAt = DateTime.tryParse(raw['scrapedAt'] as String? ?? '');
+    final rawScrapedAt = raw['scrapedAt'];
+    final scrapedAt = rawScrapedAt is String ? DateTime.tryParse(rawScrapedAt) : null;
     if (id is! String ||
         id.isEmpty ||
         description is! String ||
