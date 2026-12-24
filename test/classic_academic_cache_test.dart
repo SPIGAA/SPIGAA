@@ -272,6 +272,32 @@ void main() {
       expect(events.skip(2).first.split(':').first, events[3].split(':').first);
     });
 
+    test('a competing isolate cannot reclaim a paused holder or release its successor', () async {
+      final lockFile = File('${temp.path}/isolate.lock');
+      final holder = (await CacheFileLock.tryExclusive(lockFile))!;
+      // Simulate a paused heartbeat on a legacy marker.
+      final marker = File('${lockFile.path}.marker');
+      await marker.create();
+      await marker.setLastModified(DateTime(2000));
+      try {
+        final entered = await Isolate.run(() async {
+          final contender = await CacheFileLock.tryExclusive(lockFile);
+          await contender?.release();
+          return contender != null;
+        });
+        expect(entered, isFalse);
+      } finally {
+        await holder.release();
+      }
+      final successor = (await CacheFileLock.tryExclusive(lockFile))!;
+      try {
+        await holder.release();
+        expect(await CacheFileLock.tryExclusive(lockFile), isNull);
+      } finally {
+        await successor.release();
+      }
+    });
+
     test('a live holder blocks acquisition only up to the deadline', () async {
       final lockFile = File('${temp.path}/deadline.lock');
       final holder = await CacheFileLock.tryExclusive(lockFile);
@@ -1252,6 +1278,26 @@ void main() {
       expect(status.phase, ClassicSyncPhase.success);
       expect(status.lastOutcome, ClassicCacheOutcome.success);
       expect(status.errorKind, isNull);
+    });
+
+    test('grades-only refresh prunes archived subjects without a cached roster', () async {
+      final scope = classicCacheAccountScope('alice');
+      await sync.recordGradeEmpty(scope, courseSectionId: 'archived', description: 'Old');
+      final result = await sync.refreshClassicCore(
+        scope: scope,
+        api: ClassicApi(TwoSectionGradeSource()),
+        includeSections: false,
+        includeSummary: false,
+        includeNews: false,
+        includeActivities: false,
+      );
+      expect(result.status.phase, ClassicSyncPhase.success);
+      final snapshot = await cache.read(scope);
+      expect(snapshot.dataFor('courseSections'), isNull);
+      expect(decodeGradeEntries(snapshot.dataFor('grades')).keys, unorderedEquals([
+        TwoSectionGradeSource.sectionA,
+        TwoSectionGradeSource.sectionB,
+      ]));
     });
 
     test('complete pass reconciles cached grades against the current roster', () async {

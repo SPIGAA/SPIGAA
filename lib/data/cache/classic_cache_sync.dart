@@ -656,6 +656,7 @@ class ClassicAcademicSyncService {
     String? errorKind,
     bool authRequired = false,
     bool? anySucceeded,
+    Set<String>? currentSectionIds,
     bool stale = false,
     FutureOr<bool> Function()? isCurrent,
   }) {
@@ -712,7 +713,19 @@ class ClassicAcademicSyncService {
             : succeededAll
             ? ClassicCacheOutcome.success
             : (hadSuccess ? ClassicCacheOutcome.partial : ClassicCacheOutcome.failed);
+        // Prune under the same pass ownership check and account lock that
+        // publish freshness. A current section may have no grade report.
+        var data = existing.data;
+        var removed = 0;
+        if (succeededAll && currentSectionIds != null) {
+          final subjects = Map<String, CachedGradeEntry>.of(decodeGradeEntries(data));
+          final before = subjects.length;
+          subjects.removeWhere((id, _) => !currentSectionIds.contains(id));
+          removed = before - subjects.length;
+          if (removed > 0) data = encodeGradeEntries(subjects);
+        }
         final entry = existing.copyWith(
+          data: data,
           lastAttemptAt: timestamp,
           lastSuccessAt: succeededAll ? timestamp : existing.lastSuccessAt,
           lastOutcome: outcome,
@@ -728,7 +741,9 @@ class ClassicAcademicSyncService {
         );
         return ClassicCacheUpdate(
           entries: _withEntry(current, entry),
-          changeDescriptions: const {},
+          changeDescriptions: {
+            if (removed > 0) entry.resourceKey: 'Grades reconciled with current courses (-$removed)',
+          },
         );
       },
       precondition: (latest) {
@@ -854,9 +869,6 @@ class ClassicAcademicSyncService {
       // Whether any requested work succeeded in THIS run (authoritative empty
       // results count; retained data from earlier runs does not).
       var anySuccess = false;
-      // Only a run whose authoritative sections listing succeeded this run may
-      // reconcile cached grades against the roster (D12).
-      var sectionsFreshThisRun = false;
 
       emit(const ClassicSyncProgress.preparing());
       if (includeSections && await stillCurrent()) {
@@ -865,7 +877,6 @@ class ClassicAcademicSyncService {
             ClassicSyncProgressStage.loadingCourses,
           ),
         );
-        var sectionsFresh = false;
         try {
           final sections = await api.courseSections();
           final result = await recordCourseSections(
@@ -878,7 +889,6 @@ class ClassicAcademicSyncService {
           if (result.changed) {
             changed.add(ClassicCacheResource.courseSections.name);
           }
-          sectionsFresh = true;
         } catch (error) {
           if (error is ClassicNeedsRelinkException) authRequired = true;
           failures.add(_errorKind(error));
@@ -902,7 +912,6 @@ class ClassicAcademicSyncService {
             );
           }
         }
-        sectionsFreshThisRun = sectionsFresh;
       }
 
       if (includeGrades && await stillCurrent() && !authRequired) {
@@ -922,6 +931,7 @@ class ClassicAcademicSyncService {
         var writeFailures = 0;
         var successfulSubjectWrites = 0;
         String? gradeErrorKind;
+        Set<String>? currentSectionIds;
         final pending = <Future<void>>[];
         // Each subject write carries its failure handler from creation: an
         // error must never sit on a success-only future while
@@ -948,6 +958,10 @@ class ClassicAcademicSyncService {
 
         try {
           await api.gradeComponents(
+            prioritizeSections: (sections, _) async {
+              currentSectionIds = sections.map((section) => section.courseSectionId).toSet();
+              return const [];
+            },
             onProgress: (progress) => emit(
               ClassicSyncProgress(
                 stage: ClassicSyncProgressStage.loadingGrades,
@@ -1010,26 +1024,11 @@ class ClassicAcademicSyncService {
           // Operation superseded (logout/account switch): the precondition in
           // finishGradesRefresh drops this write.
         }
-        var succeededAll = !authRequired && !cancelled && failedSubjects == 0;
-        // Reconcile BEFORE the complete-pass marker goes fresh: grades may
-        // only count as fresh once the snapshot reflects the authoritative
-        // roster. A failed reconciliation keeps the successful subject writes
-        // but leaves the pass partial.
-        if (succeededAll && sectionsFreshThisRun) {
-          try {
-            await _reconcileGradesWithRoster(scope, isCurrent: isCurrent);
-          } on Object catch (reconcileError) {
-            succeededAll = false;
-            gradeErrorKind ??= 'reconcile:${_errorKind(reconcileError)}';
-            appLog(
-              'cache: grade roster reconciliation failed '
-              '(${reconcileError.runtimeType})',
-            );
-          }
-        }
+        final succeededAll = !authRequired && !cancelled && failedSubjects == 0;
         final result = await finishGradesRefresh(
           scope,
           passId: gradesPassId,
+          currentSectionIds: currentSectionIds,
           succeededAll: succeededAll,
           errorKind: gradeErrorKind,
           authRequired: authRequired,
@@ -1177,67 +1176,6 @@ class ClassicAcademicSyncService {
       snapshot: null,
       changedResources: const [],
     );
-  }
-
-  /// Removes cached grade subjects that are no longer members of the
-  /// authoritative current sections listing (roster membership), so grades of
-  /// dropped courses stop hydrating as current. Only called after a complete
-  /// grade pass whose sections listing also succeeded this run.
-  Future<void> _reconcileGradesWithRoster(
-    String scope, {
-    FutureOr<bool> Function()? isCurrent,
-  }) async {
-    final snapshot = await cache.read(scope);
-    final rosterRaw = snapshot.dataFor(
-      ClassicCacheResource.courseSections.name,
-    )?['sections'];
-    final roster = decodeList<CourseSection>(rosterRaw, decodeCourseSection);
-    final gradesEntry = snapshot.entry(ClassicCacheResource.grades.name);
-    if (roster == null || gradesEntry == null) return;
-    final rosterIds = roster.map((section) => section.courseSectionId).toSet();
-    final subjects = decodeGradeEntries(gradesEntry.data);
-    final stale = subjects.values
-        .where((subject) => !rosterIds.contains(subject.courseSectionId))
-        .length;
-    if (stale == 0) return;
-    await cache.mutate(scope, (current) {
-      final entry = current.entry(ClassicCacheResource.grades.name);
-      final currentRosterRaw = current.dataFor(
-        ClassicCacheResource.courseSections.name,
-      )?['sections'];
-      final currentRoster = decodeList<CourseSection>(
-        currentRosterRaw,
-        decodeCourseSection,
-      );
-      if (entry == null || currentRoster == null) {
-        return ClassicCacheUpdate(
-          entries: Map<String, ClassicCacheEntry>.of(current.entries),
-        );
-      }
-      final currentRosterIds = currentRoster.map((section) => section.courseSectionId).toSet();
-      final currentSubjects = decodeGradeEntries(entry.data);
-      final kept = currentSubjects.values.where(
-        (subject) => currentRosterIds.contains(subject.courseSectionId),
-      );
-      if (kept.length == currentSubjects.length) {
-        return ClassicCacheUpdate(
-          entries: Map<String, ClassicCacheEntry>.of(current.entries),
-        );
-      }
-      final updated = entry.copyWith(
-        data: encodeGradeEntries({
-          for (final subject in kept) subject.courseSectionId: subject,
-        }),
-      );
-      return ClassicCacheUpdate(
-        entries: _withEntry(current, updated),
-        changeDescriptions: {
-          updated.resourceKey:
-              'Grades reconciled with current courses '
-              '(-${currentSubjects.length - kept.length})',
-        },
-      );
-    }, precondition: (latest) => isCurrent?.call() ?? true);
   }
 
   /// Records the auth-required outcome for grades without touching any live

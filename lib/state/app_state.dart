@@ -699,6 +699,7 @@ class AppState extends ChangeNotifier {
     required int sessionEpoch,
     required bool succeededAll,
     required bool anySucceeded,
+    required Set<String>? currentSectionIds,
     String? errorKind,
     bool authRequired = false,
     required bool Function() isCurrent,
@@ -710,6 +711,7 @@ class AppState extends ChangeNotifier {
         passId: pass.passId,
         succeededAll: succeededAll,
         anySucceeded: anySucceeded,
+        currentSectionIds: currentSectionIds,
         errorKind: errorKind,
         authRequired: authRequired,
         isCurrent: isCurrent,
@@ -2954,6 +2956,7 @@ class AppState extends ChangeNotifier {
         // Live reports and authoritative empty results count even when a
         // cache write fails. Retained grades do not count.
         anySucceeded: classicResolved.isNotEmpty,
+        currentSectionIds: mappedSections?.map((section) => section.courseSectionId).toSet(),
         errorKind: cacheErrorKind,
         authRequired: cacheAuthRequired,
         isCurrent: cacheCurrent,

@@ -827,6 +827,8 @@ void main() {
       addTearDown(state.dispose);
       await state.login('student', 'password');
 
+      await sync.recordGradeEmpty(scope, courseSectionId: 'archived', description: 'Old');
+
       // Load 1: held mid-flight after its cached pass claimed the marker.
       source.holdNextPortal();
       final stale = state.refreshGrades();
@@ -844,6 +846,7 @@ void main() {
       await state.refreshGrades();
       entry = (await cache.read(scope)).entry('grades');
       expect(entry!.lastOutcome, ClassicCacheOutcome.success);
+      expect(decodeGradeEntries(entry.data), isNot(contains('archived')));
       // Load 1 still owns a live pass, so the marker must stay running.
       expect(entry.refreshRunning, isTrue);
       expect(state.classicCacheStatus.refreshRunning, isTrue);
