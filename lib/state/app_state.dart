@@ -30,6 +30,9 @@ import 'package:spigaa/state/session_reauth.dart';
 import 'package:spigaa/state/ui/ui_state.dart';
 import 'package:spigaa/state/update_controller.dart';
 
+export 'package:spigaa/data/session_record_store.dart'
+    show classicPendingCacheDeletionsKey;
+
 enum AppStatus {
   restoring,
   restoreError,
@@ -40,13 +43,6 @@ enum AppStatus {
   error,
   logoutCleanupFailed,
 }
-
-/// SharedPreferences key holding the account scopes (hashed) whose classic
-/// cache still must be deleted. Written before credentials are cleared during
-/// logout so the obligation survives process death; drained at session start
-/// and on every logout.
-@visibleForTesting
-const String classicPendingCacheDeletionsKey = 'classic_pending_cache_deletions';
 
 enum WidgetCleanupStatus { idle, pending, failed }
 

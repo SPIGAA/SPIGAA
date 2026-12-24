@@ -5,11 +5,15 @@
 /// workers. It never switches accounts: the current persisted session record
 /// must be bound to the same username as the saved credentials, and the write
 /// only replaces that exact record under [SessionRecordStore.exclusive].
+/// Sessions saved before bindings existed are the one exception: unbound
+/// saved credentials may sign in, unless a pending cache deletion claims
+/// their account scope (an interrupted logout).
 library;
 
 import 'package:http/http.dart' as http;
 import 'package:spigaa/data/auth_failures.dart';
 import 'package:spigaa/data/auth_service.dart';
+import 'package:spigaa/data/cache/cache_file_lock.dart';
 import 'package:spigaa/data/session.dart';
 import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/state/classic_credentials.dart';
@@ -47,32 +51,37 @@ Future<Session> reauthenticateSavedSession({
   // session-account binding before touching secure storage, so a superseded
   // restore can follow the newer session record and stale credentials left by
   // an interrupted logout never look authorized.
-  final boundUsername = await SessionRecordStore.exclusive((prefs) async {
+  //
+  // A missing binding is tolerated only for sessions saved before bindings
+  // existed: the saved credentials are then the only account identity on the
+  // device, and a pending cache deletion for their scope (recorded before
+  // logout clears the binding) still blocks the reuse below.
+  final binding = await SessionRecordStore.exclusive((prefs) async {
     final current = prefs.getString(sessionRecordKey);
     if (current != expectedRecord || parseSessionRecord(current) == null) {
-      return null;
+      return (sessionCurrent: false, boundUsername: null);
     }
-    return sessionAccountForRecord(prefs, current);
+    return (
+      sessionCurrent: true,
+      boundUsername: sessionAccountForRecord(prefs, current),
+    );
   });
-  if (boundUsername == null) {
+  if (!binding.sessionCurrent) {
     throw AuthException(
       friendlyMessage(AuthFailure.sessionExpired),
       kind: AuthFailure.sessionExpired,
       hop: 'reauth binding',
-      cause: 'session changed or account binding missing',
+      cause: 'session changed during reauthentication',
     );
   }
+  final boundUsername = binding.boundUsername;
 
   ClassicCredentials? credentials;
+  Object? credentialsReadError;
   try {
     credentials = await (credentialsStore ?? ClassicCredentialsStore()).read();
   } catch (error) {
-    throw AuthException(
-      'Saved credentials are temporarily unavailable.',
-      kind: AuthFailure.unknown,
-      hop: 'reauth credentials',
-      cause: error.runtimeType.toString(),
-    );
+    credentialsReadError = error;
   }
   if (credentials == null) {
     throw AuthException(
@@ -85,12 +94,49 @@ Future<Session> reauthenticateSavedSession({
 
   final username = credentials.username;
   final password = credentials.password;
-  if (username != boundUsername) {
+  if (boundUsername != null && username != boundUsername) {
     throw AuthException(
       friendlyMessage(AuthFailure.sessionExpired),
       kind: AuthFailure.sessionExpired,
       hop: 'reauth binding',
       cause: 'saved credentials do not match session account',
+    );
+  }
+  if (boundUsername == null) {
+    // Unbound legacy session: the credentials are the only account identity,
+    // so an unreadable credential store cannot be verified and fails closed.
+    if (credentialsReadError != null) {
+      throw AuthException(
+        'Saved credentials are temporarily unavailable.',
+        kind: AuthFailure.sessionExpired,
+        hop: 'reauth credentials',
+      );
+    }
+    // A pending cache deletion for the credentials' scope means a logout
+    // already claimed this account (the obligation is recorded before the
+    // binding is cleared), so these credentials are stale.
+    final stale = await SessionRecordStore.exclusive((prefs) async {
+      final current = prefs.getString(sessionRecordKey);
+      if (current != expectedRecord || parseSessionRecord(current) == null) {
+        return true;
+      }
+      final scopes = prefs.getStringList(classicPendingCacheDeletionsKey) ?? const <String>[];
+      return scopes.contains(classicCacheAccountScope(username));
+    });
+    if (stale) {
+      throw AuthException(
+        friendlyMessage(AuthFailure.sessionExpired),
+        kind: AuthFailure.sessionExpired,
+        hop: 'reauth binding',
+        cause: 'stale credentials from an interrupted logout',
+      );
+    }
+  } else if (credentialsReadError != null) {
+    throw AuthException(
+      'Saved credentials are temporarily unavailable.',
+      kind: AuthFailure.unknown,
+      hop: 'reauth credentials',
+      cause: credentialsReadError.runtimeType.toString(),
     );
   }
 
@@ -104,10 +150,14 @@ Future<Session> reauthenticateSavedSession({
   return SessionRecordStore.exclusive((prefs) async {
     requireCurrent('session superseded before commit');
     final current = prefs.getString(sessionRecordKey);
+    // The binding may legitimately still be absent here (unbound legacy
+    // session), but it must never name a different account than the one that
+    // just logged in.
+    final committedBoundUsername = sessionAccountForRecord(prefs, current);
     if (current == null ||
         current != expectedRecord ||
         parseSessionRecord(current) == null ||
-        sessionAccountForRecord(prefs, current) != username) {
+        (committedBoundUsername != null && committedBoundUsername != username)) {
       throw AuthException(
         friendlyMessage(AuthFailure.sessionExpired),
         kind: AuthFailure.sessionExpired,

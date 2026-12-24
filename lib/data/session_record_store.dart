@@ -12,6 +12,15 @@ import 'package:spigaa/data/session.dart';
 const String sessionRecordKey = 'session_json';
 const String sessionOwnerKey = 'next_class_widget_owner';
 const String sessionOwnerTransferKey = 'next_class_widget_owner_transfer';
+
+/// SharedPreferences key holding the account scopes (hashed) whose classic
+/// cache still must be deleted. Written before credentials are cleared during
+/// logout so the obligation survives process death; drained at session start
+/// and on every logout. Automatic reauthentication also refuses saved
+/// credentials whose scope is still pending deletion, so credentials left by
+/// an interrupted logout can never sign the app back in.
+const String classicPendingCacheDeletionsKey =
+    'classic_pending_cache_deletions';
 const String _sessionLockFileName = 'spigaa-session-record.lock';
 const String _markerGuardFileName = 'spigaa-session-record.lock.guard';
 const Duration _markerGuardStaleTimeout = Duration(seconds: 10);

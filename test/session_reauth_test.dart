@@ -304,7 +304,7 @@ void main() {
     expect(creds.clears, 1);
   });
 
-  test('mismatched or unbound credentials never trigger a login', () async {
+  test('mismatched credentials never trigger a login', () async {
     final auth = _ScriptedAuth(
       onLogin: (username, password) async {
         fail('automatic login must not run with mismatched credentials');
@@ -328,25 +328,76 @@ void main() {
     expect(state.status, AppStatus.loggedOut);
     expect(auth.loginCalls, 0);
     expect(prefs.getString(sessionRecordKey), isNull);
+  });
 
-    SharedPreferences.setMockInitialValues({sessionRecordKey: _oldRecord});
-    final unboundPrefs = await SharedPreferences.getInstance();
-    final unboundCreds = _MemoryCreds(
+  test('unbound legacy session signs in with saved credentials', () async {
+    // Sessions saved before account bindings existed have no binding; the
+    // saved credentials are then the only account identity on the device.
+    // A pending deletion for a DIFFERENT scope must not block this account.
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: _oldRecord,
+      classicPendingCacheDeletionsKey: [classicCacheAccountScope('other')],
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final creds = _MemoryCreds(
       const ClassicCredentials(username: 'student', password: 'pw'),
     );
-    final (unboundCache, unboundSync) = await _cacheFor('unbound');
-    final unboundState = AppState(
+    var loginUsername = '';
+    var loginPassword = '';
+    final auth = _ScriptedAuth(
+      onLogin: (username, password) async {
+        loginUsername = username;
+        loginPassword = password;
+        return _sessionFor(_freshRecord);
+      },
+    );
+    final state = AppState(auth: auth, client: _expiredClient(), classicCredentials: creds);
+    addTearDown(state.dispose);
+
+    await state.restore();
+
+    expect(state.status, AppStatus.ready);
+    expect(auth.loginCalls, 1);
+    expect(loginUsername, 'student');
+    expect(loginPassword, 'pw');
+    expect(prefs.getString(sessionRecordKey), _freshRecord);
+    expect(sessionAccountForRecord(prefs, _freshRecord), 'student');
+    expect(creds.credentials?.username, 'student');
+  });
+
+  test('unbound credentials claimed by a pending logout never log in', () async {
+    // A logout records the cache-deletion obligation BEFORE clearing the
+    // account binding, so a pending scope for the credentials' account marks
+    // them as leftovers from an interrupted logout, not a legacy install.
+    SharedPreferences.setMockInitialValues({
+      sessionRecordKey: _oldRecord,
+      classicPendingCacheDeletionsKey: [classicCacheAccountScope('student')],
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final creds = _MemoryCreds(
+      const ClassicCredentials(username: 'student', password: 'pw'),
+    );
+    final auth = _ScriptedAuth(
+      onLogin: (username, password) async {
+        fail('automatic login must not run with claimed credentials');
+      },
+    );
+    final (cache, sync) = await _cacheFor('claimed');
+    final state = AppState(
       auth: auth,
       client: _expiredClient(),
-      classicCredentials: unboundCreds,
-      classicCache: unboundCache,
-      classicSync: unboundSync,
+      classicCredentials: creds,
+      classicCache: cache,
+      classicSync: sync,
     );
-    addTearDown(unboundState.dispose);
-    await unboundState.restore();
-    expect(unboundState.status, AppStatus.loggedOut);
+    addTearDown(state.dispose);
+
+    await state.restore();
+
+    expect(state.status, AppStatus.loggedOut);
     expect(auth.loginCalls, 0);
-    expect(unboundPrefs.getString(sessionRecordKey), isNull);
+    expect(prefs.getString(sessionRecordKey), isNull);
+    expect(creds.credentials, isNull);
   });
 
   test('logout during reauthentication cannot resurrect the session', () async {
