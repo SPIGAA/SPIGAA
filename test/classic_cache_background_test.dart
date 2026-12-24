@@ -119,6 +119,31 @@ class _ReadOnlyPrefsStore extends SharedPreferencesStorePlatform {
   Future<bool> clear() async => throw StateError('injected prefs write failure');
 }
 
+/// Preferences store where writes report `false` instead of throwing, as some
+/// platform implementations do when a write cannot be persisted.
+class _FalseWritePrefsStore extends SharedPreferencesStorePlatform {
+  _FalseWritePrefsStore(Map<String, Object> data)
+    : _data = {
+        for (final entry in data.entries) 'flutter.${entry.key}': entry.value,
+      };
+
+  final Map<String, Object> _data;
+
+  Map<String, Object> get persistedData => Map<String, Object>.of(_data);
+
+  @override
+  Future<Map<String, Object>> getAll() async => Map<String, Object>.of(_data);
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async => false;
+
+  @override
+  Future<bool> remove(String key) async => false;
+
+  @override
+  Future<bool> clear() async => false;
+}
+
 class _FakeBackgroundPermissionClient implements BackgroundExecutionPermissionClient {
   int requestCalls = 0;
 
@@ -516,9 +541,15 @@ void main() {
         sourceFactory: sourceFactory,
       );
       expect(ok, attempt == maxClassicCacheBackgroundAttempts);
+      final prefs = await SharedPreferences.getInstance();
+      if (attempt < maxClassicCacheBackgroundAttempts) {
+        // Persisted counter drives the next bounded retry.
+        expect(prefs.getInt(classicCacheBackgroundAttemptsKey), attempt);
+      } else {
+        // Reaching the limit clears the counter and settles the cycle.
+        expect(prefs.getInt(classicCacheBackgroundAttemptsKey), isNull);
+      }
     }
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getInt(classicCacheBackgroundAttemptsKey), isNull);
   });
 
   test('defers to the next cycle when retry bookkeeping cannot persist', () async {
@@ -559,6 +590,69 @@ void main() {
       prefsStore.persistedData.keys,
       isNot(contains('flutter.$classicCacheBackgroundAttemptsKey')),
     );
+  });
+
+  test('a false write result defers retries until a later sync recovers', () async {
+    final temp = await Directory.systemTemp.createTemp('spigaa-bg-false-');
+    addTearDown(() => temp.delete(recursive: true));
+    final cache = ClassicAcademicCache(rootDirectory: temp);
+    final mockValues = <String, Object>{
+      sessionRecordKey: session,
+      sessionAccountBindingKey: _bindingFor(session, 'alice'),
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'alice',
+    };
+    SharedPreferences.setMockInitialValues(mockValues);
+    final falseStore = _FalseWritePrefsStore(mockValues);
+    SharedPreferencesStorePlatform.instance = falseStore;
+    addTearDown(() => SharedPreferences.setMockInitialValues(mockValues));
+    final store = _FakeCredentialsStore(
+      const ClassicCredentials(username: 'alice', password: 'secret'),
+    );
+    ClassicHtmlSource failingSource(ClassicCredentials _, Uri _) => _FailingClassicSource();
+
+    // Repeated failures return `false` from the setter instead of throwing;
+    // none of them may request another retry from an unpersisted counter.
+    for (var run = 1; run <= maxClassicCacheBackgroundAttempts + 2; run++) {
+      final ok = await runClassicCacheBackgroundSync(
+        cache: cache,
+        credentialsStore: store,
+        sourceFactory: failingSource,
+      );
+      expect(ok, isTrue, reason: 'run $run must terminate the current cycle');
+    }
+    expect(
+      falseStore.persistedData.keys,
+      isNot(contains('flutter.$classicCacheBackgroundAttemptsKey')),
+    );
+    final failedSnapshot = await cache.read(classicCacheAccountScope('alice'));
+    expect(
+      ClassicAcademicSyncService(
+        cache: cache,
+      ).statusFromSnapshot(failedSnapshot).phase,
+      isNot(ClassicSyncPhase.success),
+      reason: 'the synchronization failure status must be preserved',
+    );
+
+    // A subsequent independent synchronization with working persistence
+    // starts a fresh budget and resumes normal bounded retry behavior.
+    SharedPreferences.setMockInitialValues(mockValues);
+    final prefs = await SharedPreferences.getInstance();
+    final firstRetry = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: store,
+      sourceFactory: failingSource,
+    );
+    expect(firstRetry, isFalse);
+    expect(prefs.getInt(classicCacheBackgroundAttemptsKey), 1);
+
+    final recovered = await runClassicCacheBackgroundSync(
+      cache: cache,
+      credentialsStore: store,
+      sourceFactory: (_, _) => _coreSource(),
+    );
+    expect(recovered, isTrue);
+    expect(prefs.getInt(classicCacheBackgroundAttemptsKey), isNull);
   });
 
   test('drops writes after the session changes mid-sync', () async {

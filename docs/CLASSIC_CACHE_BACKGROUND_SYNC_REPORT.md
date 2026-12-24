@@ -214,7 +214,7 @@ Classic SIGAA transport (ClassicHtmlSource)
 - **Scheduling**: Only while `classic_linked==true` && valid `session_json` (checked via `SessionRecordStore.exclusive`).
 - **Cancellation**: On logout/unlink via `WorkManager.cancelUniqueWork('spigaaPeriodicClassicSync')`.
 - **InputData**: Empty except task routing constants — **no credentials**.
-- **Retry budget**: 3 attempts per cycle (`maxClassicCacheBackgroundAttempts=3`), then reset + wait next 1h cycle.
+- **Retry budget**: 3 attempts per cycle (`maxClassicCacheBackgroundAttempts=3`), then reset + wait next 1h cycle. Retry is requested only when the incremented attempt counter was successfully persisted (`setInt` returned `true`); an exception or `false` result terminates the current cycle without scheduling another retry and preserves the failure status, while a later independent sync can recover normally.
 
 ---
 

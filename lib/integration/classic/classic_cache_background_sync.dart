@@ -747,7 +747,16 @@ Future<bool> _recordTransientFailure() async {
       await prefs.remove(classicCacheBackgroundAttemptsKey);
       return true;
     }
-    await prefs.setInt(classicCacheBackgroundAttemptsKey, attempts);
+    final persisted = await prefs.setInt(
+      classicCacheBackgroundAttemptsKey,
+      attempts,
+    );
+    if (!persisted) {
+      // A false setter result (not only a thrown exception) means the attempt
+      // count did not advance: retrying now would recompute the same count and
+      // loop unbounded. Defer to the next periodic cycle instead.
+      return true;
+    }
     return false;
   } catch (_) {
     // The attempt counter could not be persisted, so the 3-attempt budget

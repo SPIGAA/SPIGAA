@@ -78,8 +78,12 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
   `ClassicAcademicSyncService` with `waitForOperationLock: false`, retry budget
   (`maxClassicCacheBackgroundAttempts = 3` per cycle), no credentials in `inputData`.
 - Background retry policy: transient partial/failed/exception → `false` (WorkManager retry
-  with exp. backoff) + increment `classic_cache_bg_attempts`; max 3 → reset + `true` (wait
-  next 1h cycle); success/skipped/authRequired → reset + `true`.
+  with exp. backoff) only after the incremented `classic_cache_bg_attempts` counter is
+  durably persisted; max 3 → reset + `true` (wait next 1h cycle); success/skipped/authRequired
+  → reset + `true`. If persisting the counter throws or `setInt` returns `false`, the
+  unpersisted attempt never authorizes another retry: the worker terminates the current
+  cycle (`true`) while preserving the synchronization failure status, and a later
+  independent sync starts with a fresh budget.
 
 ### Foreground-service notification & dynamic progress (2026-12-21)
 
