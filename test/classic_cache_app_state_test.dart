@@ -1149,13 +1149,13 @@ void main() {
       await entered.future;
 
       // Alice signs in again and reactivates her cache.
+      // Leave the SIGAA transport idle: this test only needs cache restoration.
       final credsA = _MemoryCreds(
         const ClassicCredentials(username: 'alice', password: 'pw'),
       );
       final stateA = AppState(
         auth: _StubAuth(),
         client: _loginClient(),
-        classicSourceOverride: TwoSectionGradeSource(),
         classicCredentials: credsA,
         classicCache: cache,
         classicSync: sync,
@@ -1177,6 +1177,9 @@ void main() {
           (await SharedPreferences.getInstance()).getStringList(classicPendingCacheDeletionsKey) ??
           const <String>[];
       expect(ledger, isEmpty);
+
+      // Login returns before cache hydration releases its filesystem lock.
+      await _waitFor(() async => stateA.classicContent.courses != null);
     },
   );
 
