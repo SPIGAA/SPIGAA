@@ -154,11 +154,15 @@ class CacheDeletionException implements Exception {
       '${cause == null ? '' : ', cause=${cause.runtimeType}'})';
 }
 
+/// Marks cache paths as excluded from platform backups (iOS implementation).
+typedef ClassicCacheBackupExcluder = Future<void> Function(Iterable<String> paths);
+
 class ClassicAcademicCache {
   ClassicAcademicCache({
     required this.rootDirectory,
     DateTime Function()? clock,
     this.beforeAtomicRenameForTesting,
+    this.excludePathsFromBackup,
   }) : _clock = clock ?? DateTime.now;
 
   /// Root directory (`<app-support>/spigaa_classic_cache/v1`).
@@ -167,6 +171,11 @@ class ClassicAcademicCache {
 
   /// Test seam to simulate a crash between temp write and rename.
   Future<void> Function()? beforeAtomicRenameForTesting;
+
+  /// Optional platform hook that excludes directories and files from device
+  /// backups (for example iOS `isExcludedFromBackup`). Errors propagate so
+  /// the cache never silently persists data that would be backed up.
+  ClassicCacheBackupExcluder? excludePathsFromBackup;
 
   static const String accountsDirName = 'accounts';
   static const String snapshotFileName = 'snapshot.json';
@@ -186,6 +195,40 @@ class ClassicAcademicCache {
   File accountLockFile(String scope) => File('${accountDirectory(scope).path}/lock');
   File operationLockFile() => File('${rootDirectory.path}/$operationLockFileName');
 
+  String get _accountsDirectoryPath => '${rootDirectory.path}/$accountsDirName';
+
+  Future<void> _excludePaths(Iterable<String> paths) async {
+    final excluder = excludePathsFromBackup;
+    if (excluder == null) return;
+    final existing = <String>[];
+    for (final path in paths) {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type != FileSystemEntityType.notFound) existing.add(path);
+    }
+    if (existing.isEmpty) return;
+    await excluder(existing);
+  }
+
+  Future<void> _excludeCacheRoot() async {
+    await _excludePaths([rootDirectory.path, _accountsDirectoryPath]);
+  }
+
+  Future<void> _excludeAccountDirectory(Directory dir) async {
+    await _excludePaths([rootDirectory.path, _accountsDirectoryPath, dir.path]);
+  }
+
+  Future<void> _excludeAccountContents(String scope) async {
+    if (excludePathsFromBackup == null) return;
+    final dir = accountDirectory(scope);
+    final paths = <String>[rootDirectory.path, _accountsDirectoryPath, dir.path];
+    if (await dir.exists()) {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File) paths.add(entity.path);
+      }
+    }
+    await _excludePaths(paths);
+  }
+
   /// Reads the snapshot for [scope], recovering from a corrupt primary via the
   /// backup. Never throws on corrupt/incompatible data: returns an empty
   /// snapshot instead (explicit invalidation).
@@ -193,7 +236,11 @@ class ClassicAcademicCache {
     return _serialize(scope, () async {
       final lock = accountLockFile(scope);
       await lock.parent.create(recursive: true);
-      return CacheFileLock.exclusive(lock, () => _readUnlocked(scope));
+      await _excludeAccountDirectory(lock.parent);
+      return CacheFileLock.exclusive(lock, () async {
+        await _excludeAccountContents(scope);
+        return _readUnlocked(scope);
+      });
     });
   }
 
@@ -247,6 +294,7 @@ class ClassicAcademicCache {
     try {
       if (await primary.exists()) {
         await primary.rename(corruptFile(scope).path);
+        await _excludePaths([corruptFile(scope).path]);
       }
     } on FileSystemException {
       try {
@@ -276,7 +324,9 @@ class ClassicAcademicCache {
     return _serialize(scope, () async {
       final lock = accountLockFile(scope);
       await lock.parent.create(recursive: true);
+      await _excludeAccountDirectory(lock.parent);
       return CacheFileLock.exclusive(lock, () async {
+        await _excludeAccountContents(scope);
         final current = await _readUnlocked(scope);
         if (precondition != null && !await precondition(current)) {
           return ClassicCacheWriteResult(
@@ -349,15 +399,19 @@ class ClassicAcademicCache {
           );
           try {
             await backupTmp.writeAsString(await primary.readAsString(), flush: true);
+            await _excludePaths([backupTmp.path]);
             await backupTmp.rename(backupFile(scope).path);
-          } on FileSystemException {
+            await _excludePaths([backupFile(scope).path]);
+          } catch (error) {
             // A failed backup refresh must not block the primary write; drop
-            // the leftover temp artifact so it cannot accumulate.
+            // the leftover temp artifact so it cannot accumulate. Backup
+            // exclusion failures are not swallowed.
             try {
               if (await backupTmp.exists()) await backupTmp.delete();
             } on FileSystemException {
               // Account deletion also removes leftover temp files.
             }
+            if (error is! FileSystemException) rethrow;
           }
         }
       }
@@ -370,12 +424,15 @@ class ClassicAcademicCache {
   Future<void> _writeAtomic(String scope, ClassicCacheSnapshot snapshot) async {
     final dir = accountDirectory(scope);
     await dir.create(recursive: true);
+    await _excludeAccountDirectory(dir);
     final tmp = File('${snapshotFile(scope).path}.tmp.$pid.${_tempSequence++}');
     try {
       await tmp.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
+      await _excludePaths([tmp.path]);
       final hook = beforeAtomicRenameForTesting;
       if (hook != null) await hook();
       await tmp.rename(snapshotFile(scope).path);
+      await _excludePaths([snapshotFile(scope).path]);
     } on Object {
       // Never leave a half-written temp artifact behind on a failed write or
       // rename; the previous primary stays authoritative either way.
@@ -402,6 +459,7 @@ class ClassicAcademicCache {
   }) {
     return _serialize(scope, () async {
       final dir = accountDirectory(scope);
+      await _excludeCacheRoot();
       if (!await dir.exists()) {
         if (whileLocked != null) {
           await whileLocked(() async {});
@@ -528,7 +586,18 @@ class ClassicAcademicCache {
   /// operation at a time across isolates/processes). Returns null when busy.
   Future<CacheFileLock?> tryAcquireOperationLock() async {
     await rootDirectory.create(recursive: true);
-    return CacheFileLock.tryExclusive(operationLockFile());
+    await _excludeCacheRoot();
+    final file = operationLockFile();
+    final lock = await CacheFileLock.tryExclusive(file);
+    if (lock != null) {
+      try {
+        await _excludePaths([file.path, '${file.path}.guard']);
+      } catch (_) {
+        await lock.release();
+        rethrow;
+      }
+    }
+    return lock;
   }
 
   /// Waits up to [timeout] for the global classic-operation lock.
@@ -537,11 +606,12 @@ class ClassicAcademicCache {
     Duration timeout = const Duration(seconds: 45),
   }) async {
     await rootDirectory.create(recursive: true);
-    return CacheFileLock.exclusive(
-      operationLockFile(),
-      operation,
-      timeout: timeout,
-    );
+    await _excludeCacheRoot();
+    final file = operationLockFile();
+    return CacheFileLock.exclusive(file, () async {
+      await _excludePaths([file.path, '${file.path}.guard']);
+      return operation();
+    }, timeout: timeout);
   }
 
   Future<T> _serialize<T>(String scope, Future<T> Function() body) {

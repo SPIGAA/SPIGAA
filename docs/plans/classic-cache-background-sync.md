@@ -26,7 +26,12 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
 - **Storage** (`classic_academic_cache.dart`): versioned JSON under
   `<appSupport>/spigaa_classic_cache/v1/accounts/<scope>/` with `snapshot.json`, `.bak`,
   `.corrupt`, `lock`; atomic write via temp + rename; corrupt recovery from `.bak`; explicit
-  invalidation on schema mismatch.
+  invalidation on schema mismatch. Optional backup-exclusion hook runs on root/accounts/account
+  directories, existing files, lock/guard files, temp files, and renamed snapshots/backups.
+- **iOS backup exclusion** (`classic_cache_backup_exclusion.dart` + `AppDelegate.swift`): on iOS
+  the cache wiring injects a `spigaa/cache_backup_exclusion` bridge that sets
+  `URLResourceKey.isExcludedFromBackupKey` for those paths; failures propagate rather than
+  silently leaving cache data backed up. Non-iOS platforms get no hook.
 - **Sync service** (`classic_cache_sync.dart`): `ClassicAcademicSyncService` orchestrates
   classic scrape → parser → validation → cache write under operation lock; exposes
   `refreshClassicCore()` returning `ClassicSyncResult` with `ClassicCacheStatus` (phase,
@@ -155,8 +160,10 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
 
 ### Backup exclusion
 
-- `android/app/src/main/res/xml/backup_rules.xml` and `data_extraction_rules.xml`:
-  `<exclude domain="file" path="spigaa_classic_cache/"/>`.
+- Android: `android/app/src/main/res/xml/backup_rules.xml` and `data_extraction_rules.xml`
+  exclude `spigaa_classic_cache`.
+- iOS: `classic_cache_backup_exclusion.dart` + `AppDelegate.swift` mark the cache directory tree
+  and every created/replaced file with `isExcludedFromBackup`; failures propagate.
 
 ## Physical device validation (merlin, Android 17/SDK 37, arm64-v8a, WebView 157.0.8103.78, serial 1083d7e30409)
 
@@ -247,7 +254,7 @@ Status: **completed** — all milestones delivered; physical device end-to-end p
 | Automatic session reauth | `lib/state/session_reauth.dart`, `lib/data/api_client.dart`, `lib/data/auth_service.dart`, `lib/data/session_record_store.dart`, `lib/state/classic_credentials.dart`, AppState wiring |
 | Tests (new) | `test/classic_academic_cache_test.dart`, `test/classic_cache_background_test.dart`, `test/classic_cache_notification_test.dart`, `test/session_reauth_test.dart`, plugin Kotlin tests |
 | Tests (updated) | `test/classic_content_controller_test.dart` |
-| Backup exclusion | `android/app/src/main/res/xml/{backup_rules,data_extraction_rules}.xml` |
+| Backup exclusion | `android/app/src/main/res/xml/{backup_rules,data_extraction_rules}.xml`, `lib/data/cache/classic_cache_backup_exclusion.dart`, `ios/Runner/AppDelegate.swift` |
 
 ## Git state
 
@@ -271,8 +278,8 @@ No commits, pushes, resets, rebases, or history rewrites.
    `participants:<id>`, `courseNews:<id>`, `tasks:<id>` and `quizzes:<id>`, but no
    production caller writes those keys today; those resources are still fetched live and
    are not part of the offline cache.
-5. **Backup exclusion verification**: XML rules added; full device backup/restore test
-   pending (requires adb backup which is deprecated on Android 17+).
+5. **Backup exclusion verification**: Android XML rules and iOS `isExcludedFromBackup` wiring are
+   in place; full device backup/restore testing is still pending on both platforms.
 6. **Retry budget edge case**: If 3 attempts exhaust within one cycle and the 4th periodic
    fire also fails, worker returns `true` (wait next cycle) — this prevents infinite
    hammering but means a prolonged outage could skip one full cycle.
@@ -341,10 +348,9 @@ Classic SIGAA transport (ClassicHtmlSource)
 - Atomic write: write temp file in same directory, flush, rename over target. Corrupt primary
   is quarantined (`.corrupt`) and recovered from `.bak`; unreadable schema/migration failure
   invalidates that account's cache explicitly.
-- Backup exclusion: Android `noBackupFilesDir`? Application-support is backed up by default;
-  we add `android:allowBackup` keep, plus a marker handled via platform config if needed
-  (documented limitation) — the cache directory is excluded by lowering its backup scope via
-  Android `fullBackupContent` XML rules (`tools:keep` not needed).
+- Backup exclusion: Android `backup_rules.xml` / `data_extraction_rules.xml` exclude
+  `spigaa_classic_cache`; on iOS every touched cache directory/file is marked with
+  `isExcludedFromBackup` via the native `spigaa/cache_backup_exclusion` channel.
 - Deletion: logout/unlink deletes only the scope for the account being signed out.
 
 ### Resource inventory (classic sources only)

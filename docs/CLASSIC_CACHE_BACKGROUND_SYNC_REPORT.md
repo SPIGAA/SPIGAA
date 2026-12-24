@@ -108,7 +108,8 @@ Classic SIGAA transport (ClassicHtmlSource)
 **Storage**
 - Versioned JSON (schema `1`), atomic write via temp+rename, corrupt recovery from `.bak`, explicit invalidation on schema mismatch.
 - Per-account scope derived from SHA-256(`spigaa-classic-cache:` + normalized username) — no raw usernames on disk.
-- Backup exclusion via `backup_rules.xml` / `data_extraction_rules.xml`: `<exclude domain="file" path="spigaa_classic_cache/"/>`.
+- Backup exclusion via Android `backup_rules.xml` / `data_extraction_rules.xml` (`<exclude domain="file" path="spigaa_classic_cache/"/>`) and iOS `isExcludedFromBackup` on every touched cache directory/file.
+  - iOS wiring: `lib/data/cache/classic_cache_backup_exclusion.dart` uses channel `spigaa/cache_backup_exclusion` (handled in `ios/Runner/AppDelegate.swift`) to set `URLResourceKey.isExcludedFromBackupKey` on the cache root, accounts/account directories, existing/lock/guard/temp files, and renamed snapshot/backup files. Exclusion failures propagate so writes do not silently leave data backed up; non-iOS platforms have no hook. iOS device-backup verification is pending.
 
 **Account isolation**
 - Logout deletes only the signed-out account's cache scope (resolved and cached in `AppState._classicCacheScope`).
@@ -295,7 +296,7 @@ No commits, no pushes, no resets, no rebases, no history rewrites.
 2. **Emulator CI**: Physical device is the validated target; emulator CI for background requires WebView + WorkManager parity.
 3. **Cache TTL UI**: 30 min freshness TTL implemented; "stale" badge appears in card and foreground stale-while-revalidate refreshes stale grades on app open.
 4. **Subject-scoped resources**: only `attendance:<id>` is written by production code (`AppState._recordAttendanceToCache`). The schema/codecs also define `lessons:<id>`, `participants:<id>`, `courseNews:<id>`, `tasks:<id>` and `quizzes:<id>`, but no production caller writes them; they remain live-only and uncached.
-5. **Backup exclusion verification**: XML rules added; full device backup/restore test pending (adb backup deprecated on Android 17+).
+5. **Backup exclusion verification**: Android XML rules and iOS `isExcludedFromBackup` wiring are in place; full device backup/restore testing is pending on both platforms.
 6. **Retry budget edge case**: If 3 attempts exhaust and 4th periodic fire also fails, worker returns `true` (wait next cycle) — prevents infinite hammering but may skip one full cycle during prolonged outage.
 7. **Concurrency with foreground**: Background skips operation lock; if foreground holds lock, background returns `partial`/`failed` → retries next cycle. Acceptable for 1h interval.
 8. **Turnstile long-term**: If challenge persists beyond 3×45s attempts, background reports `authRequired` and stops until user relinks in foreground (by design — no CAPTCHA automation).

@@ -12,5 +12,6 @@
 - The Android application ID and release signing configuration are development placeholders. The
   current project is not ready to produce a store-signed release.
 - The privacy notice describes the current app; platform limits still apply, notably iOS backups of
-  app preferences, App Group widget snapshots, and Keychain items, which the app cannot exclude.
+  app preferences, App Group widget snapshots, and Keychain items, which the app cannot exclude. The
+  classic academic cache directory is explicitly excluded from iOS device/iCloud backups.
 - Push notifications are not implemented.

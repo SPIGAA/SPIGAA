@@ -93,7 +93,10 @@ configured by the app.
 On iOS, standard app preferences and App Group widget snapshots can be included in device/iCloud
 backups because the platform does not provide a per-key backup exclusion for those stores.
 Downloaded attachments in the File Sharing-enabled Documents folder can also be included in
-device/iCloud backups. Temporary task media and update-cache files are not backed up. A backup
+device/iCloud backups. Temporary task media and update-cache files are not backed up. The classic
+academic cache under Application Support is excluded from device/iCloud backups: its root and
+account directories, lock files, snapshots, backups, and temporary/replacement files are marked
+with the platform backup-exclusion resource value whenever cache storage is touched. A backup
 taken before logout or uninstall may retain an older copy until the platform replaces or deletes it;
 the app cannot delete platform backups. On iOS, Keychain items can persist after uninstall, and
 items saved by older builds may also be restored from a backup.

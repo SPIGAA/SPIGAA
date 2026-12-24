@@ -13,6 +13,7 @@ import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/core/contracts/grade_recovery.dart';
 import 'package:spigaa/core/models/grade_subjects.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
+import 'package:spigaa/data/cache/classic_cache_backup_exclusion.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/services.dart';
 import 'package:spigaa/data/session_record_store.dart';
@@ -225,7 +226,10 @@ class AppState extends ChangeNotifier {
       if (_classicCache == null) {
         final supportDir = await getApplicationSupportDirectory();
         final cacheDir = Directory('${supportDir.path}/spigaa_classic_cache/v1');
-        _classicCache = ClassicAcademicCache(rootDirectory: cacheDir);
+        _classicCache = ClassicAcademicCache(
+          rootDirectory: cacheDir,
+          excludePathsFromBackup: classicCacheBackupExcluder(),
+        );
       }
       _classicSync ??= ClassicAcademicSyncService(cache: _classicCache!);
     } catch (e) {

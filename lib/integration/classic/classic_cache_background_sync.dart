@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/app/l10n.dart';
 import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
+import 'package:spigaa/data/cache/classic_cache_backup_exclusion.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/logging.dart';
 import 'package:spigaa/data/session_record_store.dart';
@@ -660,6 +661,7 @@ Future<bool> runClassicCacheBackgroundSync({
             '${(await (supportDirectory ?? getApplicationSupportDirectory)()).path}'
             '/spigaa_classic_cache/v1',
           ),
+          excludePathsFromBackup: classicCacheBackupExcluder(),
         );
     final sync = ClassicAcademicSyncService(cache: effectiveCache);
 
