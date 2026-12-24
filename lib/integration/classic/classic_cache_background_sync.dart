@@ -40,7 +40,34 @@ typedef ClassicBackgroundSourceFactory = ClassicHtmlSource Function(
 /// becomes enabled, it reports auth-required instead.
 class HeadlessClassicHtmlSource implements ClassicHtmlSource {
   HeadlessClassicHtmlSource({required this.credentials, Uri? origin})
-    : origin = origin ?? defaultOrigin;
+    : origin = origin ?? defaultOrigin,
+      _requireFreshLogin = false;
+
+  HeadlessClassicHtmlSource._freshLogin({required this.credentials, required this.origin})
+    : _requireFreshLogin = true;
+
+  /// Proves ownership by signing in through the real form in the shared store.
+  /// An existing portal session is never proof of the supplied account.
+  static Future<bool> verifyFreshLogin(ClassicCredentials credentials, Uri origin) async {
+    if (WebViewPlatform.instance?.supportsOffscreenWebViews != true) return false;
+    // The login endpoint may redirect a browser that already has an authenticated
+    // cookie. Start with an empty shared store so only a new sign-in can count.
+    await WebViewCookieManager().clearCookies();
+    final source = HeadlessClassicHtmlSource._freshLogin(
+      credentials: credentials,
+      origin: origin,
+    );
+    try {
+      await source._ensureReady();
+      return true;
+    } on ClassicNeedsRelinkException {
+      return false;
+    } finally {
+      await source.close();
+    }
+  }
+
+  final bool _requireFreshLogin;
 
   static final Uri defaultOrigin = Uri.parse('https://sigaa.ifsc.edu.br');
   static const String portalPath = '/sigaa/portais/discente/discente.jsf';
@@ -107,13 +134,13 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
   ) {
     final waiter = Completer<String>();
     _pageWaiters.add(waiter);
-    unawaited(
-      Future<void>.sync(action).catchError((Object error, StackTrace stack) {
-        _pageWaiters.remove(waiter);
-        if (!waiter.isCompleted) waiter.completeError(error, stack);
-      }),
-    );
-    return waiter.future.timeout(
+    final navigation = Future.wait<void>([
+      waiter.future,
+      Future<void>.sync(action),
+    ], eagerError: true).then((_) => waiter.future);
+    return navigation.whenComplete(() {
+      _pageWaiters.remove(waiter);
+    }).timeout(
       timeout,
       onTimeout: () {
         _pageWaiters.remove(waiter);
@@ -170,7 +197,7 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
     late String url;
     try {
       url = await _waitForNextPage(
-        () => controller.loadRequest(origin.replace(path: portalPath)),
+        () => controller.loadRequest(origin.replace(path: _requireFreshLogin ? loginPath : portalPath)),
         _warmTimeout,
       );
     } catch (error) {
@@ -180,7 +207,10 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
     appLog('cacheBg: portal load finished path=${_safePath(url)}');
 
     for (var round = 0; round < 3; round++) {
-      if (isClassicPortalUrl(url)) return;
+      if (_requireFreshLogin && (Uri.tryParse(url)?.path != loginPath || !_isSameOrigin(url))) {
+        throw const ClassicNeedsRelinkException();
+      }
+      if (!_requireFreshLogin && isClassicPortalUrl(url)) return;
       if (!isClassicLoginUrl(url) && !url.contains('expirada')) {
         // Unknown interstitial; give it a moment to finish redirecting by
         // explicitly navigating to the login form.
@@ -206,9 +236,13 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
         _needsRelink = true;
         throw const ClassicNeedsRelinkException();
       }
-      await controller.runJavaScript(
-        fillCredentialsJs(credentials.username, credentials.password),
-      );
+      final fill = fillCredentialsJs(credentials.username, credentials.password);
+      if (_requireFreshLogin) {
+        final filled = decodeJsString(await controller.runJavaScriptReturningResult(fill));
+        if (filled != 'ok') throw const ClassicNeedsRelinkException();
+      } else {
+        await controller.runJavaScript(fill);
+      }
       appLog('cacheBg: login form filled; waiting for submit readiness');
       final ready = await _waitForSubmitButton(controller);
       if (!ready) {
@@ -220,7 +254,16 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
       String next;
       try {
         next = await _waitForNextPage(
-          () => controller.runJavaScript(clickSubmitJs),
+          () async {
+            if (!_requireFreshLogin) {
+              await controller.runJavaScript(clickSubmitJs);
+              return;
+            }
+            final clicked = decodeJsString(
+              await controller.runJavaScriptReturningResult(clickSubmitJs),
+            );
+            if (clicked != 'clicked') throw const ClassicNeedsRelinkException();
+          },
           _requestTimeout,
         );
       } on ClassicTimeoutException {
@@ -232,8 +275,12 @@ class HeadlessClassicHtmlSource implements ClassicHtmlSource {
       }
       url = next;
       appLog('cacheBg: login navigation finished path=${_safePath(url)}');
-      if (isClassicPortalUrl(url)) return;
-      if (isClassicLoginUrl(url)) {
+      if (_requireFreshLogin
+          ? _isSameOrigin(url) && Uri.tryParse(url)?.path == portalPath
+          : isClassicPortalUrl(url)) {
+        return;
+      }
+      if (_requireFreshLogin || isClassicLoginUrl(url)) {
         _needsRelink = true;
         throw const ClassicNeedsRelinkException();
       }

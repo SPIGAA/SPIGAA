@@ -11,6 +11,7 @@ import 'package:spigaa/data/auth_service.dart';
 import 'package:spigaa/data/cache/academic_cache.dart';
 import 'package:spigaa/data/session.dart';
 import 'package:spigaa/data/session_record_store.dart';
+import 'package:spigaa/integration/classic/classic_data_controller.dart';
 import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 
@@ -120,6 +121,17 @@ Future<(ClassicAcademicCache, ClassicAcademicSyncService)> _cacheFor(
   addTearDown(() => temp.delete(recursive: true));
   final cache = ClassicAcademicCache(rootDirectory: temp);
   return (cache, ClassicAcademicSyncService(cache: cache));
+}
+
+class _VerifyingClassicData extends ClassicDataController {
+  final attempted = Completer<ClassicCredentials>();
+  final verified = Completer<bool>();
+
+  @override
+  Future<bool> verifyAccountForAutoLink(ClassicCredentials credentials) {
+    attempted.complete(credentials);
+    return verified.future;
+  }
 }
 
 void main() {
@@ -445,14 +457,20 @@ void main() {
     final auth = _ScriptedAuth(
       onLogin: (username, password) async => _sessionFor(_freshRecord),
     );
+    final classicData = _VerifyingClassicData();
     final state = AppState(
       auth: auth,
       client: _expiredClient(),
       classicCredentials: creds,
+      classicDataOverride: classicData,
     );
     addTearDown(state.dispose);
 
     await state.login('student', 'pw');
+    expect((await classicData.attempted.future).username, 'student');
+    expect(prefs.containsKey(classicLinkedPreferenceKey), isFalse);
+    expect(state.classicLinked, isFalse);
+    classicData.verified.complete(true);
     expect(state.status, AppStatus.ready);
     await _waitFor(
       () =>
@@ -469,6 +487,7 @@ void main() {
     final creds = _MemoryCreds(
       const ClassicCredentials(username: 'student', password: 'pw'),
     );
+    final classicData = _VerifyingClassicData();
     final state = AppState(
       auth: _ScriptedAuth(),
       client: MockClient((request) async {
@@ -486,10 +505,15 @@ void main() {
         }
       }),
       classicCredentials: creds,
+      classicDataOverride: classicData,
     );
     addTearDown(state.dispose);
 
     await state.restore();
+    expect((await classicData.attempted.future).username, 'student');
+    expect(prefs.containsKey(classicLinkedPreferenceKey), isFalse);
+    expect(state.classicLinked, isFalse);
+    classicData.verified.complete(true);
     expect(state.status, AppStatus.ready);
     await _waitFor(
       () =>
@@ -498,6 +522,29 @@ void main() {
           state.classicLinked,
     );
     expect(sessionAccountForRecord(prefs, _oldRecord), 'student');
+  });
+
+  test('unverified browser account cannot create a SIGAA link', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final classicData = _VerifyingClassicData();
+    final state = AppState(
+      auth: _ScriptedAuth(onLogin: (username, password) async => _sessionFor(_freshRecord)),
+      client: _expiredClient(),
+      classicCredentials: _MemoryCreds(null),
+      classicDataOverride: classicData,
+    );
+    addTearDown(state.dispose);
+
+    await state.login('student', 'pw');
+    await classicData.attempted.future;
+    classicData.verified.complete(false);
+    // Refresh queues an authorization recheck behind the rejected attempt.
+    await state.refresh();
+    expect(state.status, AppStatus.ready);
+    expect(state.classicLinked, isFalse);
+    expect(classicLinkOwnerFor(prefs), isNull);
+    expect(prefs.containsKey(classicLinkedPreferenceKey), isFalse);
   });
 
   test('stale SIGAA owner is cleared when saved credentials mismatch', () async {

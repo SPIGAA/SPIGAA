@@ -75,12 +75,12 @@ IFSC's policies for those practices.
 ## Retention and deletion
 
 Logging out removes the stored OAuth session and widget-owner metadata, attempts to replace widget
-snapshots with a signed-out state, and attempts to delete the SIGAA link/photo preferences and
-saved SIGAA credentials and to clear WebView cookies. If the saved session cannot be removed, the
-app reports an error instead of a completed logout. If the link/photo preferences or saved SIGAA
+snapshots with a signed-out state, and clears WebView cookies before deleting the SIGAA link/photo
+preferences and saved SIGAA credentials. If the saved session cannot be removed, the app reports
+an error instead of a completed logout. If WebView cookies, link/photo preferences, or saved SIGAA
 credentials cannot be deleted, the app does not report a completed logout and shows a retryable
 cleanup error. Widget cleanup failures remain visible and can also be retried from the sign-in
-screen. WebView cookie cleanup is best-effort and its failure does not by itself block logout.
+screen.
 Downloaded attachments are not removed by logout; delete them separately if desired.
 
 On Android, cloud backups are disabled in the manifest, and the backup/data-extraction rules also

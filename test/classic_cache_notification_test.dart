@@ -94,6 +94,15 @@ ClassicCacheNotificationReporter _reporter(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('notification localization tries every preferred locale', () async {
+    final portuguese = await loadAppLocalizations(
+      preferredLocales: const [Locale('es', 'ES'), Locale('pt', 'BR')],
+    );
+    final fallback = await loadAppLocalizations(preferredLocales: const [Locale('es', 'ES')]);
+    expect(portuguese.localeName, 'pt');
+    expect(fallback.localeName, 'en');
+  });
+
   group('ClassicSyncProgress', () {
     test('only positive known totals are determinate', () {
       const unknown = ClassicSyncProgress(

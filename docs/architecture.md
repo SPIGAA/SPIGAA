@@ -30,8 +30,8 @@ are platform-specific.
 - SIGAA credentials use `flutter_secure_storage` so the app can relink SIGAA.
 - Theme, locale, SIGAA link metadata, and a photo URL are stored locally. Widget snapshots also
   contain schedule data, and may contain the user's name.
-- Logout removes session-related preferences and credentials, attempts to clear WebView cookies,
-  and replaces the widget snapshot with a logged-out state. See [PRIVACY.md](../PRIVACY.md).
+- Logout removes the saved OAuth session, clears WebView cookies before removing SIGAA link
+  preferences and credentials, and replaces the widget snapshot with a logged-out state. See [PRIVACY.md](../PRIVACY.md).
 
 The app has no developer-operated backend. Service data is requested directly from the meu IFSC API
 and SIGAA; see [Authentication and meu IFSC API](authentication-and-api.md).

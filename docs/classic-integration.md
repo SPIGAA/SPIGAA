@@ -27,14 +27,16 @@ The app never answers or sends anything automatically. Tests use synthetic HTML 
 
 ## Session and data handling
 
-SIGAA credentials are kept in platform secure storage for relinking. Logout clears those
-credentials and attempts to clear the WebView cookie store. GET responses are cached in memory for
+SIGAA credentials are kept in platform secure storage for relinking. Logout clears the WebView
+cookie store before removing SIGAA link preferences and credentials. If cookie cleanup fails,
+logout reports incomplete cleanup and can be retried. GET responses are cached in memory for
 up to 60 seconds; raw HTML is not persisted as an app cache. Attachment downloads are saved to the
 user-facing Downloads location and an app-private copy used to open the file.
 
-After a validated Meu IFSC sign-in/restore, matching saved SIGAA credentials automatically
-authorize unattended SIGAA cache sync for that account (the durable session-account binding and
-`classic_link_owner` must both match). Expired SIGAA sessions recover automatically through the
+After a validated Meu IFSC sign-in or restore, a new automatic link requires a successful
+SIGAA sign-in with matching saved credentials in a shared WebView session. An existing browser
+session alone cannot authorize a new link. Unattended cache sync also requires the durable
+session account binding and `classic_link_owner` to match. Expired SIGAA sessions recover automatically through the
 existing recovery flow and headless WebView login; Turnstile or other human verification still
 requires the foreground fallback and is never bypassed. Logout or an account switch clears the
 owner-bound authorization.

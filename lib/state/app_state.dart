@@ -1716,6 +1716,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  int? _classicAutoLinkAttemptEpoch;
+
   /// Automatically authorizes the SIGAA background cache for the signed-in
   /// account when the saved SIGAA credentials belong to that same account.
   ///
@@ -1727,14 +1729,18 @@ class AppState extends ChangeNotifier {
     final username = userProfile?.username;
     if (username == null || username.isEmpty) return;
 
+    bool isCurrent() =>
+        !_isDisposed &&
+        epoch == _sessionEpoch &&
+        _logoutInFlight == null &&
+        userProfile?.username == username;
+
     final previousOperation = _classicCredentialsQueue;
     final completed = Completer<void>();
     _classicCredentialsQueue = completed.future;
     try {
       if (previousOperation != null) await previousOperation;
-      if (epoch != _sessionEpoch || _logoutInFlight != null || userProfile?.username != username) {
-        return;
-      }
+      if (!isCurrent()) return;
 
       ClassicCredentials? credentials;
       try {
@@ -1745,74 +1751,80 @@ class AppState extends ChangeNotifier {
           '(${error.runtimeType})',
         );
       }
-      if (epoch != _sessionEpoch || _logoutInFlight != null || userProfile?.username != username) {
-        return;
-      }
-      final matchingCredentials = credentials != null && credentials.username == username;
+      if (!isCurrent()) return;
+      final matchingCredentials = credentials?.username == username;
+      String? recordToVerify;
 
-      final outcome = await SessionRecordStore.exclusive((prefs) async {
-        final sessionRaw = prefs.getString(_kToken);
-        if (sessionRaw == null || parseSessionRecord(sessionRaw) == null) {
-          return _AutoAuthorizeOutcome.skipped;
-        }
-        if (sessionAccountForRecord(prefs, sessionRaw) != username) {
-          return _AutoAuthorizeOutcome.skipped;
-        }
+      Future<_AutoAuthorizeOutcome> updateLink({required bool verified}) =>
+          SessionRecordStore.exclusive((prefs) async {
+            if (!isCurrent()) return _AutoAuthorizeOutcome.skipped;
+            final sessionRaw = prefs.getString(_kToken);
+            if (sessionRaw == null ||
+                parseSessionRecord(sessionRaw) == null ||
+                sessionAccountForRecord(prefs, sessionRaw) != username ||
+                (verified && sessionRaw != recordToVerify)) {
+              return _AutoAuthorizeOutcome.skipped;
+            }
 
-        final previousOwner = classicLinkOwnerFor(prefs);
-        final previousLinked = prefs.getBool(_kClassicLinked) == true;
-        final staleOwner = previousOwner != null && previousOwner != username;
-        final staleLink = previousOwner == null && previousLinked;
-        final clearedStaleState = staleOwner || staleLink;
-        if (clearedStaleState) {
-          await prefs.remove(classicLinkOwnerPreferenceKey);
-          await prefs.remove(_kClassicLinked);
-          await prefs.remove(_kClassicPhoto);
-        }
-        if (!matchingCredentials) {
-          if (!clearedStaleState) return _AutoAuthorizeOutcome.skipped;
-          // The remove result only reports success; a cleared key is absent
-          // now, which is what both the foreground and worker require.
-          return _AutoAuthorizeOutcome.changed(photo: null, linked: false);
-        }
+            final previousOwner = classicLinkOwnerFor(prefs);
+            final previousLinked = prefs.getBool(_kClassicLinked) == true;
+            final staleLink = previousOwner != username && (previousOwner != null || previousLinked);
+            if (staleLink) {
+              await prefs.remove(classicLinkOwnerPreferenceKey);
+              await prefs.remove(_kClassicLinked);
+              await prefs.remove(_kClassicPhoto);
+            }
+            final alreadyLinked = previousLinked && previousOwner == username;
+            if (!matchingCredentials || (!alreadyLinked && !verified)) {
+              if (matchingCredentials) recordToVerify = sessionRaw;
+              return staleLink
+                  ? _AutoAuthorizeOutcome.changed(photo: null, linked: false)
+                  : _AutoAuthorizeOutcome.skipped;
+            }
 
-        final linkedWrote = await prefs.setBool(_kClassicLinked, true);
-        final ownerWrote = await prefs.setString(
-          classicLinkOwnerPreferenceKey,
-          username,
-        );
-        if (!linkedWrote || !ownerWrote) {
-          appLog('classicAutoAuthorize: could not persist link authorization');
-          return _AutoAuthorizeOutcome.failed;
+            if (!alreadyLinked) {
+              final ownerWrote = await prefs.setString(classicLinkOwnerPreferenceKey, username);
+              if (!ownerWrote || !await prefs.setBool(_kClassicLinked, true)) {
+                appLog('classicAutoAuthorize: could not persist link authorization');
+                return _AutoAuthorizeOutcome.failed;
+              }
+            }
+            final savedPhoto = prefs.getString(_kClassicPhoto);
+            final photo = (savedPhoto == null || savedPhoto.isEmpty) ? null : savedPhoto;
+            return !alreadyLinked || !classicLinked || classicPhotoUrl != photo
+                ? _AutoAuthorizeOutcome.changed(photo: photo, linked: true)
+                : _AutoAuthorizeOutcome.unchanged;
+          });
+
+      void publish(_AutoAuthorizeOutcome outcome) {
+        if (!isCurrent() ||
+            outcome.kind == _AutoAuthorizeKind.skipped ||
+            outcome.kind == _AutoAuthorizeKind.failed) {
+          return;
         }
-        final photo = clearedStaleState ? null : prefs.getString(_kClassicPhoto);
-        final changed =
-            clearedStaleState ||
-            !previousLinked ||
-            previousOwner != username ||
-            classicLinked != true ||
-            classicPhotoUrl != ((photo == null || photo.isEmpty) ? null : photo);
-        return changed
-            ? _AutoAuthorizeOutcome.changed(
-                photo: photo == null || photo.isEmpty ? null : photo,
-                linked: true,
-              )
-            : _AutoAuthorizeOutcome.unchanged;
-      });
-      if (outcome.kind == _AutoAuthorizeKind.skipped || outcome.kind == _AutoAuthorizeKind.failed) {
-        return;
-      }
-      if (epoch != _sessionEpoch || _logoutInFlight != null) return;
-      if (outcome.isChanged) {
-        classicLinked = outcome.linked;
-        classicPhotoUrl = outcome.photo;
-        if (!_isDisposed) notifyListeners();
-      }
-      if (matchingCredentials) {
-        appLog('classicAutoAuthorize: background SIGAA sync authorized');
-      }
-      if (outcome.isChanged || matchingCredentials) {
+        if (outcome.isChanged) {
+          classicLinked = outcome.linked;
+          classicPhotoUrl = outcome.photo;
+          notifyListeners();
+        }
         unawaited(synchronizeClassicCacheBackgroundRefresh());
+      }
+
+      publish(await updateLink(verified: false));
+      if (!isCurrent() ||
+          recordToVerify == null ||
+          credentials == null ||
+          _classicAutoLinkAttemptEpoch == epoch) {
+        return;
+      }
+      // Keep this under the credential queue so logout clears cookies after the
+      // verifier is done, but never hold the session record lock over a login.
+      _classicAutoLinkAttemptEpoch = epoch;
+      if (!await classicData.verifyAccountForAutoLink(credentials) || !isCurrent()) return;
+      final outcome = await updateLink(verified: true);
+      publish(outcome);
+      if (isCurrent() && outcome.isChanged && outcome.linked) {
+        unawaited(_restoreClassicCacheForSession(epoch: epoch));
       }
     } catch (error) {
       appLog('classicAutoAuthorize: failed (${error.runtimeType})');
@@ -3500,6 +3512,13 @@ class AppState extends ChangeNotifier {
         }
       }
       try {
+        await classicData.clearSession();
+      } catch (error) {
+        appLog('logout: could not clear browser session (${error.runtimeType})');
+        return error;
+      }
+      if (epoch != _sessionEpoch) return null;
+      try {
         final prefs = await SharedPreferences.getInstance();
         final linkedRemoved = await prefs.remove(_kClassicLinked);
         final photoRemoved = await prefs.remove(_kClassicPhoto);
@@ -3714,7 +3733,6 @@ class AppState extends ChangeNotifier {
     _needsRelinkSeen = false;
     classicLinked = false;
     classicPhotoUrl = null;
-    await classicData.clearSession();
     if (epoch != _sessionEpoch) return _LogoutOutcome.sessionChanged;
     ui.resetNavigation();
     if (epoch != _sessionEpoch) return _LogoutOutcome.sessionChanged;

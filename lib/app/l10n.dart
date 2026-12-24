@@ -31,10 +31,11 @@ extension AppL10n on BuildContext {
 
 /// Loads localizations for the device locale outside a widget tree (for
 /// example in a background worker formatting notification text).
-Future<AppLocalizations> loadAppLocalizations() {
-  final locale = basicLocaleListResolution([
-    PlatformDispatcher.instance.locale,
-  ], AppLocalizations.supportedLocales);
+Future<AppLocalizations> loadAppLocalizations({List<Locale>? preferredLocales}) {
+  final locale = basicLocaleListResolution(
+    preferredLocales ?? PlatformDispatcher.instance.locales,
+    AppLocalizations.supportedLocales,
+  );
   return AppLocalizations.delegate.load(locale);
 }
 
