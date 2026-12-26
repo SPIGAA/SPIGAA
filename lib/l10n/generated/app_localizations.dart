@@ -175,6 +175,12 @@ abstract class AppLocalizations {
   /// **'Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.'**
   String get restoreFailureMessage;
 
+  /// No description provided for @restoreViewCachedData.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ver dados salvos'**
+  String get restoreViewCachedData;
+
   /// No description provided for @restoreSignInButton.
   ///
   /// In pt, this message translates to:
@@ -924,6 +930,186 @@ abstract class AppLocalizations {
   /// In pt, this message translates to:
   /// **'Não foi possível carregar do SIGAA. Tente novamente.'**
   String get classicFetchError;
+
+  /// No description provided for @classicCacheTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Cache local (SIGAA)'**
+  String get classicCacheTitle;
+
+  /// No description provided for @classicCacheDescription.
+  ///
+  /// In pt, this message translates to:
+  /// **'Dados acadêmicos salvos do SIGAA para acesso offline e sincronização em segundo plano.'**
+  String get classicCacheDescription;
+
+  /// No description provided for @classicCacheStatusIdle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nenhum cache'**
+  String get classicCacheStatusIdle;
+
+  /// No description provided for @classicCacheStatusRefreshing.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizando...'**
+  String get classicCacheStatusRefreshing;
+
+  /// No description provided for @classicCacheStatusSuccess.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizado'**
+  String get classicCacheStatusSuccess;
+
+  /// No description provided for @classicCacheStatusPartial.
+  ///
+  /// In pt, this message translates to:
+  /// **'Parcial'**
+  String get classicCacheStatusPartial;
+
+  /// No description provided for @classicCacheStatusFailed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Falhou'**
+  String get classicCacheStatusFailed;
+
+  /// No description provided for @classicCacheStatusAuthRequired.
+  ///
+  /// In pt, this message translates to:
+  /// **'Requer login no SIGAA'**
+  String get classicCacheStatusAuthRequired;
+
+  /// No description provided for @classicCacheStatusStale.
+  ///
+  /// In pt, this message translates to:
+  /// **'Desatualizado'**
+  String get classicCacheStatusStale;
+
+  /// No description provided for @classicCacheStatusFresh.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atual'**
+  String get classicCacheStatusFresh;
+
+  /// No description provided for @classicCacheLastSync.
+  ///
+  /// In pt, this message translates to:
+  /// **'Última sincronização: {time}'**
+  String classicCacheLastSync(Object time);
+
+  /// No description provided for @classicCacheNeverSynced.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nunca sincronizado'**
+  String get classicCacheNeverSynced;
+
+  /// No description provided for @classicCacheRefreshButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizar agora'**
+  String get classicCacheRefreshButton;
+
+  /// No description provided for @classicCacheChangesDetected.
+  ///
+  /// In pt, this message translates to:
+  /// **'{count} mudança(s) detectada(s)'**
+  String classicCacheChangesDetected(Object count);
+
+  /// No description provided for @classicCacheClearButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Limpar cache'**
+  String get classicCacheClearButton;
+
+  /// No description provided for @backgroundExecutionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'A sincronização em segundo plano pode atrasar'**
+  String get backgroundExecutionTitle;
+
+  /// No description provided for @backgroundExecutionDescription.
+  ///
+  /// In pt, this message translates to:
+  /// **'A otimização de bateria do Android pode adiar sincronizações do cache e atualizações de widgets. Permitir que o SPIGAA seja executado em segundo plano é opcional e pode reduzir atrasos; a sincronização horária continua funcionando se você recusar, mas o Android pode executá-la com menos frequência.'**
+  String get backgroundExecutionDescription;
+
+  /// No description provided for @backgroundExecutionAllow.
+  ///
+  /// In pt, this message translates to:
+  /// **'Permitir atividade em segundo plano'**
+  String get backgroundExecutionAllow;
+
+  /// No description provided for @backgroundExecutionAllowedTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atividade em segundo plano permitida'**
+  String get backgroundExecutionAllowedTitle;
+
+  /// No description provided for @classicCacheBackgroundNotificationTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atualizando o cache do SIGAA'**
+  String get classicCacheBackgroundNotificationTitle;
+
+  /// No description provided for @classicCacheBackgroundNotificationText.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sincronizando seus dados acadêmicos em segundo plano.'**
+  String get classicCacheBackgroundNotificationText;
+
+  /// No description provided for @classicCacheBackgroundNotificationChannelName.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sincronização do cache do SIGAA'**
+  String get classicCacheBackgroundNotificationChannelName;
+
+  /// No description provided for @classicSyncProgressPreparing.
+  ///
+  /// In pt, this message translates to:
+  /// **'Preparando sincronização...'**
+  String get classicSyncProgressPreparing;
+
+  /// No description provided for @classicSyncProgressCourses.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando turmas...'**
+  String get classicSyncProgressCourses;
+
+  /// No description provided for @classicSyncProgressGradesUnknown.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando notas...'**
+  String get classicSyncProgressGradesUnknown;
+
+  /// No description provided for @classicSyncProgressGrades.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando notas ({completed}/{total})'**
+  String classicSyncProgressGrades(int completed, int total);
+
+  /// No description provided for @classicSyncProgressSummary.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando resumo acadêmico...'**
+  String get classicSyncProgressSummary;
+
+  /// No description provided for @classicSyncProgressNews.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando notícias...'**
+  String get classicSyncProgressNews;
+
+  /// No description provided for @classicSyncProgressActivities.
+  ///
+  /// In pt, this message translates to:
+  /// **'Carregando atividades...'**
+  String get classicSyncProgressActivities;
+
+  /// No description provided for @classicSyncProgressFinalizing.
+  ///
+  /// In pt, this message translates to:
+  /// **'Salvando cache...'**
+  String get classicSyncProgressFinalizing;
 
   /// No description provided for @retryButton.
   ///

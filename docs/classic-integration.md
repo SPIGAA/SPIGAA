@@ -27,10 +27,28 @@ The app never answers or sends anything automatically. Tests use synthetic HTML 
 
 ## Session and data handling
 
-SIGAA credentials are kept in platform secure storage for relinking. Logout clears those
-credentials and attempts to clear the WebView cookie store. GET responses are cached in memory for
+SIGAA credentials are kept in platform secure storage for relinking. Logout clears the WebView
+cookie store before removing SIGAA link preferences and credentials. If cookie cleanup fails,
+logout reports incomplete cleanup and can be retried. GET responses are cached in memory for
 up to 60 seconds; raw HTML is not persisted as an app cache. Attachment downloads are saved to the
 user-facing Downloads location and an app-private copy used to open the file.
 
-See [PRIVACY.md](../PRIVACY.md) for local storage and deletion behavior. Notifications and background
-SIGAA polling are not implemented.
+After a validated Meu IFSC sign-in or restore, a new automatic link requires a successful
+SIGAA sign-in with matching saved credentials in a shared WebView session. An existing browser
+session alone cannot authorize a new link. Unattended cache sync also requires the durable
+session account binding and `classic_link_owner` to match. Expired SIGAA sessions recover automatically through the
+existing recovery flow and headless WebView login; Turnstile or other human verification still
+requires the foreground fallback and is never bypassed. Logout or an account switch clears the
+owner-bound authorization.
+
+See [PRIVACY.md](../PRIVACY.md) for local storage and deletion behavior.
+
+On Android, background classic cache sync runs hourly as a WorkManager `dataSync` foreground service with
+a low-importance ongoing notification (`spigaa_classic_cache_sync`, ID `0x5350`) that reports the
+shared typed sync stages (determinate only for known grade counts). An optional battery-optimization
+exemption is available only through an explicit user action in the SIGAA profile card; the app
+never prompts automatically at login, restore, or scheduling. Declining never blocks scheduling or
+sync, and the card reflects the current system state. Freshness is 30 minutes. Denying `POST_NOTIFICATIONS`
+or dismissing/hiding the notification never cancels or fails sync. See
+[CLASSIC_CACHE_BACKGROUND_SYNC_REPORT.md](CLASSIC_CACHE_BACKGROUND_SYNC_REPORT.md) for the
+notification architecture, permission semantics, and Android restrictions.

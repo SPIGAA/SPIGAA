@@ -68,8 +68,7 @@ class _HomeShellState extends State<HomeShell> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final renderBox =
-          _floatingNavKey.currentContext?.findRenderObject() as RenderBox?;
+      final renderBox = _floatingNavKey.currentContext?.findRenderObject() as RenderBox?;
       if (renderBox == null || !renderBox.hasSize) return;
 
       final pillHeight = renderBox.size.height;
@@ -123,78 +122,126 @@ class _HomeShellState extends State<HomeShell> {
         ),
     ];
 
+    final showOfflineBanner = widget.state.status == AppStatus.restoreError;
     return Stack(
       children: [
         Positioned.fill(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < _tabletBreakpoint;
-              final extended = constraints.maxWidth >= _extendedRailBreakpoint;
-
-              _measureClearance(compact);
-
-              return Scaffold(
-                extendBody: compact,
-                body: SafeArea(
-                  top: !compact,
-                  bottom: !compact,
-                  left: !compact,
-                  right: !compact,
-                  child: Row(
-                    children: [
-                      if (!compact)
-                        NavigationRail(
-                          selectedIndex: _index,
-                          onDestinationSelected: widget.state.selectHomeTab,
-                          extended: extended,
-                          labelType: extended
-                              ? null
-                              : NavigationRailLabelType.all,
-                          leading: SizedBox(
-                            width: extended ? 256 : 72,
-                            child: Padding(
-                              padding: const EdgeInsets.only(
-                                top: 12,
-                                bottom: 16,
-                              ),
-                              child: _ProfileRailCard(
-                                state: widget.state,
-                                extended: extended,
-                              ),
-                            ),
+          child: Column(
+            children: [
+              if (showOfflineBanner)
+                SafeArea(
+                  bottom: false,
+                  child: Material(
+                    key: const ValueKey('offline-cache-banner'),
+                    elevation: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.restoreFailureMessage,
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          destinations: [
-                            for (final item in destinations)
-                              NavigationRailDestination(
-                                icon: Icon(item.icon),
-                                selectedIcon: Icon(item.selectedIcon),
-                                label: Text(item.label),
+                          // The actions wrap to a second line on narrow
+                          // screens instead of overflowing the row.
+                          OverflowBar(
+                            alignment: MainAxisAlignment.end,
+                            spacing: 8,
+                            overflowSpacing: 0,
+                            children: [
+                              TextButton(
+                                onPressed: widget.state.restore,
+                                child: Text(l10n.retryButton),
                               ),
-                          ],
-                        ),
-                      if (!compact) const VerticalDivider(width: 1),
-                      // Wrap content with BottomBarClearanceScope so screens can
-                      // read the dynamic clearance for bottom padding.
-                      Expanded(
-                        key: const ValueKey('home-content'),
-                        child: BottomBarClearanceScope(
-                          notifier: _clearanceNotifier,
-                          child: content,
-                        ),
+                              TextButton(
+                                onPressed: widget.state.signInInstead,
+                                child: Text(l10n.restoreSignInButton),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-                bottomNavigationBar: compact
-                    ? _FloatingNavigationBar(
-                        key: _floatingNavKey,
-                        selectedIndex: _index,
-                        onDestinationSelected: widget.state.selectHomeTab,
-                        destinations: navigationDestinations,
-                      )
-                    : null,
-              );
-            },
+              Expanded(
+                key: const ValueKey('home-shell-scaffold'),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: showOfflineBanner,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact = constraints.maxWidth < _tabletBreakpoint;
+                      final extended = constraints.maxWidth >= _extendedRailBreakpoint;
+
+                      _measureClearance(compact);
+
+                      return Scaffold(
+                        extendBody: compact,
+                        body: SafeArea(
+                          top: !compact,
+                          bottom: !compact,
+                          left: !compact,
+                          right: !compact,
+                          child: Row(
+                            children: [
+                              if (!compact)
+                                NavigationRail(
+                                  selectedIndex: _index,
+                                  onDestinationSelected: widget.state.selectHomeTab,
+                                  extended: extended,
+                                  labelType: extended ? null : NavigationRailLabelType.all,
+                                  leading: SizedBox(
+                                    width: extended ? 256 : 72,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: 12,
+                                        bottom: 16,
+                                      ),
+                                      child: _ProfileRailCard(
+                                        state: widget.state,
+                                        extended: extended,
+                                      ),
+                                    ),
+                                  ),
+                                  destinations: [
+                                    for (final item in destinations)
+                                      NavigationRailDestination(
+                                        icon: Icon(item.icon),
+                                        selectedIcon: Icon(item.selectedIcon),
+                                        label: Text(item.label),
+                                      ),
+                                  ],
+                                ),
+                              if (!compact) const VerticalDivider(width: 1),
+                              // Wrap content with BottomBarClearanceScope so screens can
+                              // read the dynamic clearance for bottom padding.
+                              Expanded(
+                                key: const ValueKey('home-content'),
+                                child: BottomBarClearanceScope(
+                                  notifier: _clearanceNotifier,
+                                  child: content,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        bottomNavigationBar: compact
+                            ? _FloatingNavigationBar(
+                                key: _floatingNavKey,
+                                selectedIndex: _index,
+                                onDestinationSelected: widget.state.selectHomeTab,
+                                destinations: navigationDestinations,
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         Positioned.fill(child: ClassicDataHost(state: widget.state)),

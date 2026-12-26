@@ -6,4 +6,5 @@
     <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
     <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
     <exclude domain="file" path="flutter/downloads" />
+    <exclude domain="file" path="spigaa_classic_cache" />
 </full-backup-content>

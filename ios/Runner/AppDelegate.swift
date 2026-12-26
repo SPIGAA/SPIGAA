@@ -39,6 +39,38 @@ import UIKit
       result(groupId)
     }
 
+    let backupExclusionChannel = FlutterMethodChannel(
+      name: "spigaa/cache_backup_exclusion",
+      binaryMessenger: registrar.messenger()
+    )
+    backupExclusionChannel.setMethodCallHandler { call, result in
+      guard call.method == "excludeFromBackup",
+            let arguments = call.arguments as? [String: Any],
+            let paths = arguments["paths"] as? [String] else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      for path in paths {
+        if !FileManager.default.fileExists(atPath: path) {
+          continue
+        }
+        var url = URL(fileURLWithPath: path)
+        do {
+          var values = URLResourceValues()
+          values.isExcludedFromBackup = true
+          try url.setResourceValues(values)
+        } catch {
+          result(FlutterError(
+            code: "backup_exclusion_failed",
+            message: "Could not exclude cache data from device backup.",
+            details: nil
+          ))
+          return
+        }
+      }
+      result(true)
+    }
+
     let mediaChannel = FlutterMethodChannel(
       name: "spigaa/task_media",
       binaryMessenger: registrar.messenger()

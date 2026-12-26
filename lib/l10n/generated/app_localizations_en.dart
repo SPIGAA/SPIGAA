@@ -55,6 +55,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your saved session is still available, but we couldn\'t load your data. Check your connection and try again.';
 
   @override
+  String get restoreViewCachedData => 'View cached data';
+
+  @override
   String get restoreSignInButton => 'Go to sign in';
 
   @override
@@ -468,6 +471,105 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get classicFetchError => 'Couldn\'t load from SIGAA. Try again.';
+
+  @override
+  String get classicCacheTitle => 'Local cache (SIGAA)';
+
+  @override
+  String get classicCacheDescription =>
+      'Academic data saved from SIGAA for offline access and background sync.';
+
+  @override
+  String get classicCacheStatusIdle => 'No cache';
+
+  @override
+  String get classicCacheStatusRefreshing => 'Refreshing...';
+
+  @override
+  String get classicCacheStatusSuccess => 'Up to date';
+
+  @override
+  String get classicCacheStatusPartial => 'Partial';
+
+  @override
+  String get classicCacheStatusFailed => 'Failed';
+
+  @override
+  String get classicCacheStatusAuthRequired => 'SIGAA login required';
+
+  @override
+  String get classicCacheStatusStale => 'Stale';
+
+  @override
+  String get classicCacheStatusFresh => 'Fresh';
+
+  @override
+  String classicCacheLastSync(Object time) {
+    return 'Last sync: $time';
+  }
+
+  @override
+  String get classicCacheNeverSynced => 'Never synced';
+
+  @override
+  String get classicCacheRefreshButton => 'Refresh now';
+
+  @override
+  String classicCacheChangesDetected(Object count) {
+    return '$count change(s) detected';
+  }
+
+  @override
+  String get classicCacheClearButton => 'Clear cache';
+
+  @override
+  String get backgroundExecutionTitle => 'Background syncing may be delayed';
+
+  @override
+  String get backgroundExecutionDescription =>
+      'Android battery optimization can postpone background cache syncs and widget updates. Allowing SPIGAA to run in the background is optional and can reduce delays; hourly sync still works if you decline, but Android may run it less often.';
+
+  @override
+  String get backgroundExecutionAllow => 'Allow background activity';
+
+  @override
+  String get backgroundExecutionAllowedTitle => 'Background activity allowed';
+
+  @override
+  String get classicCacheBackgroundNotificationTitle => 'Updating SIGAA cache';
+
+  @override
+  String get classicCacheBackgroundNotificationText =>
+      'Syncing your academic data in the background.';
+
+  @override
+  String get classicCacheBackgroundNotificationChannelName => 'SIGAA cache sync';
+
+  @override
+  String get classicSyncProgressPreparing => 'Preparing sync...';
+
+  @override
+  String get classicSyncProgressCourses => 'Loading courses...';
+
+  @override
+  String get classicSyncProgressGradesUnknown => 'Loading grades...';
+
+  @override
+  String classicSyncProgressGrades(int completed, int total) {
+    return 'Loading grades ($completed/$total)';
+  }
+
+  @override
+  String get classicSyncProgressSummary => 'Loading academic summary...';
+
+  @override
+  String get classicSyncProgressNews => 'Loading news...';
+
+  @override
+  String get classicSyncProgressActivities => 'Loading activities...';
+
+  @override
+  String get classicSyncProgressFinalizing => 'Saving cache...';
 
   @override
   String get retryButton => 'Try again';

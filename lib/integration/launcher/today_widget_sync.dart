@@ -10,7 +10,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show basicLocaleListResolution;
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spigaa/app/l10n.dart';
@@ -19,7 +18,11 @@ import 'package:spigaa/data/session_record_store.dart';
 import 'package:spigaa/data/tls_policy.dart';
 import 'package:spigaa/domain/next_class_widget_snapshot.dart';
 import 'package:spigaa/domain/today_widget_snapshot.dart';
+import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
+import 'package:spigaa/integration/classic/classic_cache_notification.dart';
 import 'package:spigaa/models.dart';
+import 'package:spigaa/state/classic_credentials.dart';
+import 'package:spigaa/state/session_reauth.dart';
 import 'package:workmanager/workmanager.dart';
 
 /// Android manifest `receiver` class (package-relative).
@@ -34,8 +37,7 @@ const String _todayWidgetAppGroupChannel = 'spigaa/widget_app_group';
 
 /// Single key holding the whole snapshot, so both platforms read one string.
 const String todayWidgetDataKey = 'today_widget_json';
-const String nextClassWidgetAndroidName =
-    'com.SPIGAA.SPIGAA.NextClassWidgetProvider';
+const String nextClassWidgetAndroidName = 'com.SPIGAA.SPIGAA.NextClassWidgetProvider';
 const String nextClassWidgetIOSName = 'NextClassWidget';
 const String nextClassWidgetDataKey = 'next_class_widget_json';
 const String _nextClassWidgetCacheKey = 'next_class_widget_cache';
@@ -44,13 +46,20 @@ const String _nextClassWidgetOwnerKey = 'next_class_widget_owner';
 const String _taskName = 'refreshTodayWidget';
 const String _uniqueWorkName = 'spigaaHourlyWidgetRefresh';
 
+/// WorkManager periodic task for the persistent classic academic cache.
+/// Registered with the same dispatcher as the launcher-widget refresh.
+const String classicCacheBackgroundTaskName = 'syncClassicAcademicCache';
+const String classicCacheBackgroundUniqueWorkName = 'spigaaPeriodicClassicSync';
+
+/// Persistent foreground-service notification shown while the classic cache
+/// background worker is running on Android.
+const String classicCacheBackgroundNotificationChannelId = 'spigaa_classic_cache_sync';
+const int classicCacheBackgroundNotificationId = 0x5350;
+
+const String _notificationPermissionChannel = 'spigaa/notifications';
+
 /// Loads localizations for the device locale, falling back to the app default.
-Future<AppLocalizations> _l10n() {
-  final locale = basicLocaleListResolution([
-    PlatformDispatcher.instance.locale,
-  ], AppLocalizations.supportedLocales);
-  return AppLocalizations.delegate.load(locale);
-}
+Future<AppLocalizations> _l10n() => loadAppLocalizations();
 
 Future<String> _resolvedAppGroupId() async {
   if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -116,9 +125,7 @@ Future<void> _pushTodaySnapshotStrict({
     return;
   }
 
-  bool isCurrent() =>
-      publicationEpoch == null ||
-      publicationEpoch == _foregroundPublicationEpoch;
+  bool isCurrent() => publicationEpoch == null || publicationEpoch == _foregroundPublicationEpoch;
 
   final l10n = await _l10n();
   if (!isCurrent()) return;
@@ -161,8 +168,7 @@ Future<void> pushTodayWidget({
   try {
     await SessionRecordStore.exclusive((prefs) async {
       if (publicationEpoch != _foregroundPublicationEpoch) return;
-      if (sessionRecord != null &&
-          prefs.getString(sessionRecordKey) != sessionRecord) {
+      if (sessionRecord != null && prefs.getString(sessionRecordKey) != sessionRecord) {
         return;
       }
       await _pushTodayWidgetStrict(
@@ -200,8 +206,7 @@ Future<void> _pushNextClassWidgetStrict({
     updatedAt: updatedAt,
   );
   final prefs = await SharedPreferences.getInstance();
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   await prefs.setString(_nextClassWidgetCacheKey, encoded);
@@ -213,13 +218,11 @@ Future<void> _pushNextClassWidgetStrict({
   } else {
     await prefs.remove(_nextClassWidgetOwnerKey);
   }
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   final saved = await HomeWidget.saveWidgetData<String>(
@@ -229,8 +232,7 @@ Future<void> _pushNextClassWidgetStrict({
   if (saved == false) {
     throw StateError('The Next Class widget snapshot was not saved.');
   }
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   if (defaultTargetPlatform == TargetPlatform.android) {
@@ -291,8 +293,7 @@ Future<void> markNextClassWidgetOffline() async {
       if (publicationEpoch != _foregroundPublicationEpoch) return;
       final sessionRecord = prefs.getString(sessionRecordKey);
       if (sessionRecord == null ||
-          prefs.getString(_nextClassWidgetOwnerKey) !=
-              sessionOwnerFor(sessionRecord)) {
+          prefs.getString(_nextClassWidgetOwnerKey) != sessionOwnerFor(sessionRecord)) {
         return;
       }
       await _markNextClassWidgetOfflineStrict(
@@ -320,18 +321,15 @@ Future<void> _markNextClassWidgetOfflineStrict(
   if (snapshot['loggedIn'] != true) return;
   snapshot['offline'] = true;
   final encoded = jsonEncode(snapshot);
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   await prefs.setString(_nextClassWidgetCacheKey, encoded);
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   await HomeWidget.setAppGroupId(await _resolvedAppGroupId());
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   final saved = await HomeWidget.saveWidgetData<String>(
@@ -341,8 +339,7 @@ Future<void> _markNextClassWidgetOfflineStrict(
   if (saved == false) {
     throw StateError('The offline Next Class widget snapshot was not saved.');
   }
-  if (publicationEpoch != null &&
-      publicationEpoch != _foregroundPublicationEpoch) {
+  if (publicationEpoch != null && publicationEpoch != _foregroundPublicationEpoch) {
     return;
   }
   if (defaultTargetPlatform == TargetPlatform.android) {
@@ -371,8 +368,7 @@ Future<TodayWidgetClearResult> clearTodayWidget({
   bool removeSession = true,
 }) {
   return SessionRecordStore.exclusive((prefs) async {
-    if (checkExpectedSession &&
-        prefs.getString(sessionRecordKey) != expectedSessionRecord) {
+    if (checkExpectedSession && prefs.getString(sessionRecordKey) != expectedSessionRecord) {
       return const TodayWidgetClearResult(sessionRemoved: false);
     }
     if (!removeSession && prefs.getString(_sessionKey) != null) {
@@ -424,6 +420,7 @@ Future<void> initializeTodayWidgetBackgroundRefresh() async {
   try {
     await Workmanager().initialize(todayWidgetCallbackDispatcher);
     await synchronizeTodayWidgetBackgroundRefresh();
+    await synchronizeClassicCacheBackgroundRefresh();
   } catch (error) {
     if (kDebugMode) {
       debugPrint(
@@ -466,18 +463,143 @@ Future<void> synchronizeTodayWidgetBackgroundRefresh() async {
   }
 }
 
+/// Schedules the hourly classic-cache background refresh only while a
+/// session exists and the SIGAA link is active; cancels it otherwise. The
+/// task carries no credentials in `inputData` (inputs are read from secure
+/// storage inside the worker).
+///
+/// Best-effort: failures never escape to callers.
+Future<void> synchronizeClassicCacheBackgroundRefresh({
+  ClassicCredentialsStore? credentialsStore,
+  ClassicCacheNotificationClient? notificationClient,
+}) async {
+  if (defaultTargetPlatform != TargetPlatform.android) return;
+  try {
+    final expected = await SessionRecordStore.exclusive((prefs) async {
+      final sessionRaw = prefs.getString(_sessionKey);
+      final owner = classicLinkOwnerFor(prefs);
+      if (prefs.getBool(classicLinkedPreferenceKey) != true ||
+          owner == null ||
+          sessionRaw == null ||
+          parseSessionRecord(sessionRaw) == null ||
+          sessionAccountForRecord(prefs, sessionRaw) != owner) {
+        return null;
+      }
+      return (session: sessionRaw, owner: owner);
+    });
+    // Scheduling requires owner-bound authorization for the active account:
+    // the stored link owner must match the credentials of the active session.
+    // Successfully stored credentials alone are not proof of linking.
+    ClassicCredentials? credentials;
+    if (expected != null) {
+      try {
+        credentials = await (credentialsStore ?? ClassicCredentialsStore()).read();
+      } catch (error) {
+        if (kDebugMode) {
+          debugPrint(
+            '[spigaa/cache] credential read failed: ${error.runtimeType}',
+          );
+        }
+        credentials = null;
+      }
+    }
+    final username = credentials?.username;
+    final authorized =
+        expected != null &&
+        username != null &&
+        username == expected.owner &&
+        await SessionRecordStore.exclusive((prefs) async {
+          return prefs.getBool(classicLinkedPreferenceKey) == true &&
+              classicLinkOwnerFor(prefs) == username &&
+              prefs.getString(_sessionKey) == expected.session &&
+              parseSessionRecord(expected.session) != null &&
+              sessionAccountForRecord(prefs, expected.session) == username;
+        });
+    if (!authorized) {
+      await Workmanager().cancelByUniqueName(
+        classicCacheBackgroundUniqueWorkName,
+      );
+      await clearClassicCacheBackgroundNotificationIfIdle(
+        client: notificationClient,
+      );
+      return;
+    }
+    await _requestCacheNotificationPermission();
+    final l10n = await _l10n();
+    await Workmanager().registerPeriodicTask(
+      classicCacheBackgroundUniqueWorkName,
+      classicCacheBackgroundTaskName,
+      frequency: const Duration(hours: 1),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+      constraints: Constraints(networkType: NetworkType.connected),
+      backoffPolicy: BackoffPolicy.exponential,
+      backoffPolicyDelay: const Duration(minutes: 15),
+      foregroundServiceConfig: ForegroundServiceConfig(
+        notificationTitle: l10n.classicCacheBackgroundNotificationTitle,
+        notificationText: l10n.classicCacheBackgroundNotificationText,
+        notificationChannelId: classicCacheBackgroundNotificationChannelId,
+        notificationChannelName: l10n.classicCacheBackgroundNotificationChannelName,
+        notificationId: classicCacheBackgroundNotificationId,
+        foregroundServiceType: ForegroundServiceType.dataSync,
+      ),
+    );
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/cache] background scheduling failed: '
+        '${error.runtimeType}',
+      );
+    }
+  }
+}
+
+/// Requests the Android 13+ notification permission so the cache worker's
+/// ongoing foreground-service notification is visible. Best-effort: denial or
+/// a missing platform channel must not block scheduling the worker.
+Future<void> _requestCacheNotificationPermission() async {
+  try {
+    await const MethodChannel(
+      _notificationPermissionChannel,
+    ).invokeMethod<void>('ensureCacheNotificationPermission');
+  } catch (error) {
+    if (kDebugMode) {
+      debugPrint(
+        '[spigaa/cache] notification permission request failed: '
+        '${error.runtimeType}',
+      );
+    }
+  }
+}
+
+/// Routes one WorkManager task name to its worker. [inputData] is ignored on
+/// purpose: no credentials or session data are ever passed through it.
+@visibleForTesting
+Future<bool> routeTodayWidgetBackgroundTask(
+  String task, {
+  Future<bool> Function()? todayWidgetRefresh,
+  Future<bool> Function()? classicCacheRefresh,
+}) {
+  if (task == _taskName) {
+    return (todayWidgetRefresh ?? runTodayWidgetBackgroundRefresh)();
+  }
+  if (task == classicCacheBackgroundTaskName) {
+    return (classicCacheRefresh ?? runClassicCacheBackgroundSync)();
+  }
+  return Future<bool>.value(true);
+}
+
 @pragma('vm:entry-point')
 void todayWidgetCallbackDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    if (task != _taskName) return true;
-    return runTodayWidgetBackgroundRefresh();
-  });
+  Workmanager().executeTask(
+    (task, inputData) => routeTodayWidgetBackgroundTask(task),
+  );
 }
 
 @visibleForTesting
 Future<bool> runTodayWidgetBackgroundRefresh({
   ApiClient Function(Session session)? apiClientFactory,
   DateTime Function()? now,
+  ClassicCredentialsStore? credentialsStore,
 }) async {
   String? expectedSessionRaw;
   ApiClient? api;
@@ -499,6 +621,14 @@ Future<bool> runTodayWidgetBackgroundRefresh({
         previousRecord: expected,
         nextRecord: currentRaw,
       );
+      final bound = await carrySessionAccountBinding(
+        prefs,
+        previousRecord: expected,
+        nextRecord: currentRaw,
+      );
+      if (!bound) {
+        throw StateError('The refreshed session account binding was not saved.');
+      }
       final wrote = await prefs.setString(sessionRecordKey, currentRaw);
       if (!wrote) {
         await prefs.reload();
@@ -580,8 +710,7 @@ Future<bool> runTodayWidgetBackgroundRefresh({
     try {
       await SessionRecordStore.exclusive((prefs) async {
         if (prefs.getString(sessionRecordKey) != expected ||
-            prefs.getString(_nextClassWidgetOwnerKey) !=
-                sessionOwnerFor(expected)) {
+            prefs.getString(_nextClassWidgetOwnerKey) != sessionOwnerFor(expected)) {
           return;
         }
         await _markNextClassWidgetOfflineStrict(prefs);
@@ -612,9 +741,31 @@ Future<bool> runTodayWidgetBackgroundRefresh({
   if (session == null) return publishSignedOutSnapshot(raw);
 
   expectedSessionRaw = raw;
+  Future<Session> renewSession(Session expired) async {
+    final expected = expectedSessionRaw;
+    if (expected == null) {
+      throw AuthException(
+        friendlyMessage(AuthFailure.sessionExpired),
+        kind: AuthFailure.sessionExpired,
+        hop: 'widget reauth',
+        cause: 'no expected session record',
+      );
+    }
+    final renewed = await reauthenticateSavedSession(
+      expectedRecord: expected,
+      credentialsStore: credentialsStore,
+    );
+    expectedSessionRaw = sessionRecordFor(renewed);
+    return renewed;
+  }
+
   final client = apiClientFactory != null
       ? apiClientFactory(session)
-      : ApiClient(auth: AuthService(), session: session);
+      : ApiClient(
+          auth: AuthService(),
+          session: session,
+          reauthenticate: renewSession,
+        );
   api = client;
 
   var userName = '';

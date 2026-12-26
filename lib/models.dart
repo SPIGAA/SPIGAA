@@ -11,3 +11,4 @@ export 'core/models/quiz.dart';
 export 'core/models/rest_grades.dart';
 export 'core/models/schedule.dart';
 export 'core/models/user.dart';
+export 'domain/classic_sync_progress.dart';

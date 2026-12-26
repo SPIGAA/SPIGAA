@@ -125,15 +125,23 @@ class _SPIGAAAppState extends State<SPIGAAApp> with WidgetsBindingObserver {
   /// the failure reason is visible where the user is looking.
   /// Routing `error` to HomeShell — as this used to do — swallowed every
   /// error and showed an empty shell instead.
-  Widget _root(AppStatus status) => switch (status) {
-    AppStatus.restoring ||
-    AppStatus.restoreError => SessionRestoreScreen(state: _state),
-    AppStatus.ready || AppStatus.refreshing => HomeShell(state: _state),
-    AppStatus.error when _state.hasSession => SessionRestoreScreen(
-      state: _state,
-    ),
-    _ => LoginScreen(state: _state),
-  };
+  ///
+  /// A transient restore failure keeps the saved session and its cached data,
+  /// so returning users land on the home shell with the offline banner
+  /// instead of a full-screen retry prompt.
+  Widget _root(AppStatus status) {
+    if (_state.viewingCachedData) return HomeShell(state: _state);
+    return switch (status) {
+      AppStatus.restoring => SessionRestoreScreen(state: _state),
+      AppStatus.restoreError when _state.hasSession => HomeShell(state: _state),
+      AppStatus.restoreError => SessionRestoreScreen(state: _state),
+      AppStatus.ready || AppStatus.refreshing => HomeShell(state: _state),
+      AppStatus.error when _state.hasSession => SessionRestoreScreen(
+        state: _state,
+      ),
+      _ => LoginScreen(state: _state),
+    };
+  }
 }
 
 class _UpdateDialogListener extends StatefulWidget {
@@ -176,8 +184,7 @@ class _UpdateDialogListenerState extends State<_UpdateDialogListener> {
       update.clearPermissionIssue();
       _showPermissionIssue(issue);
     }
-    if (update.status == UpdateStatus.downloading ||
-        update.status == UpdateStatus.installing) {
+    if (update.status == UpdateStatus.downloading || update.status == UpdateStatus.installing) {
       // The user granted access and the flow resumed; drop any stale
       // permission-denied snackbar so it does not sit over the progress UI.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -224,8 +231,7 @@ class _UpdateDialogListenerState extends State<_UpdateDialogListener> {
       final l10n = context.l10n;
       final message = switch (issue) {
         InstallPermissionIssue.denied => l10n.updatePermissionDenied,
-        InstallPermissionIssue.settingsUnavailable =>
-          l10n.updatePermissionSettingsFailed,
+        InstallPermissionIssue.settingsUnavailable => l10n.updatePermissionSettingsFailed,
       };
       messenger
         ..hideCurrentSnackBar()
@@ -234,8 +240,7 @@ class _UpdateDialogListenerState extends State<_UpdateDialogListener> {
             content: Text(message),
             action: SnackBarAction(
               label: l10n.updateOpenSettings,
-              onPressed: () =>
-                  unawaited(widget.state.updateController.requestInstall()),
+              onPressed: () => unawaited(widget.state.updateController.requestInstall()),
             ),
           ),
         );

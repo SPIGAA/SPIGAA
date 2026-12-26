@@ -13,8 +13,41 @@ import 'package:spigaa/state/app_state.dart';
 import 'package:spigaa/state/classic_credentials.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() {
     SessionRecordStore.fileLockEnabled = false;
+  });
+
+  test('logout preserves link ownership until browser cleanup succeeds', () async {
+    SharedPreferences.setMockInitialValues({
+      classicLinkedPreferenceKey: true,
+      classicLinkOwnerPreferenceKey: 'student',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final classicData = _NoopClassicDataController(
+      onClear: () async {
+        expect(prefs.getBool(classicLinkedPreferenceKey), isTrue);
+        expect(classicLinkOwnerFor(prefs), 'student');
+      },
+    )..failClear = true;
+    final state = AppState(
+      classicCredentials: _NoopClassicCredentialsStore(),
+      classicDataOverride: classicData,
+    )..status = AppStatus.ready;
+    addTearDown(state.dispose);
+
+    await state.logout();
+    expect(state.credentialCleanupStatus, CredentialCleanupStatus.failed);
+    expect(state.status, AppStatus.logoutCleanupFailed);
+    expect(classicLinkOwnerFor(prefs), 'student');
+    expect(prefs.getBool(classicLinkedPreferenceKey), isTrue);
+
+    classicData.failClear = false;
+    await state.retryCredentialCleanup();
+    expect(state.credentialCleanupStatus, CredentialCleanupStatus.idle);
+    expect(state.status, AppStatus.loggedOut);
+    expect(classicLinkOwnerFor(prefs), isNull);
+    expect(prefs.containsKey(classicLinkedPreferenceKey), isFalse);
   });
 
   testWidgets('logging out from profile returns to the login screen', (
@@ -227,11 +260,17 @@ void main() {
 
 class _NoopClassicCredentialsStore extends ClassicCredentialsStore {
   @override
+  Future<ClassicCredentials?> read() async => null;
+
+  @override
   Future<void> clear() async {}
 }
 
 class _FailingClassicCredentialsStore extends ClassicCredentialsStore {
   bool failClear = true;
+
+  @override
+  Future<ClassicCredentials?> read() async => null;
 
   @override
   Future<void> clear() async {
@@ -240,8 +279,16 @@ class _FailingClassicCredentialsStore extends ClassicCredentialsStore {
 }
 
 class _NoopClassicDataController extends ClassicDataController {
+  _NoopClassicDataController({this.onClear});
+
+  final Future<void> Function()? onClear;
+  bool failClear = false;
+
   @override
-  Future<void> clearSession() async {}
+  Future<void> clearSession() async {
+    await onClear?.call();
+    if (failClear) throw StateError('cookie store unavailable');
+  }
 }
 
 class _LogoutTestRoot extends StatelessWidget {

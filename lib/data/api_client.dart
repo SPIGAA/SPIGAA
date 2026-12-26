@@ -1,5 +1,7 @@
 /// Authenticated JSON GETs against the provider's data and profile APIs.
-/// On 401 it refreshes the token once and retries.
+/// On 401 it refreshes the token once and retries; if the refresh token is
+/// rejected it can ask the session owner to reauthenticate with saved
+/// credentials and retry once.
 ///
 /// Pure Dart on purpose: no Flutter import, so `tool/` scripts can reuse it.
 library;
@@ -22,6 +24,7 @@ class ApiClient {
     required this.session,
     http.Client? client,
     this.healthObserver,
+    this.reauthenticate,
   }) : _client = client ?? http.Client();
 
   final AuthService auth;
@@ -30,6 +33,11 @@ class ApiClient {
 
   /// Reports outcomes of real authenticated requests to the health tracker.
   final ServiceHealthObserver? healthObserver;
+
+  /// Reauthenticates an expired primary session with saved credentials. The
+  /// callback is owned by the session coordinator; this client only retries
+  /// the request once with the returned session.
+  final Future<Session> Function(Session expired)? reauthenticate;
 
   void _report(ServiceHealthOutcome outcome) {
     healthObserver?.call(
@@ -65,13 +73,9 @@ class ApiClient {
     Uri.parse(path.startsWith('http') ? path : '${AppConfig.apiBase}$path'),
   );
 
-  /// GET returning the raw body. Throws [AuthException] on failure, so
-  /// callers never misreport an HTTP error as a decode error.
-  Future<String> _getRaw(Uri url) async {
-    final label = redactLogPath(url.path);
-    late http.Response response;
+  Future<http.Response> _sendGet(Uri url, String label) async {
     try {
-      response = await timedSend(
+      return await timedSend(
         () => _client.get(url, headers: _headers()),
         hop: 'GET $label',
       );
@@ -79,41 +83,74 @@ class ApiClient {
       _report(serviceOutcomeForAuthFailure(error.kind));
       rethrow;
     }
+  }
+
+  Never _throwSessionExpired(String label, {int? statusCode}) {
+    _report(
+      statusCode == 403 ? ServiceHealthOutcome.authorization : ServiceHealthOutcome.authentication,
+    );
+    throw AuthException(
+      friendlyMessage(AuthFailure.sessionExpired),
+      kind: AuthFailure.sessionExpired,
+      hop: 'GET $label',
+    );
+  }
+
+  Future<http.Response> _reauthAndGet(Uri url, String label) async {
+    final recover = reauthenticate;
+    if (recover == null) _throwSessionExpired(label);
+    authLog('GET $label -> reauthenticating with saved credentials');
+    try {
+      session = await recover(session);
+    } on AuthException catch (error) {
+      _report(serviceOutcomeForAuthFailure(error.kind));
+      rethrow;
+    } catch (error) {
+      _report(ServiceHealthOutcome.authentication);
+      throw AuthException(
+        'Session expired and automatic reauthentication failed.',
+        kind: AuthFailure.unknown,
+        hop: 'GET $label',
+        cause: error.runtimeType.toString(),
+      );
+    }
+    final response = await _sendGet(url, label);
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      _throwSessionExpired(label, statusCode: response.statusCode);
+    }
+    return response;
+  }
+
+  /// GET returning the raw body. Throws [AuthException] on failure, so
+  /// callers never misreport an HTTP error as a decode error.
+  Future<String> _getRaw(Uri url) async {
+    final label = redactLogPath(url.path);
+    var response = await _sendGet(url, label);
     if (response.statusCode == 401) {
       authLog('GET $label -> 401, refreshing token');
       try {
         session = await auth.refresh(session);
       } on AuthException catch (error) {
-        _report(serviceOutcomeForAuthFailure(error.kind));
-        rethrow;
+        if (error.kind == AuthFailure.sessionExpired && reauthenticate != null) {
+          response = await _reauthAndGet(url, label);
+        } else {
+          _report(serviceOutcomeForAuthFailure(error.kind));
+          rethrow;
+        }
       }
-      try {
-        response = await timedSend(
-          () => _client.get(url, headers: _headers()),
-          hop: 'GET $label',
-        );
-      } on AuthException catch (error) {
-        _report(serviceOutcomeForAuthFailure(error.kind));
-        rethrow;
+      if (response.statusCode != 401) {
+        // Already handled by _reauthAndGet; continue with shared validation.
+      } else {
+        response = await _sendGet(url, label);
       }
     }
-    if (response.statusCode == 401) {
-      authLog('GET $label -> 401 after refresh');
-      _report(ServiceHealthOutcome.authentication);
-      throw AuthException(
-        friendlyMessage(AuthFailure.sessionExpired),
-        kind: AuthFailure.sessionExpired,
-        hop: 'GET $label',
-      );
-    }
-    if (response.statusCode == 403) {
-      authLog('GET $label -> 403 after refresh');
-      _report(ServiceHealthOutcome.authorization);
-      throw AuthException(
-        friendlyMessage(AuthFailure.sessionExpired),
-        kind: AuthFailure.sessionExpired,
-        hop: 'GET $label',
-      );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      if (reauthenticate != null) {
+        response = await _reauthAndGet(url, label);
+      } else {
+        authLog('GET $label -> ${response.statusCode} after refresh');
+        _throwSessionExpired(label, statusCode: response.statusCode);
+      }
     }
     if (response.statusCode != 200) {
       final kind = response.statusCode >= 500 ? AuthFailure.server : AuthFailure.api;
@@ -168,12 +205,8 @@ class ApiClient {
 
   Future<List<RestGradeRecord>> getGrades(int studentId) async {
     try {
-      final raw =
-          await _get(Uri.parse('${AppConfig.apiBase}/v1/notas/$studentId'))
-              as List;
-      final items = raw
-          .map((e) => RestGradeRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final raw = await _get(Uri.parse('${AppConfig.apiBase}/v1/notas/$studentId')) as List;
+      final items = raw.map((e) => RestGradeRecord.fromJson(e as Map<String, dynamic>)).toList();
       if (items.isEmpty) _report(ServiceHealthOutcome.expectedEmpty);
       return items;
     } on AuthException {

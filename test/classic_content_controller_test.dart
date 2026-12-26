@@ -3,9 +3,11 @@
 // FakeClassicSource fixtures; only the transport is faked, never the network.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/integration/classic/classic_content_controller.dart';
 import 'package:spigaa/models.dart';
@@ -54,6 +56,27 @@ class FlakySource extends FakeClassicSource {
       throw getError!;
     }
     return super.get(path);
+  }
+}
+
+class _RecordingCacheSink implements ClassicContentCacheSink {
+  List<SubjectAttendance>? attendance;
+
+  @override
+  void recordCourses(List<CourseSection> courses) {}
+
+  @override
+  void recordNews(List<PortalNews> items) {}
+
+  @override
+  void recordActivities(List<Activity> items) {}
+
+  @override
+  void recordAcademicSummary(AcademicSummary summary) {}
+
+  @override
+  void recordAttendance(List<SubjectAttendance> items) {
+    attendance = List.of(items);
   }
 }
 
@@ -122,6 +145,69 @@ FakeClassicSource attendanceSource() => FakeClassicSource()
   ..onGet(_portalPath, fixture('portal_two_courses.html'))
   ..onPost(_courseOpenPath, fixture('course_base.html'))
   ..onPost(_attendancePath, fixture('attendance.html'));
+
+/// One GET that suspends on [gate] and then fails with [failure], so a test
+/// can land hydration while the live load is still running.
+class _GatedFailureSource implements ClassicHtmlSource {
+  _GatedFailureSource(this.gate, this.failure, this.onEntered);
+
+  final Completer<void> gate;
+  final Object failure;
+  final void Function() onEntered;
+  var _entered = false;
+
+  @override
+  Future<String> get(String path) async {
+    if (!_entered) {
+      _entered = true;
+      onEntered();
+    }
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<Uint8List> getBytes(Uri url) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<String> post(Uri action, Map<String, String> fields) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<String> postFields(
+    Uri action,
+    List<MapEntry<String, String>> fields,
+  ) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<Uint8List> postBytes(Uri action, Map<String, String> fields) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  Future<String> postMultipart(
+    Uri action,
+    Map<String, String> fields, {
+    required String fileField,
+    required String fileName,
+    required Uint8List fileBytes,
+  }) async {
+    await gate.future;
+    throw failure;
+  }
+
+  @override
+  void invalidateCache(String path) {}
+}
 
 List<CourseSection> attendanceSections() =>
     parseCourseSections(parseDocument(fixture('portal_two_courses.html')));
@@ -480,6 +566,149 @@ void main() {
     });
 
     test(
+      'final attendance result preserves cached counts when revalidation fails',
+      () async {
+        final source = FakeClassicSource()
+          ..onGet(_portalPath, fixture('portal_two_courses.html'))
+          ..onPost(_courseOpenPath, fixture('course_base.html'))
+          ..onPost(_attendancePath, '<html><body>bad attendance page</body></html>')
+          ..onPost(_attendancePath, fixture('attendance.html'));
+        final sink = _RecordingCacheSink();
+        final controller = ClassicContentController(
+          source: source,
+          cacheSink: sink,
+        );
+        final sections = attendanceSections();
+        const cachedAbsences = AbsenceList(
+          list: [],
+          totalAbsences: 3,
+          maxAbsences: 20,
+        );
+        controller.hydrateFromCache(
+          attendance: [
+            SubjectAttendance(
+              courseSection: sections.first,
+              absences: cachedAbsences,
+            ),
+          ],
+        );
+
+        await controller.refreshAttendance();
+
+        final rows = controller.attendance!;
+        expect(rows, hasLength(2));
+        expect(rows.first.absences?.totalAbsences, 3);
+        expect(rows.first.error, isNotNull);
+        expect(rows.last.absences, isNotNull);
+        expect(rows.last.error, isNull);
+        // The retained first row was not fetched by this load, so it must not
+        // be recorded as a fresh cache success. The fetched second row is.
+        expect(sink.attendance, isNotNull);
+        expect(sink.attendance, hasLength(1));
+        expect(
+          sink.attendance!.single.courseSection.courseSectionId,
+          sections.last.courseSectionId,
+        );
+        expect(sink.attendance!.single.absences, isNotNull);
+      },
+    );
+
+    test(
+      'retained cached counts keep their provenance across a later failed refresh',
+      () async {
+        final source = FlakySource()
+          ..onGet(_portalPath, fixture('portal_two_courses.html'))
+          ..onPost(_courseOpenPath, fixture('course_base.html'))
+          ..onPost(_attendancePath, '<html><body>bad attendance page</body></html>')
+          ..onPost(_attendancePath, fixture('attendance.html'));
+        final sink = _RecordingCacheSink();
+        final controller = ClassicContentController(
+          source: source,
+          cacheSink: sink,
+        );
+        final sections = attendanceSections();
+        const cachedA = AbsenceList(list: [], totalAbsences: 3, maxAbsences: 20);
+        const cachedB = AbsenceList(list: [], totalAbsences: 4, maxAbsences: 20);
+        controller.hydrateFromCache(
+          attendance: [
+            SubjectAttendance(courseSection: sections.first, absences: cachedA),
+            SubjectAttendance(courseSection: sections.last, absences: cachedB),
+          ],
+        );
+
+        // A's page read fails (retained cached counts), B's read succeeds.
+        await controller.refreshAttendance();
+        var rows = controller.attendance!;
+        expect(rows, hasLength(2));
+        expect(rows.first.absences?.totalAbsences, 3);
+        expect(rows.first.error, isNotNull);
+        expect(rows.last.absences, isNotNull);
+        expect(rows.last.error, isNull);
+        // Only the fresh row is recorded to the cache.
+        expect(
+          sink.attendance!.single.courseSection.courseSectionId,
+          sections.last.courseSectionId,
+        );
+
+        // The next refresh fails entirely. The list still contains retained
+        // cache-backed counts, so they must survive as known-good fallback.
+        source
+          ..failGets = 1
+          ..getError = const ClassicTimeoutException();
+        await controller.refreshAttendance();
+
+        expect(controller.attendanceError, isNotNull);
+        rows = controller.attendance!;
+        expect(rows, hasLength(2));
+        expect(rows.first.absences?.totalAbsences, 3);
+        expect(rows.last.absences, isNotNull);
+        // The failed load recorded nothing to the cache.
+        expect(
+          sink.attendance!.single.courseSection.courseSectionId,
+          sections.last.courseSectionId,
+        );
+      },
+    );
+
+    test(
+      'fully live attendance clears the cache provenance',
+      () async {
+        final source = FlakySource()
+          ..onGet(_portalPath, fixture('portal_two_courses.html'))
+          ..onPost(_courseOpenPath, fixture('course_base.html'))
+          ..onPost(_attendancePath, fixture('attendance.html'));
+        final controller = ClassicContentController(source: source);
+        final sections = attendanceSections();
+        const cachedA = AbsenceList(list: [], totalAbsences: 3, maxAbsences: 20);
+        const cachedB = AbsenceList(list: [], totalAbsences: 4, maxAbsences: 20);
+        controller.hydrateFromCache(
+          attendance: [
+            SubjectAttendance(courseSection: sections.first, absences: cachedA),
+            SubjectAttendance(courseSection: sections.last, absences: cachedB),
+          ],
+        );
+
+        // Every row is replaced by live counts: no cache-backed row remains.
+        await controller.refreshAttendance();
+        expect(controller.attendance, hasLength(2));
+        expect(
+          controller.attendance!.every((row) => row.error == null),
+          isTrue,
+        );
+
+        // A later failed refresh has no cache-backed fallback to keep: the
+        // provenance was consumed when live data replaced every row.
+        source
+          ..failGets = 1
+          ..getError = const ClassicTimeoutException();
+        await controller.refreshAttendance();
+
+        expect(controller.attendanceError, isNotNull);
+        expect(controller.attendance, isNull);
+      },
+    );
+
+    test(
       'retry before any rows is a no-op with no transport request',
       () async {
         final source = attendanceSource();
@@ -594,6 +823,125 @@ void main() {
         expect(controller.coursesError, isNull);
         expect(controller.courses, isNotNull);
         expect(identical(controller.courses, old), isFalse);
+      },
+    );
+  });
+
+  group('cache-first stale-while-revalidate', () {
+    test('hydrated courses stay visible when revalidation fails', () async {
+      final cached = parseCourseSections(parseDocument(fixture('portal.html')));
+      final source = FlakySource()
+        ..failGets = 1
+        ..getError = const ClassicFormatException('offline');
+      source.onGet(_portalPath, fixture('portal_two_courses.html'));
+      final controller = ClassicContentController(source: source);
+      addTearDown(controller.dispose);
+
+      controller.hydrateFromCache(courses: cached);
+      expect(controller.courses, same(cached));
+
+      await controller.ensureCourses();
+
+      expect(source.log.last, 'GET $_portalPath');
+      expect(source.getCalls, 1);
+      expect(controller.courses, same(cached));
+      expect(controller.coursesError, isA<ClassicFormatException>());
+      expect(controller.coursesLoading, isFalse);
+
+      await controller.refreshCourses();
+      expect(controller.coursesError, isNull);
+      expect(controller.courses, isNot(same(cached)));
+      expect(controller.courses, isNotEmpty);
+    });
+
+    test('hydration never overwrites a live slot', () async {
+      final source = FakeClassicSource()..onGet(_portalPath, fixture('portal_two_courses.html'));
+      final controller = ClassicContentController(source: source);
+      addTearDown(controller.dispose);
+      await controller.ensureCourses();
+      final live = controller.courses;
+      final reads = source.log.length;
+
+      controller.hydrateFromCache(
+        courses: parseCourseSections(parseDocument(fixture('portal.html'))),
+      );
+
+      expect(controller.courses, same(live));
+      expect(source.log.length, reads);
+    });
+
+    test(
+      'hydration landing mid-load survives a later live-load failure (_begin)',
+      () async {
+        final gate = Completer<void>();
+        var entered = false;
+        final failure = const ClassicFormatException('offline');
+        final source = FakeClassicSource();
+        // One gated GET whose release makes the live load fail.
+        source.onGet(_portalPath, fixture('portal_two_courses.html'));
+        final gated = _GatedFailureSource(gate, failure, () => entered = true);
+        final controller = ClassicContentController(source: gated);
+        addTearDown(controller.dispose);
+
+        final load = controller.refreshCourses();
+        while (!entered) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        // Hydration lands while the live load is already running.
+        final cached = parseCourseSections(parseDocument(fixture('portal.html')));
+        controller.hydrateFromCache(courses: cached);
+        expect(controller.courses, same(cached));
+
+        gate.complete();
+        await load;
+
+        // The hydrated value is preserved and the request error stays
+        // observable.
+        expect(controller.courses, same(cached));
+        expect(controller.coursesError, same(failure));
+        expect(controller.coursesLoading, isFalse);
+      },
+    );
+
+    test(
+      'hydration landing mid-load survives a later live-load failure (attendance)',
+      () async {
+        final gate = Completer<void>();
+        var entered = false;
+        final failure = const ClassicFormatException('offline');
+        final gated = _GatedFailureSource(gate, failure, () => entered = true);
+        final controller = ClassicContentController(source: gated);
+        addTearDown(controller.dispose);
+
+        final load = controller.refreshAttendance();
+        while (!entered) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        final cachedRow = SubjectAttendance(
+          courseSection: const CourseSection(
+            courseSectionId: 'cached-section',
+            name: 'Cached Course',
+          ),
+          absences: const AbsenceList(
+            list: [],
+            totalAbsences: 0,
+            maxAbsences: 20,
+          ),
+        );
+        controller.hydrateFromCache(attendance: [cachedRow]);
+        expect(controller.attendance, same(controller.attendance));
+        expect(controller.attendance, isNotNull);
+
+        gate.complete();
+        await load;
+
+        expect(controller.attendance, isNotNull);
+        expect(
+          controller.attendance!.single.courseSection.courseSectionId,
+          'cached-section',
+        );
+        expect(controller.attendanceError, same(failure));
+        expect(controller.attendanceLoading, isFalse);
       },
     );
   });

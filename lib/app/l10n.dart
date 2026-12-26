@@ -1,6 +1,9 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 
+import 'package:spigaa/domain/classic_sync_progress.dart';
 import 'package:spigaa/l10n/generated/app_localizations.dart';
 
 export '../l10n/generated/app_localizations.dart';
@@ -24,4 +27,43 @@ const List<LocalizationsDelegate<dynamic>> appLocalizationsDelegates =
 /// Convenience accessor for the localizations of the current locale.
 extension AppL10n on BuildContext {
   AppLocalizations get l10n => AppLocalizations.of(this);
+}
+
+/// Loads localizations for the device locale outside a widget tree (for
+/// example in a background worker formatting notification text).
+Future<AppLocalizations> loadAppLocalizations({List<Locale>? preferredLocales}) {
+  final locale = basicLocaleListResolution(
+    preferredLocales ?? PlatformDispatcher.instance.locales,
+    AppLocalizations.supportedLocales,
+  );
+  return AppLocalizations.delegate.load(locale);
+}
+
+/// User-visible progress text shared by the Flutter UI and the Android
+/// foreground notification. Never includes course names or student data.
+extension ClassicSyncProgressL10n on AppLocalizations {
+  String classicSyncProgressMessage(ClassicSyncProgress progress) {
+    switch (progress.stage) {
+      case ClassicSyncProgressStage.preparing:
+        return classicSyncProgressPreparing;
+      case ClassicSyncProgressStage.loadingCourses:
+        return classicSyncProgressCourses;
+      case ClassicSyncProgressStage.loadingGrades:
+        if (progress.isDeterminate) {
+          return classicSyncProgressGrades(
+            progress.completed!,
+            progress.total!,
+          );
+        }
+        return classicSyncProgressGradesUnknown;
+      case ClassicSyncProgressStage.loadingSummary:
+        return classicSyncProgressSummary;
+      case ClassicSyncProgressStage.loadingNews:
+        return classicSyncProgressNews;
+      case ClassicSyncProgressStage.loadingActivities:
+        return classicSyncProgressActivities;
+      case ClassicSyncProgressStage.finalizing:
+        return classicSyncProgressFinalizing;
+    }
+  }
 }

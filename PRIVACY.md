@@ -51,6 +51,8 @@ IFSC's policies for those practices.
   platform secure-storage facility (Android Keystore or iOS Keychain). On iOS, newly saved
   credentials use a this-device-only Keychain accessibility class; credentials saved by older
   builds may keep their earlier accessibility setting until they are saved or removed again.
+  If that secure storage cannot be read temporarily, the app treats it as a retryable error and
+  keeps the stored session, credentials, link ownership, and pending deletion state unchanged.
 - App preferences also hold the SIGAA link flag and photo URL, theme and language settings, widget
   owner metadata (hashes derived from the session record), update metadata (last check time, ETag,
   cached manifest, and skipped version), and launcher-widget schedule snapshots. On iOS, widget
@@ -75,12 +77,12 @@ IFSC's policies for those practices.
 ## Retention and deletion
 
 Logging out removes the stored OAuth session and widget-owner metadata, attempts to replace widget
-snapshots with a signed-out state, and attempts to delete the SIGAA link/photo preferences and
-saved SIGAA credentials and to clear WebView cookies. If the saved session cannot be removed, the
-app reports an error instead of a completed logout. If the link/photo preferences or saved SIGAA
+snapshots with a signed-out state, and clears WebView cookies before deleting the SIGAA link/photo
+preferences and saved SIGAA credentials. If the saved session cannot be removed, the app reports
+an error instead of a completed logout. If WebView cookies, link/photo preferences, or saved SIGAA
 credentials cannot be deleted, the app does not report a completed logout and shows a retryable
 cleanup error. Widget cleanup failures remain visible and can also be retried from the sign-in
-screen. WebView cookie cleanup is best-effort and its failure does not by itself block logout.
+screen.
 Downloaded attachments are not removed by logout; delete them separately if desired.
 
 On Android, cloud backups are disabled in the manifest, and the backup/data-extraction rules also
@@ -91,7 +93,10 @@ configured by the app.
 On iOS, standard app preferences and App Group widget snapshots can be included in device/iCloud
 backups because the platform does not provide a per-key backup exclusion for those stores.
 Downloaded attachments in the File Sharing-enabled Documents folder can also be included in
-device/iCloud backups. Temporary task media and update-cache files are not backed up. A backup
+device/iCloud backups. Temporary task media and update-cache files are not backed up. The classic
+academic cache under Application Support is excluded from device/iCloud backups: its root and
+account directories, lock files, snapshots, backups, and temporary/replacement files are marked
+with the platform backup-exclusion resource value whenever cache storage is touched. A backup
 taken before logout or uninstall may retain an older copy until the platform replaces or deletes it;
 the app cannot delete platform backups. On iOS, Keychain items can persist after uninstall, and
 items saved by older builds may also be restored from a backup.

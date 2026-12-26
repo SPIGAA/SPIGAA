@@ -3,6 +3,11 @@
          Only the debug/profile manifests shipped with this permission, so release
          builds could not make any request. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Supports the user-initiated, opt-in request to keep background cache
+         sync/widget refresh running without battery-optimization pauses.
+         Normal scheduler behavior is unchanged if the user declines. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <!-- Android cloud backups are disabled. The extraction/backup rules below

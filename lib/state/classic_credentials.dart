@@ -2,6 +2,32 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Persisted classic-link flag (SharedPreferences bool). Shared with the
+/// background classic-cache worker, which only schedules/runs while linked.
+const String classicLinkedPreferenceKey = 'classic_linked';
+
+/// Username of the account authorized to run unattended SIGAA Classic sync.
+///
+/// The link is authorized automatically after a validated primary sign-in when
+/// the saved credentials and session-account binding match the active account,
+/// or explicitly through the Link / relink screen. Unattended background work
+/// still requires this owner to match the credentials of the active account; a
+/// stored link flag or unchanged credentials alone are never authorization.
+const String classicLinkOwnerPreferenceKey = 'classic_link_owner';
+
+/// The username authorized to link SIGAA on this device, or null when no
+/// account is currently authorized (or the authorization was invalidated).
+String? classicLinkOwnerFor(SharedPreferences prefs) {
+  final owner = prefs.getString(classicLinkOwnerPreferenceKey);
+  return owner == null || owner.isEmpty ? null : owner;
+}
+
+/// Whether [username] is the account currently authorized to sync SIGAA.
+bool isClassicLinkAuthorizedFor(SharedPreferences prefs, String username) {
+  final owner = classicLinkOwnerFor(prefs);
+  return owner != null && owner == username;
+}
+
 /// Username/password pair for the SIGAA website login.
 ///
 /// Same credentials as the auth server (confirmed with the account holder),

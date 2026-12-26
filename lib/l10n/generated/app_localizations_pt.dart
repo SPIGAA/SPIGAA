@@ -55,6 +55,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua sessão salva continua disponível, mas não foi possível carregar seus dados. Verifique sua conexão e tente novamente.';
 
   @override
+  String get restoreViewCachedData => 'Ver dados salvos';
+
+  @override
   String get restoreSignInButton => 'Ir para o login';
 
   @override
@@ -468,6 +471,105 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get classicFetchError => 'Não foi possível carregar do SIGAA. Tente novamente.';
+
+  @override
+  String get classicCacheTitle => 'Cache local (SIGAA)';
+
+  @override
+  String get classicCacheDescription =>
+      'Dados acadêmicos salvos do SIGAA para acesso offline e sincronização em segundo plano.';
+
+  @override
+  String get classicCacheStatusIdle => 'Nenhum cache';
+
+  @override
+  String get classicCacheStatusRefreshing => 'Atualizando...';
+
+  @override
+  String get classicCacheStatusSuccess => 'Atualizado';
+
+  @override
+  String get classicCacheStatusPartial => 'Parcial';
+
+  @override
+  String get classicCacheStatusFailed => 'Falhou';
+
+  @override
+  String get classicCacheStatusAuthRequired => 'Requer login no SIGAA';
+
+  @override
+  String get classicCacheStatusStale => 'Desatualizado';
+
+  @override
+  String get classicCacheStatusFresh => 'Atual';
+
+  @override
+  String classicCacheLastSync(Object time) {
+    return 'Última sincronização: $time';
+  }
+
+  @override
+  String get classicCacheNeverSynced => 'Nunca sincronizado';
+
+  @override
+  String get classicCacheRefreshButton => 'Atualizar agora';
+
+  @override
+  String classicCacheChangesDetected(Object count) {
+    return '$count mudança(s) detectada(s)';
+  }
+
+  @override
+  String get classicCacheClearButton => 'Limpar cache';
+
+  @override
+  String get backgroundExecutionTitle => 'A sincronização em segundo plano pode atrasar';
+
+  @override
+  String get backgroundExecutionDescription =>
+      'A otimização de bateria do Android pode adiar sincronizações do cache e atualizações de widgets. Permitir que o SPIGAA seja executado em segundo plano é opcional e pode reduzir atrasos; a sincronização horária continua funcionando se você recusar, mas o Android pode executá-la com menos frequência.';
+
+  @override
+  String get backgroundExecutionAllow => 'Permitir atividade em segundo plano';
+
+  @override
+  String get backgroundExecutionAllowedTitle => 'Atividade em segundo plano permitida';
+
+  @override
+  String get classicCacheBackgroundNotificationTitle => 'Atualizando o cache do SIGAA';
+
+  @override
+  String get classicCacheBackgroundNotificationText =>
+      'Sincronizando seus dados acadêmicos em segundo plano.';
+
+  @override
+  String get classicCacheBackgroundNotificationChannelName => 'Sincronização do cache do SIGAA';
+
+  @override
+  String get classicSyncProgressPreparing => 'Preparando sincronização...';
+
+  @override
+  String get classicSyncProgressCourses => 'Carregando turmas...';
+
+  @override
+  String get classicSyncProgressGradesUnknown => 'Carregando notas...';
+
+  @override
+  String classicSyncProgressGrades(int completed, int total) {
+    return 'Carregando notas ($completed/$total)';
+  }
+
+  @override
+  String get classicSyncProgressSummary => 'Carregando resumo acadêmico...';
+
+  @override
+  String get classicSyncProgressNews => 'Carregando notícias...';
+
+  @override
+  String get classicSyncProgressActivities => 'Carregando atividades...';
+
+  @override
+  String get classicSyncProgressFinalizing => 'Salvando cache...';
 
   @override
   String get retryButton => 'Tentar novamente';

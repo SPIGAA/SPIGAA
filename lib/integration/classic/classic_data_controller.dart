@@ -16,7 +16,9 @@ import 'package:spigaa/core/contracts/classic_source.dart';
 import 'package:spigaa/core/contracts/classic_status.dart';
 import 'package:spigaa/data/classic/classic.dart';
 import 'package:spigaa/data/logging.dart';
+import 'package:spigaa/integration/classic/classic_cache_background_sync.dart';
 import 'package:spigaa/integration/classic/classic_login_js.dart';
+import 'package:spigaa/state/classic_credentials.dart';
 import 'package:webview_all/webview_all.dart';
 
 class ClassicDataController extends ChangeNotifier
@@ -125,13 +127,16 @@ class ClassicDataController extends ChangeNotifier
   /// widget while the app is linked.
   Future<void> ensureAttached() async {
     if (_controller != null) return;
+    final attaching = _attached;
     final controller = WebViewController();
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setBackgroundColor(const Color(0x00000000));
     await controller.setNavigationDelegate(
       NavigationDelegate(
           onPageStarted: _onPageStarted,
-          onPageFinished: _onPageFinished,
+          onPageFinished: (url) {
+            if (identical(_controller, controller)) _onPageFinished(url);
+          },
           onProgress: (progress) {
             if (progress == 0 ||
                 progress == 25 ||
@@ -154,13 +159,16 @@ class ClassicDataController extends ChangeNotifier
           },
         ),
       );
+    if (!identical(_attached, attaching) || _controller != null) return;
     _controller = controller;
     status = ClassicDataStatus.warming;
     if (!_attached.isCompleted) _attached.complete();
     notifyListeners();
     appLog('classicData: attaching WebView and warming the portal');
     await _installJavaScriptDialogHandlers(controller);
+    if (!identical(_controller, controller)) return;
     await controller.loadRequest(origin.replace(path: portalPath));
+    if (!identical(_controller, controller)) return;
     _warmTimer?.cancel();
     _warmTimer = Timer(_warmTimeout, _onWarmTimeout);
   }
@@ -371,18 +379,18 @@ class ClassicDataController extends ChangeNotifier
     notifyListeners();
   }
 
-  /// Clears the SIGAA WebView session before dropping it on logout.
-  ///
-  /// Cancels any in-flight relink and ensures the controller never stays
-  /// stuck in [ClassicDataStatus.warming].
+  /// Authenticates the account in the shared WebView store before auto-linking.
+  Future<bool> verifyAccountForAutoLink(ClassicCredentials credentials) =>
+      HeadlessClassicHtmlSource.verifyFreshLogin(credentials, origin);
+
+  /// Stops the foreground WebView and clears the shared browser store.
+  /// A failure must reach logout so link ownership can be retained for retry.
   Future<void> clearSession() async {
-    try {
+    final controller = _controller;
+    detach();
+    await controller?.stopLoading();
+    if (WebViewPlatform.instance != null) {
       await WebViewCookieManager().clearCookies();
-    } catch (error) {
-      // Cookie cleanup must not prevent the app from completing logout.
-      appLog('classicData: cookie cleanup failed (${error.runtimeType})');
-    } finally {
-      detach();
     }
   }
 
